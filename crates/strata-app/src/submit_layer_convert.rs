@@ -107,11 +107,18 @@ impl StrataAppState {
             }
             Err(err) => {
                 let msg = if err == NO_SELECTED_LAYER {
-                    err
+                    err.clone()
                 } else {
                     format!("저장하지 못했습니다. {err}")
                 };
                 self.show_status_message(msg.clone());
+                // Match existing app KaUserError dialog (`dlg_user_error.rs`, `MainWindowExport.cpp:119`).
+                self.warn_field(crate::app_state::user_error::FieldError::warn(
+                    "레이어 5179 변환",
+                    "저장하지 못했습니다.",
+                    &err,
+                    "선택한 레이어의 도형·좌표계와 저장 위치를 확인한 뒤 다시 시도하세요.",
+                ));
                 Err(msg)
             }
         }

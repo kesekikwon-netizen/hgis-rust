@@ -280,4 +280,8 @@ fn clicking_convert_button_surfaces_snapshot_failure_message() {
     let msg = app.home_map.draw_guide_message.clone().unwrap_or_default();
     assert!(msg.contains("저장하지 못했습니다."), "snapshot error must be surfaced, got: {msg}");
     assert!(app.status_left_message().contains("저장하지 못했습니다."), "status bar must show error, got: {}", app.status_left_message());
+    let field_err = app.field_error.as_ref().expect("KaUserError dialog must open on snapshot failure");
+    assert_eq!(field_err.title, "레이어 5179 변환");
+    assert_eq!(field_err.what, "저장하지 못했습니다.");
+    assert!(!field_err.why.trim().is_empty());
 }

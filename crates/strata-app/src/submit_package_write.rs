@@ -71,18 +71,13 @@ impl StrataAppState {
         save_first: bool,
     ) -> Result<PathBuf, String> {
         let Some(survey) = self.survey_path.clone() else {
-            let err = NO_SURVEY.to_owned();
-            self.show_status_message(err.clone());
-            return Err(err);
+            return self.fail_submit_package(NO_SURVEY.to_owned());
         };
         let unsaved = self.is_dirty && !save_first;
         let held = if unsaved {
             match self.copy_for_unsaved_export(&survey) {
                 Ok(copy) => Some(copy),
-                Err(err) => {
-                    self.show_status_message(err.clone());
-                    return Err(err);
-                }
+                Err(err) => return self.fail_submit_package(err),
             }
         } else {
             None
@@ -95,10 +90,9 @@ impl StrataAppState {
             Ok(SheetCheck::UserSheetWithMap) => true,
             Ok(_) => false,
             Err(reason) => {
-                let err =
-                    format!("도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}");
-                self.show_status_message(err.clone());
-                return Err(err);
+                return self.fail_submit_package(format!(
+                    "도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}"
+                ));
             }
         };
         let working_sheet = self.has_composed_working_sheet();
@@ -115,8 +109,7 @@ impl StrataAppState {
                     } else {
                         format!("조사도면.pdf 내보내기 실패: {reason}")
                     };
-                    self.show_status_message(err.clone());
-                    return Err(err);
+                    return self.fail_submit_package(err);
                 }
             }
         } else {
@@ -157,11 +150,21 @@ impl StrataAppState {
                 self.show_status_message(format!("{msg}\n제출 꾸러미: {}", native(&path)));
                 Ok(path)
             }
-            Err(err) => {
-                self.show_status_message(err.clone());
-                Err(err)
-            }
+            Err(err) => self.fail_submit_package(err),
         }
+    }
+
+    /// Surfaces submit package failure on both the status bar and the existing `KaUserError` window
+    /// (`KaSubmitFlow.cpp:175-178`).
+    fn fail_submit_package(&mut self, err: String) -> Result<PathBuf, String> {
+        self.show_status_message(err.clone());
+        self.warn_field(crate::app_state::user_error::FieldError::warn(
+            "검수·제출",
+            "제출 꾸러미를 만들지 못했습니다.",
+            &err,
+            "저장 위치와 조사 도형을 확인한 뒤 다시 만드세요. 이전에 만든 꾸러미는 그대로입니다.",
+        ));
+        Err(err)
     }
 
     /// True when the active working drawing sheet (`self.drawing`) is user-composed and valid to
