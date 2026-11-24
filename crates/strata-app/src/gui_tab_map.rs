@@ -36,6 +36,8 @@ mod gui_tab_map_opacity;
 mod gui_tab_map_overlay;
 #[path = "gui_tab_map_survey.rs"]
 mod gui_tab_map_survey;
+#[path = "survey_pattern.rs"]
+mod survey_pattern;
 #[path = "gui_tab_map_survey_labels.rs"]
 mod gui_tab_map_survey_labels;
 

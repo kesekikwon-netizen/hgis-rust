@@ -23,6 +23,7 @@ impl StrataAppState {
             || self.home_map.drawn_erase.is_some()
             // QMessageBox::about is application-modal (MainWindow.cpp:3048).
             || self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::About)
+            || self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::VectorStyle)
     }
 
     /// 그 표의 도형 `fid` 로 창을 연다.

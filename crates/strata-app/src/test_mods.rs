@@ -14,3 +14,6 @@ mod ui_workspace_tests;
 mod ui_responsive_tests;
 #[path = "ui_responsive_actions_tests.rs"]
 mod ui_responsive_actions_tests;
+
+#[path = "vector_style_ui_tests.rs"]
+mod vector_style_ui_tests;

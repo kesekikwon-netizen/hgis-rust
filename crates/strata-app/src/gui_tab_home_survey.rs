@@ -90,6 +90,7 @@ impl StrataAppState {
     /// `ensureDefaultBasemaps` 가 다시 맞춘다. 여기서도 패널을 통째로 비우지 않고
     /// 조사 데이터 그룹만 지운다(사용자 지적 2026-11-09: 레이어가 남아 있었다).
     pub(super) fn reset_survey_workspace(&mut self, name: &str) {
+        self.finish_vector_style(false);
         self.project_title = name.to_owned();
         self.layer_sets = Default::default();
         self.drawing.stored_sheets.clear();

@@ -128,6 +128,7 @@ pub(crate) struct SimpleVectorStyle {
     pub(crate) marker_size_mm: f32,
     pub(crate) no_fill: bool,
     pub(crate) no_stroke: bool,
+    pub(crate) dashed: bool,
 }
 
 /// Reads the current simple style of `table` (`target/cpp-ref/src/core/LayerOps.cpp:524-590`).
@@ -146,6 +147,7 @@ pub(crate) fn read_simple_vector_style(
         marker_size_mm: s.marker_size_mm,
         no_fill: s.fill[3] == 0,
         no_stroke: s.stroke[3] == 0,
+        dashed: s.dashed,
     }
 }
 
@@ -169,7 +171,7 @@ pub(crate) fn apply_simple_vector_style(
         stroke_width_mm = 0.4;
     }
     let casing = if no_stroke { None } else { base.casing };
-    let out = crate::survey_style::DomainStyle { fill, stroke, stroke_width_mm, marker_size_mm, casing };
+    let out = crate::survey_style::DomainStyle { fill, stroke, stroke_width_mm, marker_size_mm, casing, mode: crate::feature_style::StyleMode::Single, dashed: style.dashed };
     styles.insert(table.to_owned(), out);
     out
 }

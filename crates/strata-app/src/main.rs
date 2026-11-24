@@ -262,27 +262,24 @@ mod dialogs_modal_tests_c;
 mod shell_workspace;
 mod shell_dialogs;
 mod survey_style;
+mod feature_style;
+mod modal_vector_style;
 mod survey_paint_layers;
 mod survey_folder;
-
 #[cfg(test)]
 #[path = "gui_shell_tests_a.rs"]
 mod gui_shell_tests_a;
 #[cfg(test)]
 #[path = "gui_shell_tests_b.rs"]
 mod gui_shell_tests_b;
-
 mod ri_body;
 mod ri_body_cards;
-
 mod ri_attr_card;
 mod ri_layer_card;
-
 mod ri_types;
 #[cfg(test)]
 #[path = "ri_tests.rs"]
 mod ri_tests;
-
 #[cfg(test)]
 #[path = "ui_interaction_tests.rs"]
 mod ui_interaction_tests;
@@ -295,7 +292,6 @@ mod basemap_mesh_tests;
 #[cfg(test)]
 #[path = "net0c_tests.rs"]
 mod net0c_tests;
-
 pub mod perf_bench;
 pub mod perf_recorder;
 pub mod perf_stats;

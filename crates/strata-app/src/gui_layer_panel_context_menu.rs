@@ -60,9 +60,16 @@ impl StrataAppState {
         }
         let label = entry.as_ref().map_or_else(String::new, |e| e.label_ko.clone());
         match pick.id {
-            // editCurrentLayerStyle — 지금 있는 선 색 창(C++ 창은 CM2a-3). The received cadastral map has its own
-            // dialog: its lot numbers take the colour too (`MainWindowEditing.cpp:443-444`).
+            // target/cpp-ref/src/app/MainWindowEditing.cpp:443-451: reference lines keep their own dialog.
             "layer.style" if entry.as_ref().is_some_and(|e| e.layer_key == crate::ref_vector::cadastral::CADASTRAL_KEY) => self.open_cadastral_style(),
+            "layer.style" if entry.as_ref().is_some_and(|e| e.group == LegendGroup::SurveyData) => {
+                if let Some(e) = &entry {
+                    let kind = self.survey_tables.iter().find(|t| t.table == e.layer_key)
+                        .and_then(|t| crate::survey_style::GeomKind::from_type_name(&t.geometry_type));
+                    if let Some(kind) = kind { self.open_vector_style(&e.layer_key, &e.label_ko, kind); }
+                    else { self.modals.active = Some(crate::dialogs_modal::ActiveModalDialog::LineColor); }
+                }
+            }
             "layer.style" => self.modals.active = Some(crate::dialogs_modal::ActiveModalDialog::LineColor),
             // beginEdit(vector) — 그 레이어를 편집 레이어로.
             "layer.draw" => {

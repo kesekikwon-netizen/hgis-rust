@@ -25,6 +25,18 @@ fn near(got: [u8; 3], want: [u8; 3]) -> bool {
 
 const WHITE: [u8; 3] = [255, 255, 255];
 
+// Repeated hatch textures must print as they appear, FeatureRecordStyle.cpp:36-94.
+#[test]
+fn repeated_hatch_texture_keeps_repeating_on_paper() {
+    let picture = drawn([24.0, 8.0], 1.0, |ctx, p| {
+        let image = egui::ColorImage { size: [2, 1], pixels: vec![Color32::BLACK, Color32::WHITE] };
+        let texture = ctx.load_texture("repeat", image, TextureOptions::NEAREST_REPEAT);
+        p.image(texture.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(24.0, 8.0)), Rect::from_min_max(pos2(-1.0, 0.0), pos2(2.0, 1.0)), Color32::WHITE);
+    });
+    for x in [1, 9, 17] { assert_eq!(picture.at([x, 4]), [0, 0, 0], "repeat at {x}"); }
+    for x in [5, 13, 21] { assert_eq!(picture.at([x, 4]), WHITE, "gap at {x}"); }
+}
+
 #[test]
 fn a_print_region_keeps_its_source_position_and_clip_without_a_whole_page_buffer() {
     let ctx = egui::Context::default();

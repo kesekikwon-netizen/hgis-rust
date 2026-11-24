@@ -60,7 +60,7 @@ impl SurveyAreaSetup {
     /// 선 색 그대로, 채움은 같은 색 알파 50(selectColorIndex), 굵기 mm(applySimpleVectorStyle).
     pub(crate) fn style(&self) -> DomainStyle {
         let [r, g, b] = PALETTE[self.color].0;
-        DomainStyle { fill: [r, g, b, 50], stroke: [r, g, b, 255], stroke_width_mm: self.width_mm as f32, marker_size_mm: 3.5, casing: None }
+        DomainStyle { fill: [r, g, b, 50], stroke: [r, g, b, 255], stroke_width_mm: self.width_mm as f32, marker_size_mm: 3.5, casing: None, mode: Default::default(), dashed: false }
     }
 }
 

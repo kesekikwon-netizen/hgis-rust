@@ -11,6 +11,7 @@ struct Texture {
     size: [usize; 2],
     pixels: Vec<Color32>,
     smooth: bool,
+    repeat: bool,
 }
 
 /// The pictures a page uses (the letters among them), kept as egui hands them over after a pass.
@@ -43,6 +44,7 @@ impl Textures {
                 ImageData::Font(letters) => (letters.size, letters.srgba_pixels(None).collect()),
             };
             let smooth = change.options.magnification == TextureFilter::Linear;
+            let repeat = change.options.wrap_mode == eframe::egui::TextureWrapMode::Repeat;
             match (change.pos, self.0.get_mut(id)) {
                 (Some([left, top]), Some(whole)) => {
                     for (row, line) in pixels.chunks_exact(size[0].max(1)).enumerate() {
@@ -52,7 +54,7 @@ impl Textures {
                         }
                     }
                 }
-                _ => drop(self.0.insert(*id, Texture { size, pixels, smooth })),
+                _ => drop(self.0.insert(*id, Texture { size, pixels, smooth, repeat })),
             }
         }
     }
@@ -60,13 +62,16 @@ impl Textures {
 
 impl Texture {
     fn pixel(&self, x: f32, y: f32) -> [f32; 4] {
+        // Hatch tiles also repeat on paper, target/cpp-ref/src/core/FeatureRecordStyle.cpp:36-94.
+        let (x, y) = if self.repeat { (x.rem_euclid(self.size[0] as f32), y.rem_euclid(self.size[1] as f32)) } else { (x, y) };
         let column = (x.max(0.0) as usize).min(self.size[0].saturating_sub(1));
         let row = (y.max(0.0) as usize).min(self.size[1].saturating_sub(1));
         self.pixels.get(row * self.size[0] + column).map_or([0.0; 4], |c| c.to_array().map(f32::from))
     }
 
     /// The colour at a place given in parts of the picture (0 to 1): the nearest pixel, or the four around
-    /// the place mixed by how near each is. Past the edge the edge is repeated.
+    /// the place mixed by how near each is. Hatch tiles repeat, other textures clamp at the edge
+    /// (target/cpp-ref/src/core/FeatureRecordStyle.cpp:36-94).
     fn colour_at(&self, part: [f32; 2]) -> [f32; 4] {
         let (x, y) = (part[0] * self.size[0] as f32, part[1] * self.size[1] as f32);
         if !self.smooth {

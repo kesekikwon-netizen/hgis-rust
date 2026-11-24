@@ -36,6 +36,7 @@ pub(crate) struct PaintFeature {
     pub(crate) anchor: Option<LabelAnchor>,
     /// 표의 좌표계에서 잰 면 면적(라벨 겹침 차례에 쓴다).
     pub(crate) area: f64,
+    pub(crate) classification: crate::feature_style::Classification,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +151,7 @@ fn build_feature(
     tr: &Transformer,
     rule: &LabelRule,
     attrs: &std::collections::BTreeMap<String, String>,
+    color: Option<[u8; 3]>,
 ) -> Option<PaintFeature> {
     let t = |p: &[f64; 2]| tr.transform(*p).ok();
     let all = |pts: &[[f64; 2]]| pts.iter().map(t).collect::<Option<Vec<_>>>();
@@ -175,7 +177,8 @@ fn build_feature(
             WkbGeometry::Polygon(r) => r.iter().map(|ring| all(ring)).collect::<Option<Vec<_>>>().map(PaintPart::Polygon),
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(PaintFeature { parts, label: label_text(rule, attrs, area), anchor, area })
+    let classification = crate::feature_style::classify(attrs.get("kind").map_or("", String::as_str), attrs.get("period").map_or("", String::as_str), color);
+    Some(PaintFeature { parts, label: label_text(rule, attrs, area), anchor, area, classification })
 }
 
 /// Default domain style for a survey table (`target/cpp-ref/src/core/LayerStyleDefaults.cpp:42-78`).
@@ -193,7 +196,6 @@ pub(crate) fn build_paint_layers(tables: &[SurveyFileTable], work: CrsCode) -> V
 pub(crate) fn build_paint_layers_with(tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>) -> Vec<PaintLayer> {
     build_paint_layers_styled(tables, work, views, &std::collections::BTreeMap::new())
 }
-
 /// Builds paint layers with per-layer styles (`target/cpp-ref/src/core/LayerOps.cpp:487-522`).
 pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>, styles: &std::collections::BTreeMap<String, DomainStyle>) -> Vec<PaintLayer> {
     let mut out = Vec::new();
@@ -203,13 +205,15 @@ pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCod
             continue;
         };
         let rule = views.get(&t.table).and_then(|v| v.rule.clone()).unwrap_or_else(|| label_rule(&t.table, kind, &t.columns));
+        let category = ["kind", "period"].into_iter().find(|c| t.columns.iter().any(|(n, _)| n == c));
+        let colors = crate::feature_style::kind_colors(t.layer.features.iter().filter_map(|f| category.and_then(|c| f.attributes.get(c)).cloned()));
         let features = t
             .layer
             .features
             .iter()
             .filter_map(|f| {
                 let parts = wkt_to_parts(&f.wkt_geom).ok().filter(|p| !p.is_empty())?;
-                build_feature(&parts, &tr, &rule, &f.attributes)
+                build_feature(&parts, &tr, &rule, &f.attributes, category.and_then(|c| f.attributes.get(c)).and_then(|k| colors.get(k)).copied())
             })
             .collect();
         out.push(PaintLayer {
@@ -223,7 +227,6 @@ pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCod
     }
     out
 }
-
 /// 그리는 차례 — 범례 맨 아래 줄부터(맨 위 줄이 맨 위에). 범례에 없는 표는 그리지 않는다.
 pub(crate) fn paint_order(entries: &[LayerTreeEntry], layers: &[PaintLayer]) -> Vec<usize> {
     entries
@@ -232,7 +235,6 @@ pub(crate) fn paint_order(entries: &[LayerTreeEntry], layers: &[PaintLayer]) -> 
         .filter_map(|e| layers.iter().position(|l| l.table == e.layer_key))
         .collect()
 }
-
 /// 직사각형 [xmin, ymin, xmax, ymax] 둘레를 `f` 로 옮긴 점들의 바깥 상자 — QGIS transformBoundingBox
 /// (PROJ 9.7+ 는 proj_trans_bounds 로 변마다 촘촘히 옮긴다).
 pub(crate) fn outer_box_of(mut f: impl FnMut(f64, f64) -> [f64; 2], r: [f64; 4]) -> [f64; 4] {
@@ -247,13 +249,11 @@ pub(crate) fn outer_box_of(mut f: impl FnMut(f64, f64) -> [f64; 2], r: [f64; 4])
     }
     b
 }
-
 /// C++ `zoomToLayerMax` 의 레이어 범위 — 표 좌표계에서 도형들의 바깥 상자(QGIS `layer->extent()`)를
 /// 작업 좌표계로 옮긴 바깥 상자. 도형이 없거나 좌표계를 모르면 None.
 pub(crate) fn table_extent_in(t: &SurveyFileTable, work: strata_types::crs::WorkCrs) -> Option<[f64; 4]> {
     shapes_extent_in(t, &t.layer.features, work)
 }
-
 /// The same box for some shapes of the table.
 pub(crate) fn shapes_extent_in(t: &SurveyFileTable, shapes: &[FeatureRecord], work: strata_types::crs::WorkCrs) -> Option<[f64; 4]> {
     let work_epsg = CrsCode::from(work).epsg_number();
@@ -294,7 +294,6 @@ pub(crate) fn shapes_extent_in(t: &SurveyFileTable, shapes: &[FeatureRecord], wo
     );
     ok.then_some(ext)
 }
-
 #[cfg(test)]
 #[path = "survey_paint_layers_tests.rs"]
 mod tests;
