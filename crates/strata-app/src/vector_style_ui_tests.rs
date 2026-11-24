@@ -240,3 +240,6 @@ fn period_look_reaches_real_map_and_reclassifies_changed_attributes() {
         crate::feature_style::StyleMode::Single
     );
 }
+
+#[path = "vector_style_followup_tests.rs"]
+mod followup;
