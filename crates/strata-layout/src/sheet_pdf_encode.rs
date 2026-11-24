@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use super::{Run, VectorSheetPdf};
 use crate::sheet_pdf_export::mm_to_pdf_points;
 
-pub(super) fn unicode_map(runs: &[Run], assigned: &BTreeMap<char, u16>) -> (BTreeMap<char, u16>, String) {
+pub(crate) fn unicode_map(runs: &[Run], assigned: &BTreeMap<char, u16>) -> (BTreeMap<char, u16>, String) {
     let mut cids = BTreeMap::new();
     let mut spare = assigned.values().copied().max().unwrap_or(0);
     for run in runs {
@@ -122,8 +122,12 @@ fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-pub(super) fn stream_obj(body: &str) -> Vec<u8> {
+pub(crate) fn stream_obj(body: &str) -> Vec<u8> {
     format!("<< /Length {} >>\nstream\n{body}endstream", body.len()).into_bytes()
+}
+
+pub(crate) fn utf16be_hex(text: &str) -> String {
+    std::iter::once(0xFEFF).chain(text.encode_utf16()).map(|u| format!("{u:04X}")).collect()
 }
 
 pub(super) fn page_dict(doc: &VectorSheetPdf<'_>, image: bool, image_obj: usize) -> Vec<u8> {
@@ -136,7 +140,7 @@ pub(super) fn page_dict(doc: &VectorSheetPdf<'_>, image: bool, image_obj: usize)
     .into_bytes()
 }
 
-pub(super) fn image_obj_bytes(jpeg: &[u8], px: [u32; 2]) -> Vec<u8> {
+pub(crate) fn image_obj_bytes(jpeg: &[u8], px: [u32; 2]) -> Vec<u8> {
     let mut out = format!(
         "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
         px[0], px[1], jpeg.len()
@@ -147,7 +151,7 @@ pub(super) fn image_obj_bytes(jpeg: &[u8], px: [u32; 2]) -> Vec<u8> {
     out
 }
 
-pub(super) fn width_array(widths: &BTreeMap<u16, u16>) -> String {
+pub(crate) fn width_array(widths: &BTreeMap<u16, u16>) -> String {
     let mut out = String::from("/W [");
     for (cid, width) in widths {
         out.push_str(&format!("{cid} [{width}] "));
@@ -156,14 +160,14 @@ pub(super) fn width_array(widths: &BTreeMap<u16, u16>) -> String {
     out
 }
 
-pub(super) fn stream_bytes(body: &[u8]) -> Vec<u8> {
+pub(crate) fn stream_bytes(body: &[u8]) -> Vec<u8> {
     let mut out = format!("<< /Length {} >>\nstream\n", body.len()).into_bytes();
     out.extend_from_slice(body);
     out.extend_from_slice(b"\nendstream");
     out
 }
 
-pub(super) fn pdf_file(objects: &[Vec<u8>], info: usize) -> Vec<u8> {
+pub(crate) fn pdf_file(objects: &[Vec<u8>], info: usize) -> Vec<u8> {
     let mut out = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut starts = Vec::with_capacity(objects.len());
     for (index, body) in objects.iter().enumerate() {

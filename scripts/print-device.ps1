@@ -4,13 +4,18 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Drawing
 
-function Get-PrintableMm($page, [bool]$landscape) {
+function Get-PrintableMm($page, [bool]$landscape, [double]$wMm, [double]$hMm) {
     $page.Landscape = $landscape
     $r = $page.PrintableArea
     # PrintableArea swaps device axes for Landscape; undo that representation for physical page mm.
     # PageSettings.cs:134-159 (dotnet/winforms); confirmed against this PC's System.Drawing4.0 Bounds.
-    if ($landscape) { return @(($r.Y * 0.254), ($r.X * 0.254), ($r.Height * 0.254), ($r.Width * 0.254)) }
-    return @(($r.X * 0.254), ($r.Y * 0.254), ($r.Width * 0.254), ($r.Height * 0.254))
+    # Fallback to C++ 5 mm default margins (KaPrintDialog.cpp:36) when a driver reports an empty area.
+    if ($r.Width -le 0 -or $r.Height -le 0) {
+        if ($landscape) { return @(5.0, 5.0, [Math]::Max(1.0, $hMm - 10.0), [Math]::Max(1.0, $wMm - 10.0)) }
+        return @(5.0, 5.0, [Math]::Max(1.0, $wMm - 10.0), [Math]::Max(1.0, $hMm - 10.0))
+    }
+    if ($landscape) { return @([Math]::Max(0.0, $r.Y * 0.254), [Math]::Max(0.0, $r.X * 0.254), ($r.Height * 0.254), ($r.Width * 0.254)) }
+    return @([Math]::Max(0.0, $r.X * 0.254), [Math]::Max(0.0, $r.Y * 0.254), ($r.Width * 0.254), ($r.Height * 0.254))
 }
 
 function Paint-Part($g, $image, $source, $target, $drawing) {
@@ -106,12 +111,14 @@ try {
                 } | ForEach-Object {
                     $page = [System.Drawing.Printing.PageSettings]::new($settings)
                     $page.PaperSize = $_
+                    $wMm = [Math]::Min($_.Width, $_.Height) * 0.254
+                    $hMm = [Math]::Max($_.Width, $_.Height) * 0.254
                     @{
                         name = $_.PaperName
-                        width_mm = [Math]::Min($_.Width, $_.Height) * 0.254
-                        height_mm = [Math]::Max($_.Width, $_.Height) * 0.254
-                        portrait = @(Get-PrintableMm $page $false)
-                        landscape = @(Get-PrintableMm $page $true)
+                        width_mm = $wMm
+                        height_mm = $hMm
+                        portrait = @(Get-PrintableMm $page $false $wMm $hMm)
+                        landscape = @(Get-PrintableMm $page $true $wMm $hMm)
                     }
                 })
                 @{

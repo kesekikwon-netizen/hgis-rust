@@ -1,8 +1,8 @@
 //! The paper side of a sheet's PDF: its resolution and size in pixels, the words of the progress window,
 //! and the writing of the file (C++ PdfExportSettings.h:15, KaDrawingPdfProgress.cpp:47-84).
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The resolution of a sheet's PDF (C++ `KaPdfExport::kSheetDpi`, PdfExportSettings.h:15).
 pub(crate) const SHEET_DPI: f32 = 300.0;
@@ -14,6 +14,8 @@ pub(crate) const TILE_WAIT_SECONDS: f32 = 90.0;
 pub(crate) const DESIGN_PX_PER_MM: f32 = 1.65;
 /// The words of a cancelled PDF (KaDrawingPdfProgress.cpp:82-84).
 pub(crate) const CANCELLED: &str = "PDF 만들기를 취소했습니다. 파일은 만들지 않았습니다.";
+
+static DRAFT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// The resolution a paper of `paper_mm` (width, height) is drawn at: 300 DPI, lower for a very large paper.
 pub(crate) fn print_dpi(paper_mm: [f64; 2]) -> f32 {
@@ -42,21 +44,43 @@ pub(crate) fn render_note(paper_mm: [f64; 2], dpi: f32) -> String {
     }
 }
 
+/// Creates a per-job exclusive temporary file beside `target` with a short name independent of
+/// `target`'s filename length, so 250-char valid filenames never exceed OS component limits and a
+/// cancelled older job can never delete or clobber a newer job writing to the same destination.
+fn create_unique_draft(target: &Path) -> Result<(PathBuf, std::fs::File), String> {
+    let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let seq = DRAFT_SEQ.fetch_add(1, Ordering::Relaxed);
+        let draft = parent.join(format!(".hgis-pdf-{pid}-{seq}.part"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&draft) {
+            Ok(file) => return Ok((draft, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err("PDF 저장 파일을 열지 못했습니다.".to_owned()),
+        }
+    }
+    Err("PDF 저장 파일을 열지 못했습니다.".to_owned())
+}
+
 /// Writes the PDF next to `target` first and then puts it in its place, unless 취소 came in the meantime;
 /// a draft that could not be written whole is taken away (`KaDrawingPdfProgress::commit`,
 /// KaDrawingPdfProgress.cpp:60-80).
 pub(crate) fn put_pdf(target: &Path, pdf: &[u8], cancel: &AtomicBool) -> Result<(), String> {
+    put_pdf_with_hook(target, pdf, cancel, || {})
+}
+
+pub(crate) fn put_pdf_with_hook(target: &Path, pdf: &[u8], cancel: &AtomicBool, before_commit: impl FnOnce()) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.to_owned());
     }
-    let draft = target.with_extension("pdf.part");
-    let mut file = std::fs::File::create(&draft).map_err(|_| "PDF 저장 파일을 열지 못했습니다.".to_owned())?;
+    let (draft, mut file) = create_unique_draft(target)?;
     if std::io::Write::write_all(&mut file, pdf).and_then(|()| file.sync_all()).is_err() {
         drop(file);
         drop(std::fs::remove_file(&draft));
         return Err("PDF 파일을 저장하지 못했습니다.".to_owned());
     }
     drop(file);
+    before_commit();
     if cancel.load(Ordering::Acquire) {
         drop(std::fs::remove_file(&draft));
         return Err(CANCELLED.to_owned());
@@ -66,3 +90,7 @@ pub(crate) fn put_pdf(target: &Path, pdf: &[u8], cancel: &AtomicBool) -> Result<
         "PDF 파일을 확정하지 못했습니다.".to_owned()
     })
 }
+
+#[cfg(test)]
+#[path = "sheet_pdf_file_tests.rs"]
+mod tests;
