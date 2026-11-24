@@ -21,9 +21,11 @@ impl StrataAppState {
             || self.modal_window_open()
             || self.modals.active.is_some()
             || self.drawing.sheet_set_menu_open
-            || self.drawing.rail_pointer_owns
         {
             self.drawing.context_menu_pos = None;
+            return;
+        }
+        if self.drawing.rail_pointer_owns {
             return;
         }
         if ui.rect_contains_pointer(desk) && ui.input(|i| i.pointer.any_pressed()) {

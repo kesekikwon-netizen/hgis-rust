@@ -46,9 +46,6 @@ impl StrataAppState {
         let mut save_requested: Option<bool> = None;
         let mut open_requested = false;
         let mut paper_requested = false;
-        // KaCaptureMapTool::keyPressEvent (target/cpp-ref/src/app/KaCaptureMapTool.cpp:379-391) and
-        // target/cpp-ref/src/app/MainWindowUndo.cpp:486-495 apply Esc, Enter, Backspace and Delete to capture.
-        let capture = !wants_kb && self.modals.active.is_none() && self.capture_active();
         let mut fullscreen: Option<bool> = None;
         let history = ctx.input(|i| {
             if i.key_pressed(egui::Key::F9) {
@@ -70,14 +67,6 @@ impl StrataAppState {
             if !wants_kb && i.modifiers.is_none() && i.key_pressed(egui::Key::A) {
                 self.active_tab = MainTab::Map;
                 self.active_tool = MapToolKind::Select;
-            }
-            // target/cpp-ref/src/app/KaCaptureMapTool.cpp:379-391: capture keys run after menu owners.
-            if !capture
-                && !wants_kb
-                && self.active_tool == MapToolKind::GeorefAlign
-                && (i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
-            {
-                self.delete_selected_align_point();
             }
             if i.modifiers.ctrl {
                 if i.key_pressed(egui::Key::N) {
