@@ -48,23 +48,24 @@ pub struct VectorSheetPdf<'a> {
 
 #[derive(Debug)]
 pub(crate) struct Run {
-    size: f64,
-    x: f64,
-    y: f64,
-    text: String,
+    pub(crate) size: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) text: String,
 }
 
-/// Bytes of the vector sheet. A picture of the whole page is not this file.
-pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>> {
-    let (mut runs, mut body) = page_body(doc);
+/// Vector paths and text runs of one sheet in sheet PDF coordinates (`LayoutService.cpp`).
+pub(crate) fn sheet_runs_and_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
+    let (mut runs, body) = page_body(doc);
     for label in doc.labels {
         let at = doc.sheet.world_to_sheet_mm(doc.map_center_xy, label.xy);
         text_at(&mut runs, doc.sheet.height_mm, at[0], at[1], label.size_pt, &label.text);
     }
-    let face = font::embed_face(runs.iter().flat_map(|run| run.text.chars()));
-    let assigned = face.as_ref().map(|face| face.cid.clone()).unwrap_or_default();
-    let (cids, cmap) = encode::unicode_map(&runs, &assigned);
-    for run in &runs {
+    (runs, body)
+}
+
+pub(crate) fn append_runs(body: &mut String, runs: &[Run], cids: &std::collections::BTreeMap<char, u16>) {
+    for run in runs {
         let hex: String = run.text.chars().filter_map(|ch| cids.get(&ch)).map(|id| format!("{id:04X}")).collect();
         if hex.is_empty() {
             continue;
@@ -72,6 +73,15 @@ pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>
         let size = format!("{:.2}", run.size).trim_end_matches('0').trim_end_matches('.').to_owned();
         body.push_str(&format!("BT /F1 {size} Tf {:.2} {:.2} Td <{hex}> Tj ET\n", run.x, run.y));
     }
+}
+
+/// Bytes of the vector sheet. A picture of the whole page is not this file.
+pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>> {
+    let (runs, mut body) = sheet_runs_and_body(doc);
+    let face = font::embed_face(runs.iter().flat_map(|run| run.text.chars()));
+    let assigned = face.as_ref().map(|face| face.cid.clone()).unwrap_or_default();
+    let (cids, cmap) = encode::unicode_map(&runs, &assigned);
+    append_runs(&mut body, &runs, &cids);
     let image = doc.map_jpeg.filter(|bytes| !bytes.is_empty());
     let font_obj = 9;
     let image_obj = 10;
@@ -187,7 +197,7 @@ fn page_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
     (runs, body)
 }
 
-fn text_at(runs: &mut Vec<Run>, page_h: f64, x_mm: f64, top_mm: f64, size: f64, text: &str) {
+pub(crate) fn text_at(runs: &mut Vec<Run>, page_h: f64, x_mm: f64, top_mm: f64, size: f64, text: &str) {
     if text.is_empty() {
         return;
     }
@@ -202,9 +212,9 @@ fn text_at(runs: &mut Vec<Run>, page_h: f64, x_mm: f64, top_mm: f64, size: f64, 
 #[path = "sheet_pdf_paths.rs"]
 mod paths;
 #[path = "sheet_pdf_encode.rs"]
-mod encode;
+pub(crate) mod encode;
 #[path = "sheet_pdf_font.rs"]
-mod font;
+pub(crate) mod font;
 
 pub use encode::extracted_text;
 

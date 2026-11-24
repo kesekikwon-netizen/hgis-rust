@@ -1,15 +1,17 @@
-//! F1c-3 — 「나눈 장을 PDF로 저장…」 (W-50) stays disabled with the deferred tooltip and writes nothing; cpp
-//! writes real PDFs (KaPrintDialog.cpp:592-620). 「PDF 내보내기」 is on since the interim picture PDF
-//! (docs/RUST_PLAN.md R3-임시). Headless egui frames, accesskit tree + click.
+//! WU-12b (W-50) — 「나눈 장을 PDF로 저장…」 button state and end-to-end multi-page vector PDF
+//! write/cancel flow (`target/cpp-ref/src/app/KaPrintDialog.cpp:193-215, 592-620`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::Path;
-use std::time::SystemTime;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use eframe::egui::{self, Event, Pos2, RawInput, Rect};
+use strata_layout::sheet_composer::{SheetOrientation, SheetPaperSize};
+use strata_layout::sheet_pdf_vector::extracted_text;
 
 use crate::app_state::StrataAppState;
+use crate::gui_tab_drawing::gui_tab_drawing_print::CANCELLED;
 
 type Paint = fn(&mut StrataAppState, &mut egui::Ui);
 
@@ -30,31 +32,14 @@ fn frame(app: &mut StrataAppState, ctx: &egui::Context, paint: Paint, events: Ve
     })
 }
 
-fn modified(p: &Path) -> Option<SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
-}
-
-/// Renders `paint`, checks `label` is disabled, clicks it, and checks nothing was written or said.
-fn assert_deferred(paint: Paint, label: &str) {
-    let mut app = StrataAppState::new_startup();
-    app.printing.single_sheet = false;
-    let temp_pdf = std::env::temp_dir().join("조사도면.pdf");
-    let before = modified(&temp_pdf);
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let mut nodes = Vec::new();
-    for _ in 0..3 {
-        nodes = frame(&mut app, &ctx, paint, vec![]);
+fn until_made(app: &mut StrataAppState) {
+    let screen = egui::Context::default();
+    let end = Instant::now() + Duration::from_secs(120);
+    while app.drawing.pdf.0.is_some() && Instant::now() < end {
+        app.advance_sheet_pdf(&screen);
+        std::thread::sleep(Duration::from_millis(5));
     }
-    let (_, disabled, bounds) = nodes.iter().find(|(l, _, _)| l == label).cloned().unwrap_or_else(|| panic!("{label} missing: {nodes:?}"));
-    assert!(disabled, "{label} must be disabled until its order lands");
-    let at = bounds.expect("bounds").center();
-    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::default() };
-    frame(&mut app, &ctx, paint, vec![Event::PointerMoved(at)]);
-    frame(&mut app, &ctx, paint, vec![press(true)]);
-    frame(&mut app, &ctx, paint, vec![press(false)]);
-    assert_eq!(modified(&temp_pdf), before, "no PDF in %TEMP%");
-    assert_eq!(app.home_map.draw_guide_message, None, "no saved message");
+    assert!(app.drawing.pdf.0.is_none(), "tiled PDF was not finished within two minutes");
 }
 
 /// 「PDF 내보내기」 can be pressed (its press asks where to save; the PDF itself: gui_tab_drawing_print_tests.rs).
@@ -72,6 +57,84 @@ fn drawing_pdf_export_is_on() {
 }
 
 #[test]
-fn print_save_tiles_pdf_is_deferred_w50() {
-    assert_deferred(super::render_print_actions, "나눈 장을 PDF로 저장…");
+fn print_save_tiles_pdf_is_enabled_in_tiled_mode_without_printer_and_disabled_on_bad_plan() {
+    let mut app = StrataAppState::new_startup();
+    app.printing.single_sheet = false;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut nodes = Vec::new();
+    for _ in 0..3 {
+        nodes = frame(&mut app, &ctx, super::render_print_actions, vec![]);
+    }
+    let (_, disabled, _) = nodes
+        .iter()
+        .find(|(l, _, _)| l == "나눈 장을 PDF로 저장…")
+        .cloned()
+        .unwrap_or_else(|| panic!("missing tiled PDF button: {nodes:?}"));
+    assert!(!disabled, "나눈 장을 PDF로 저장… must be enabled in tiled mode even without an installed printer");
+
+    app.printing.overlap_mm = 500.0;
+    for _ in 0..2 {
+        nodes = frame(&mut app, &ctx, super::render_print_actions, vec![]);
+    }
+    let (_, disabled_bad, _) = nodes.iter().find(|(l, _, _)| l == "나눈 장을 PDF로 저장…").cloned().unwrap();
+    assert!(disabled_bad, "나눈 장을 PDF로 저장… must disable when the tile plan is invalid");
+}
+
+#[test]
+fn start_tiled_sheet_pdf_writes_multi_page_vector_pdf_and_shows_cpp_guidance() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("유구배치도-나눠찍기.pdf");
+    let mut app = StrataAppState::new_startup();
+    app.drawing.title_ko = "유구배치도".to_owned();
+    app.drawing.set_paper_and_orientation(SheetPaperSize::A0, SheetOrientation::Portrait);
+    app.drawing.sheet.scale_denominator = 5_000;
+    app.printing.single_sheet = false;
+    app.printing.paper = SheetPaperSize::A3;
+    app.printing.overlap_mm = 10.0;
+    app.printing.marks = true;
+    app.printing.overview = true;
+
+    app.start_tiled_sheet_pdf(target.clone()).expect("tiled PDF starts without an installed printer");
+    until_made(&mut app);
+
+    let pdf = std::fs::read(&target).expect("tiled PDF written");
+    assert!(pdf.starts_with(b"%PDF-1.4"));
+    let raw = String::from_utf8_lossy(&pdf);
+    assert!(raw.contains("/Count 10"), "A0 on A3 with overview = 1 + 9 = 10 pages");
+    let text = extracted_text(&pdf);
+    assert!(text.contains("유구배치도 — 붙이는 순서"), "{text}");
+    assert!(text.contains("1번 장 (1행 1열) / 전체 9장"), "{text}");
+    assert!(text.contains("5 cm 확인선"), "{text}");
+    let notice = app.printing.saved_tiles_notice.as_deref().expect("C++ completion notice");
+    assert!(notice.contains("10쪽을 저장했습니다."), "{notice}");
+    assert!(notice.contains("실제 크기(100%)"), "{notice}");
+    assert!(notice.contains("5 cm 확인선"), "{notice}");
+    assert!(!dir.path().join("유구배치도-나눠찍기.pdf.part").exists());
+}
+
+#[test]
+fn cancel_tiled_sheet_pdf_leaves_no_file_and_preserves_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fresh = dir.path().join("취소-나눠찍기.pdf");
+    let existing = dir.path().join("기존-나눠찍기.pdf");
+    std::fs::write(&existing, b"original").unwrap();
+
+    let mut app = StrataAppState::new_startup();
+    app.drawing.set_paper_and_orientation(SheetPaperSize::A0, SheetOrientation::Portrait);
+    app.printing.single_sheet = false;
+    app.printing.paper = SheetPaperSize::A3;
+
+    app.start_tiled_sheet_pdf(fresh.clone()).unwrap();
+    app.drawing.pdf.0.as_ref().unwrap().cancel.store(true, Ordering::Release);
+    until_made(&mut app);
+    assert!(!fresh.exists(), "cancelled tiled PDF must leave no file");
+    assert!(!dir.path().join("취소-나눠찍기.pdf.part").exists());
+    assert_eq!(app.status_left_message(), CANCELLED);
+    assert!(app.field_error.is_none(), "cancel must not open an error box (KaPrintDialog.cpp:610)");
+
+    app.start_tiled_sheet_pdf(existing.clone()).unwrap();
+    app.drawing.pdf.0.as_ref().unwrap().cancel.store(true, Ordering::Release);
+    until_made(&mut app);
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original", "existing file must stay untouched");
 }

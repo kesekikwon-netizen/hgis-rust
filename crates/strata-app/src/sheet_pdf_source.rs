@@ -4,21 +4,56 @@
 //! `KaDrawingStudio.cpp:3819-3855`), not a picture of that sheet. Rings are work-CRS
 //! metres (EPSG:5186 or EPSG:5187).
 
+use strata_layout::sheet_pdf_tiled::{
+    format_scale_label, render_tiled_vector_sheet_pdf, TiledPdfPage, TiledPdfPlan,
+};
 use strata_layout::sheet_pdf_vector::{
     render_vector_sheet_pdf, SheetPdfLabel, SheetVectorRing, VectorSheetPdf,
 };
 use strata_types::crs::WorkCrs;
 
 use crate::app_state::StrataAppState;
+use crate::dlg_drawing_print::print_plan::PrintPlan;
 use crate::survey_paint_layers::{build_paint_layers_with, PaintPart};
 
+struct SheetPdfInputs {
+    sheet: strata_layout::sheet_composer::DrawingSheet,
+    title: String,
+    lines: [String; 5],
+    scale: String,
+    crs: &'static str,
+    legend: String,
+    rows: Vec<String>,
+    center: [f64; 2],
+    rings: Vec<SheetVectorRing>,
+    labels: Vec<SheetPdfLabel>,
+}
+
+impl SheetPdfInputs {
+    fn as_doc<'a>(&'a self, map_jpeg: Option<&'a [u8]>, map_jpeg_px: [u32; 2]) -> VectorSheetPdf<'a> {
+        VectorSheetPdf {
+            sheet: &self.sheet,
+            title: &self.title,
+            lines: &self.lines,
+            scale_label: &self.scale,
+            crs_label: self.crs,
+            legend_title: &self.legend,
+            legend_rows: &self.rows,
+            north_label: "N",
+            map_center_xy: self.center,
+            rings: &self.rings,
+            labels: &self.labels,
+            map_jpeg,
+            map_jpeg_px,
+        }
+    }
+}
+
 impl StrataAppState {
-    /// The PDF 「PDF 내보내기」 writes.
-    pub(crate) fn vector_sheet_pdf(&mut self, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
+    fn sheet_pdf_inputs(&mut self) -> SheetPdfInputs {
         let center = self.sheet_map_center();
         let lines = self.sheet_title_block_lines_on(chrono::Local::now().date_naive());
-        let scale =
-            super::gui_tab_drawing_decoration::scale_text(self.drawing.sheet.scale_denominator);
+        let scale = super::gui_tab_drawing_decoration::scale_text(self.drawing.sheet.scale_denominator);
         let crs = match self.work_crs {
             WorkCrs::Epsg5186 => "중부원점(GRS80) · EPSG:5186",
             WorkCrs::Epsg5187 => "동부원점(GRS80) · EPSG:5187",
@@ -28,22 +63,51 @@ impl StrataAppState {
         let sheet = self.drawing.sheet.clone();
         let title = self.drawing.title_ko.clone();
         let legend = sheet.legend_title.clone();
-        render_vector_sheet_pdf(&VectorSheetPdf {
-            sheet: &sheet,
-            title: &title,
-            lines: &lines,
-            scale_label: &scale,
-            crs_label: crs,
-            legend_title: &legend,
-            legend_rows: &rows,
-            north_label: "N",
-            map_center_xy: center,
-            rings: &rings,
-            labels: &labels,
-            map_jpeg,
-            map_jpeg_px,
-        })
-        .map_err(|err| err.to_string())
+        SheetPdfInputs { sheet, title, lines, scale, crs, legend, rows, center, rings, labels }
+    }
+
+    /// The PDF 「PDF 내보내기」 writes.
+    pub(crate) fn vector_sheet_pdf(&mut self, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
+        let inputs = self.sheet_pdf_inputs();
+        render_vector_sheet_pdf(&inputs.as_doc(map_jpeg, map_jpeg_px)).map_err(|err| err.to_string())
+    }
+
+    /// The multi-page tiled vector PDF 「나눈 장을 PDF로 저장…」 writes
+    /// (`KaPrintDialog::saveTilesPdf`, `KaPrintDialog.cpp:563-620`).
+    pub(crate) fn tiled_vector_sheet_pdf(
+        &mut self,
+        plan: &PrintPlan,
+        sheet_name: &str,
+        map_jpeg: Option<&[u8]>,
+        map_jpeg_px: [u32; 2],
+    ) -> Result<Vec<u8>, String> {
+        let inputs = self.sheet_pdf_inputs();
+        let denom = f64::from(inputs.sheet.scale_denominator);
+        let paper_scale = if denom > 0.0 && plan.ratio > 0.0 {
+            format_scale_label(denom / plan.ratio)
+        } else {
+            String::new()
+        };
+        let pages: Vec<TiledPdfPage> = plan
+            .pages
+            .iter()
+            .map(|p| TiledPdfPage { source_mm: p.source_mm, target_mm: p.target_mm, row: p.row, col: p.col })
+            .collect();
+        let tiled = TiledPdfPlan {
+            paper_mm: plan.paper_mm,
+            printable_mm: plan.printable_mm,
+            landscape: plan.landscape,
+            scale: plan.ratio,
+            overlap_mm: plan.overlap_mm,
+            rows: plan.rows,
+            cols: plan.cols,
+            marks: plan.marks,
+            overview: plan.overview,
+            sheet_name,
+            paper_scale_text: &paper_scale,
+            pages: &pages,
+        };
+        render_tiled_vector_sheet_pdf(&inputs.as_doc(map_jpeg, map_jpeg_px), &tiled).map_err(|err| err.to_string())
     }
 
     /// Rings and the names C++ prints on them (`LabelOps.cpp:67-130`, area text `:217-245`,

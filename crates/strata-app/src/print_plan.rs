@@ -1,5 +1,13 @@
-//! Physical page planning, target/cpp-ref/src/core/TilePrint.cpp:261-338.
+//! Physical page planning, target/cpp-ref/src/core/TilePrint.cpp:261-338
+//! and default 5 mm margins, target/cpp-ref/src/app/KaPrintDialog.cpp:36,363-378.
 use serde::{Deserialize, Serialize};
+use strata_layout::sheet_composer::SheetPaperSize;
+
+/// Default margins when no printer is known or a printer reports narrower hardware margins
+/// (`KaPrintDialog.cpp:36` `kDefaultMarginMm`).
+pub(crate) const DEFAULT_MARGIN_MM: f64 = 5.0;
+/// Bottom band for sheet number and 5 cm verification bar (`KaPrintDialog.cpp:37` `kLabelBandMm`).
+pub(crate) const LABEL_BAND_MM: f64 = 6.0;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct DevicePaper {
@@ -45,11 +53,16 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
     match mode {
         PrintMode::Single => {
             let landscape = drawing[0] > drawing[1];
-            let (paper_mm, printable) = paper.oriented(landscape);
+            let (paper_mm, printable) = paper.clamped_printable(landscape);
             let actual = drawing[0] <= paper_mm[0] + 0.5 && drawing[1] <= paper_mm[1] + 0.5;
             let ratio = if actual { 1.0 } else { (printable[2] / drawing[0]).min(printable[3] / drawing[1]) };
             let size = drawing.map(|v| v * ratio);
-            let target_mm = [(paper_mm[0] - size[0]) * 0.5, (paper_mm[1] - size[1]) * 0.5, size[0], size[1]];
+            // TilePrint.cpp:474-476: actual size centres on the physical sheet; reduced fit centres in printable.
+            let target_mm = if actual {
+                [(paper_mm[0] - size[0]) * 0.5, (paper_mm[1] - size[1]) * 0.5, size[0], size[1]]
+            } else {
+                [printable[0] + (printable[2] - size[0]) * 0.5, printable[1] + (printable[3] - size[1]) * 0.5, size[0], size[1]]
+            };
             Ok(PrintPlan {
                 landscape,
                 paper_mm,
@@ -79,6 +92,19 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
 }
 
 impl DevicePaper {
+    /// Paper with C++ 5 mm default margins when no printer is known (`KaPrintDialog.cpp:36,364-366`).
+    pub(crate) fn default_with_margins(paper: SheetPaperSize) -> Self {
+        let (width_mm, height_mm) = paper.portrait_dimensions_mm();
+        let m = DEFAULT_MARGIN_MM;
+        Self {
+            name: paper.label_ko().to_owned(),
+            width_mm,
+            height_mm,
+            portrait: [m, m, (width_mm - 2.0 * m).max(0.0), (height_mm - 2.0 * m).max(0.0)],
+            landscape: [m, m, (height_mm - 2.0 * m).max(0.0), (width_mm - 2.0 * m).max(0.0)],
+        }
+    }
+
     pub(crate) fn oriented(&self, landscape: bool) -> ([f64; 2], [f64; 4]) {
         if landscape {
             ([self.height_mm, self.width_mm], self.landscape)
@@ -86,12 +112,23 @@ impl DevicePaper {
             ([self.width_mm, self.height_mm], self.portrait)
         }
     }
+
+    /// Applies `max(5 mm, printer minimum margin)` per edge (`KaPrintDialog.cpp:364,374-376`).
+    pub(crate) fn clamped_printable(&self, landscape: bool) -> ([f64; 2], [f64; 4]) {
+        let (size, raw) = self.oriented(landscape);
+        let left = raw[0].max(0.0).max(DEFAULT_MARGIN_MM);
+        let top = raw[1].max(0.0).max(DEFAULT_MARGIN_MM);
+        let right = (size[0] - (raw[0] + raw[2])).max(0.0).max(DEFAULT_MARGIN_MM);
+        let bottom = (size[1] - (raw[1] + raw[3])).max(0.0).max(DEFAULT_MARGIN_MM);
+        let printable = [left, top, (size[0] - left - right).max(0.0), (size[1] - top - bottom).max(0.0)];
+        (size, printable)
+    }
 }
 
 // C++ sheetsAlong and bestPlan, target/cpp-ref/src/core/TilePrint.cpp:39-42,261-310. O(rows * cols).
 fn tiled(drawing: [f64; 2], paper: &DevicePaper, landscape: bool, overlap: f64, marks: bool, overview: bool) -> Result<PrintPlan, String> {
-    let (paper_mm, printable) = paper.oriented(landscape);
-    let content = [printable[2], printable[3] - if marks { 6.0 } else { 0.0 }];
+    let (paper_mm, printable) = paper.clamped_printable(landscape);
+    let content = [printable[2], printable[3] - if marks { LABEL_BAND_MM } else { 0.0 }];
     if content.iter().any(|v| !v.is_finite() || *v <= overlap + 1.0) {
         return Err("겹침과 여백이 용지보다 큽니다. 겹침을 줄여 주세요.".to_owned());
     }

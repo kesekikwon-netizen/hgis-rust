@@ -11,6 +11,7 @@ use crate::dialogs_modal::render_strata_modal_header;
 
 pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     // The step of the PDF being made; the first words of the C++ window before any (`:20`).
+    let title = app.drawing.pdf.0.as_ref().map_or("PDF 내보내기", |job| job.title());
     let words = app.drawing.pdf.0.as_ref().map_or_else(|| "준비하는 중…".to_owned(), |job| job.words());
     let mut cancel = false;
     let size = [440.0_f32.min(ctx.screen_rect().width() - 32.0), 132.0_f32.min(ctx.screen_rect().height() - 32.0)];
@@ -21,7 +22,7 @@ pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             ui.set_min_height(size[1]);
-            render_strata_modal_header(ui, "PDF 내보내기", open);
+            render_strata_modal_header(ui, title, open);
             let mut lines = words.lines();
             ui.label(egui::RichText::new(lines.next().unwrap_or_default()).size(13.0));
             for note in lines {

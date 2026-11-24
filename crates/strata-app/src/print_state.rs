@@ -35,6 +35,7 @@ pub(crate) struct PrintTabState {
     pub overview: bool,
     pub selected: Option<String>,
     pub output_path: String,
+    pub saved_tiles_notice: Option<String>,
     pub catalog: CatalogState,
     pub job: PrintJobSlot,
 }
@@ -50,6 +51,7 @@ impl Default for PrintTabState {
             overview: true,
             selected: None,
             output_path: String::new(),
+            saved_tiles_notice: None,
             catalog: CatalogState::Unrequested,
             job: PrintJobSlot::default(),
         }
@@ -96,17 +98,32 @@ impl PrintTabState {
         printers.iter().find(|p| Some(&p.name) == self.selected.as_ref())
     }
 
+    /// Selected printer's physical paper when known, else C++ 5 mm default margins
+    /// (`KaPrintDialog.cpp:36,363-378`).
+    pub(crate) fn effective_paper(&self) -> DevicePaper {
+        self.selected_printer()
+            .and_then(|printer| paper_for(printer, self.paper))
+            .cloned()
+            .unwrap_or_else(|| DevicePaper::default_with_margins(self.paper))
+    }
+
     pub(crate) fn plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
-        let printer = self.selected_printer().ok_or("(설치된 프린터 없음)")?;
-        let paper = paper_for(printer, self.paper).ok_or("이 용지로는 인쇄할 수 없습니다")?;
+        let paper = self.effective_paper();
         let mode = if self.single_sheet { PrintMode::Single } else { PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview } };
-        build_plan(drawing, paper, mode)
+        build_plan(drawing, &paper, mode)
+    }
+
+    pub(crate) fn tiled_plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
+        let paper = self.effective_paper();
+        build_plan(drawing, &paper, PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview })
     }
 
     pub(crate) fn request(&self, title: &str, drawing_mm: [f64; 2]) -> Result<PrintRequest, String> {
-        let plan = self.plan(drawing_mm)?;
-        let printer = self.selected_printer().ok_or("(설치된 프린터 없음)")?;
+        // KaPrintDialog.cpp:449-454: physical printing needs an installed printer and supported paper.
+        let printer = self.selected_printer().ok_or("설치된 프린터가 없습니다. 나눈 장을 PDF로 저장해 다른 PC나 출력소에서 찍으세요.")?;
         let paper = paper_for(printer, self.paper).ok_or("이 용지로는 인쇄할 수 없습니다")?;
+        let mode = if self.single_sheet { PrintMode::Single } else { PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview } };
+        let plan = build_plan(drawing_mm, paper, mode)?;
         let output = if printer.file_output {
             if self.output_path.trim().is_empty() {
                 return Err("도면 PDF 저장".to_owned());
