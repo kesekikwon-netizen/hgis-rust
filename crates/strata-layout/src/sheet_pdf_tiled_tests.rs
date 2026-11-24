@@ -2,10 +2,13 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::sheet_composer::{DrawingSheet, SheetOrientation, SheetPaperSize};
 use crate::sheet_pdf_export::mm_to_pdf_points;
 use crate::sheet_pdf_tiled::{
-    format_scale_label, render_tiled_vector_sheet_pdf, TiledPdfPage, TiledPdfPlan,
+    format_scale_label, render_tiled_vector_sheet_pdf, render_tiled_vector_sheet_pdf_with_cancel,
+    TiledPdfPage, TiledPdfPlan,
 };
 use crate::sheet_pdf_vector::{extracted_text, SheetVectorRing, VectorSheetPdf};
 
@@ -190,4 +193,98 @@ fn empty_pages_without_overview_is_rejected() {
         pages: &[],
     };
     assert!(render_tiled_vector_sheet_pdf(&doc, &plan).is_err());
+}
+
+#[test]
+fn long_korean_title_and_overview_lines_are_elided_to_fit_before_check_bar() {
+    // target/cpp-ref/src/core/TilePrint.cpp:152-177, 199-202, 249-252
+    let mut sheet = DrawingSheet::new(SheetPaperSize::A3, SheetOrientation::Portrait);
+    sheet.scale_denominator = 5_000;
+    let long_title = "경상북도 경주시 월성동 일원 문화유산 발굴조사 전체 유구배치도 및 시굴조사 종합현황도면 제1구역 확장판";
+    let doc = VectorSheetPdf {
+        sheet: &sheet,
+        title: long_title,
+        lines: &[],
+        scale_label: "축척 1 : 5000",
+        crs_label: "동부원점(GRS80) · EPSG:5187",
+        legend_title: "범례",
+        legend_rows: &[],
+        north_label: "N",
+        map_center_xy: [200_000.0, 400_000.0],
+        rings: &[],
+        labels: &[],
+        map_jpeg: None,
+        map_jpeg_px: [0, 0],
+    };
+    // A4 portrait with narrow content width 200mm; 5 cm check bar takes 50mm + 3mm gap on the right.
+    let pages = [
+        TiledPdfPage { source_mm: [0.0, 0.0, 200.0, 281.0], target_mm: [5.0, 5.0, 200.0, 281.0], row: 0, col: 0 },
+        TiledPdfPage { source_mm: [190.0, 0.0, 200.0, 281.0], target_mm: [5.0, 5.0, 200.0, 281.0], row: 0, col: 1 },
+    ];
+    let plan = TiledPdfPlan {
+        paper_mm: [210.0, 297.0],
+        printable_mm: [5.0, 5.0, 200.0, 287.0],
+        landscape: false,
+        scale: 1.0,
+        overlap_mm: 10.0,
+        rows: 1,
+        cols: 2,
+        marks: true,
+        overview: true,
+        sheet_name: "A4",
+        paper_scale_text: "1:5,000",
+        pages: &pages,
+    };
+    let pdf = render_tiled_vector_sheet_pdf(&doc, &plan).expect("elided tiled PDF");
+    let text = extracted_text(&pdf);
+    // Title in the tile band must be elided before the 5 cm check bar; the tail must not appear in band/overview.
+    assert!(text.contains('…'), "long title/overview text must be elided with ellipsis: {text}");
+    let tail_hits = text.matches("제1구역 확장판").count();
+    assert_eq!(tail_hits, 1, "only the sheet Form XObject title should contain the full tail, not overview/tile bands (hits={tail_hits})");
+
+    // Narrow printable width (90 mm) must also elide overview summary and assembly step lines.
+    let narrow_plan = TiledPdfPlan {
+        paper_mm: [100.0, 200.0],
+        printable_mm: [5.0, 5.0, 90.0, 190.0],
+        ..plan
+    };
+    let narrow_pdf = render_tiled_vector_sheet_pdf(&doc, &narrow_plan).expect("narrow elided PDF");
+    let narrow_text = extracted_text(&narrow_pdf);
+    assert!(!narrow_text.contains("맨 오른쪽 줄과 맨 아래 줄은 그쪽을 자르지 않습니다."), "narrow overview step must be elided: {narrow_text}");
+    assert!(narrow_text.contains("2. 각 장의"), "elided step must preserve its prefix: {narrow_text}");
+}
+
+#[test]
+fn cancel_during_tiled_page_generation_stops_immediately() {
+    // target/cpp-ref/tests/test_tile_print.cpp:304-318 (stoppingMidwayEndsTheRun)
+    let sheet = DrawingSheet::new(SheetPaperSize::A0, SheetOrientation::Portrait);
+    let doc = sample_doc(&sheet, &[], &[], &[]);
+    let pages = a0_a3_pages();
+    let plan = TiledPdfPlan {
+        paper_mm: [297.0, 420.0],
+        printable_mm: [5.0, 5.0, 287.0, 410.0],
+        landscape: false,
+        scale: 1.0,
+        overlap_mm: 10.0,
+        rows: 3,
+        cols: 3,
+        marks: true,
+        overview: true,
+        sheet_name: "A3",
+        paper_scale_text: "1:5,000",
+        pages: &pages,
+    };
+    let cancel = AtomicBool::new(false);
+    let mut visited = 0usize;
+    let res = render_tiled_vector_sheet_pdf_with_cancel(&doc, &plan, Some(&cancel), &mut |done, total| {
+        visited = done;
+        assert_eq!(total, 10);
+        if done >= 1 {
+            cancel.store(true, Ordering::Release);
+            return false;
+        }
+        true
+    });
+    assert!(res.is_err(), "cancellation during page generation must stop and return Err");
+    assert_eq!(visited, 1, "must stop right after page 1 without building all 10 pages");
 }

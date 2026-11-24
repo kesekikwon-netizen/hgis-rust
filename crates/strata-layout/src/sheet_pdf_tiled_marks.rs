@@ -1,16 +1,61 @@
-//! Overview page, cut marks and label band for tiled vector PDFs
+//! Overview page, cut marks, label band, and glyph-width right-elision for tiled vector PDFs
 //! (`target/cpp-ref/src/core/TilePrint.cpp:104-255`).
 
 use crate::sheet_pdf_export::mm_to_pdf_points;
 use crate::sheet_pdf_tiled::{TiledPdfPage, TiledPdfPlan};
-use crate::sheet_pdf_vector::{text_at, Run, VectorSheetPdf};
+use crate::sheet_pdf_vector::{font::EmbeddedFace, text_at, text_at_elided, Run, VectorSheetPdf};
 
 const LABEL_BAND_MM: f64 = 6.0;
 const CHECK_BAR_MM: f64 = 50.0;
+const ELLIPSIS: char = '…';
 
 fn format_cm(mm: f64) -> String {
     let text = format!("{:.1}", mm / 10.0);
     text.strip_suffix(".0").unwrap_or(&text).to_owned()
+}
+
+fn char_width_pt(ch: char, size_pt: f64, face: Option<&EmbeddedFace>) -> f64 {
+    let advance_em = face
+        .and_then(|f| f.cid.get(&ch).and_then(|cid| f.width.get(cid)).copied())
+        .map_or_else(|| if ch.is_ascii() { 600.0 } else { 1000.0 }, f64::from);
+    (advance_em / 1000.0) * size_pt
+}
+
+fn elide_right(text: &str, size_pt: f64, max_w_pt: f64, face: Option<&EmbeddedFace>) -> String {
+    let full: f64 = text.chars().map(|ch| char_width_pt(ch, size_pt, face)).sum();
+    if full <= max_w_pt {
+        return text.to_owned();
+    }
+    let ell_w = char_width_pt(ELLIPSIS, size_pt, face);
+    if max_w_pt < ell_w {
+        return String::new();
+    }
+    let budget = max_w_pt - ell_w;
+    let mut out = String::new();
+    let mut used = 0.0;
+    for ch in text.chars() {
+        let w = char_width_pt(ch, size_pt, face);
+        if used + w > budget {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.push(ELLIPSIS);
+    out
+}
+
+/// Applies `QFontMetricsF::elidedText(..., Qt::ElideRight, width)` using the embedded TrueType
+/// glyph advance widths (`TilePrint.cpp:176-177, 201-202, 251-252`).
+pub(super) fn elide_runs(runs: &mut [Run], face: Option<&EmbeddedFace>) {
+    for run in runs {
+        if let Some(limit) = run.max_width_pt {
+            run.text = elide_right(&run.text, run.size, limit, face);
+        }
+    }
 }
 
 // target/cpp-ref/src/core/TilePrint.cpp:181-255
@@ -20,7 +65,7 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
     let paper_h = plan.paper_mm[1];
     let [mx, my, mw, mh] = plan.printable_mm;
     let name = if doc.title.trim().is_empty() { "도면" } else { doc.title.trim() };
-    text_at(&mut runs, paper_h, mx, my + 1.0, mm_to_pdf_points(6.0), &format!("{name} — 붙이는 순서"));
+    text_at_elided(&mut runs, paper_h, mx, my + 1.0, mm_to_pdf_points(6.0), mw, &format!("{name} — 붙이는 순서"));
     let out_w = doc.sheet.width_mm * plan.scale;
     let out_h = doc.sheet.height_mm * plan.scale;
     let orient = if plan.landscape { "가로" } else { "세로" };
@@ -38,7 +83,7 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
         summary.push_str(plan.paper_scale_text);
     }
     let body_pt = mm_to_pdf_points(3.4);
-    text_at(&mut runs, paper_h, mx, my + 10.0, body_pt, &summary);
+    text_at_elided(&mut runs, paper_h, mx, my + 10.0, body_pt, mw, &summary);
     let steps = [
         "1. 번호 순서대로 늘어놓습니다. 1번이 왼쪽 위입니다.",
         "2. 각 장의 오른쪽·아래 점선을 따라 자릅니다. 맨 오른쪽 줄과 맨 아래 줄은 그쪽을 자르지 않습니다.",
@@ -84,7 +129,7 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
         body.push_str("Q\n");
     }
     for (i, step) in steps.iter().enumerate() {
-        text_at(&mut runs, paper_h, mx, steps_top + i as f64 * line_h, body_pt, step);
+        text_at_elided(&mut runs, paper_h, mx, steps_top + i as f64 * line_h, body_pt, mw, step);
     }
     (body, runs)
 }
@@ -167,6 +212,7 @@ fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, 
         }
     }
     let map_w = f64::from(cols) * cell;
+    let mut text_right = tx + cw;
     if cw - map_w > CHECK_BAR_MM + 70.0 {
         let x0 = tx + cw - CHECK_BAR_MM;
         let x1 = tx + cw;
@@ -177,6 +223,8 @@ fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, 
         body.push_str(&format!("{:.2} {:.2} m {:.2} {:.2} l S\n", mm_to_pdf_points(x0), y - t, mm_to_pdf_points(x0), y + t));
         body.push_str(&format!("{:.2} {:.2} m {:.2} {:.2} l S\n", mm_to_pdf_points(x1), y - t, mm_to_pdf_points(x1), y + t));
         text_at(runs, paper_h, x0 + CHECK_BAR_MM * 0.25, top + 0.2, mm_to_pdf_points(2.2), "5 cm 확인선");
+        // TilePrint.cpp:163: reserve 3 mm gap before the 5 cm verification bar.
+        text_right = x0 - 3.0;
     }
     body.push_str("Q\n");
     let mut text = format!("{}번 장 ({}행 {}열) / 전체 {}장", index + 1, page.row + 1, page.col + 1, plan.pages.len());
@@ -188,5 +236,7 @@ fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, 
         text.push_str(" · ");
         text.push_str(title.trim());
     }
-    text_at(runs, paper_h, tx + map_w + 2.0, top + 1.2, mm_to_pdf_points(2.6), &text);
+    let text_x = tx + map_w + 2.0;
+    let max_w = (text_right - text_x).max(0.0);
+    text_at_elided(runs, paper_h, text_x, top + 1.2, mm_to_pdf_points(2.6), max_w, &text);
 }

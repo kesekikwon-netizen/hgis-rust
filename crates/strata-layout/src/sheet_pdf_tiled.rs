@@ -4,6 +4,8 @@
 //! onto each physical tile page at exact millimetre scale, with optional C++ overview page,
 //! dashed cut marks, corner alignment ticks, mini grid map and 5 cm verification bar.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use strata_types::error::{StrataError, StrataResult};
 
 use crate::sheet_pdf_export::mm_to_pdf_points;
@@ -11,6 +13,8 @@ use crate::sheet_pdf_vector::{append_runs, encode, font, sheet_runs_and_body, Ru
 
 #[path = "sheet_pdf_tiled_marks.rs"]
 mod marks;
+
+const TILED_CANCELLED: &str = "인쇄를 멈췄습니다.";
 
 /// One tile page in a tiled vector PDF (`TilePrint::TileSheet`, `TilePrint.h:26-30`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,28 +63,72 @@ pub fn format_scale_label(denominator: f64) -> String {
     format!("1:{grouped}")
 }
 
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Acquire))
+}
+
 /// Renders a multi-page tiled vector PDF of `doc` according to `plan`.
 pub fn render_tiled_vector_sheet_pdf(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<'_>) -> StrataResult<Vec<u8>> {
+    render_tiled_vector_sheet_pdf_with_cancel(doc, plan, None, &mut |_, _| true)
+}
+
+/// Renders a multi-page tiled vector PDF while checking `cancel` and `progress` per page
+/// (`TilePrint::renderTiles`, `TilePrint.cpp:419-453`).
+pub fn render_tiled_vector_sheet_pdf_with_cancel(
+    doc: &VectorSheetPdf<'_>,
+    plan: &TiledPdfPlan<'_>,
+    cancel: Option<&AtomicBool>,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> StrataResult<Vec<u8>> {
     if plan.paper_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) || !plan.scale.is_finite() || plan.scale <= 0.0 {
         return Err(StrataError::Export("도면이나 용지 크기를 알 수 없습니다.".to_owned()));
     }
     if plan.pages.is_empty() && !plan.overview {
         return Err(StrataError::Export("찍을 장을 하나 이상 고르세요.".to_owned()));
     }
+    if is_cancelled(cancel) {
+        return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
+    }
+    let total = plan.pages.len() + usize::from(plan.overview);
+    let mut done = 0usize;
     let (sheet_runs, mut sheet_body) = sheet_runs_and_body(doc);
-    let mut page_parts: Vec<(String, Vec<Run>)> = Vec::with_capacity(plan.pages.len() + usize::from(plan.overview));
+    let mut page_parts: Vec<(String, Vec<Run>)> = Vec::with_capacity(total);
     if plan.overview {
         page_parts.push(marks::build_overview_page(doc, plan));
+        done += 1;
+        if !progress(done, total) || is_cancelled(cancel) {
+            return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
+        }
     }
     for (index, page) in plan.pages.iter().enumerate() {
+        if is_cancelled(cancel) {
+            return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
+        }
         page_parts.push(marks::build_tile_page(doc, plan, index, page));
+        done += 1;
+        if !progress(done, total) || is_cancelled(cancel) {
+            return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
+        }
+    }
+    // Include '…' so TrueType metrics and glyph outline are always embedded for right-elided text.
+    let face = font::embed_face(
+        sheet_runs
+            .iter()
+            .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
+            .flat_map(|r| r.text.chars())
+            .chain(std::iter::once('…')),
+    );
+    for (_, runs) in &mut page_parts {
+        marks::elide_runs(runs, face.as_ref());
+    }
+    if is_cancelled(cancel) {
+        return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
     }
     let all_runs: Vec<Run> = sheet_runs
         .iter()
         .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
-        .map(|r| Run { size: r.size, x: r.x, y: r.y, text: r.text.clone() })
+        .map(|r| Run { size: r.size, x: r.x, y: r.y, max_width_pt: None, text: r.text.clone() })
         .collect();
-    let face = font::embed_face(all_runs.iter().flat_map(|r| r.text.chars()));
     let assigned = face.as_ref().map(|f| f.cid.clone()).unwrap_or_default();
     let (cids, cmap) = encode::unicode_map(&all_runs, &assigned);
     append_runs(&mut sheet_body, &sheet_runs, &cids);
@@ -103,7 +151,7 @@ pub fn render_tiled_vector_sheet_pdf(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPl
     // Object layout: 1=Catalog, 2=Pages, 3=Type0, 4=CIDFont, 5=FontDescriptor, 6=ToUnicode, 7=FontFile2.
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        Vec::new(), // 2: filled after page objects are assigned
+        Vec::new(),
         format!("<< /Type /Font /Subtype /Type0 /BaseFont /{base} /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 6 0 R >>").into_bytes(),
         format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /CIDToGIDMap /Identity {widths} >>").into_bytes(),
         format!("<< /Type /FontDescriptor /FontName /{base} /FontFamily ({family}) /Flags 32 /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>").into_bytes(),

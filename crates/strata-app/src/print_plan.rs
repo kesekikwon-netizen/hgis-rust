@@ -38,12 +38,33 @@ pub(crate) struct PrintPlan {
     pub paper_mm: [f64; 2],
     pub printable_mm: [f64; 4],
     pub ratio: f64,
+    pub edge_may_clip: bool,
     pub overlap_mm: f64,
     pub rows: u32,
     pub cols: u32,
     pub marks: bool,
     pub overview: bool,
     pub pages: Vec<Page>,
+}
+
+impl PrintPlan {
+    /// C++ `KaPrintDialog::warning` for actual-size single sheet whose edges enter the unprintable
+    /// margin (`KaPrintDialog.cpp:498-502`).
+    pub(crate) fn edge_clip_warning(&self) -> Option<String> {
+        if !self.edge_may_clip {
+            return None;
+        }
+        let left = self.printable_mm[0];
+        let top = self.printable_mm[1];
+        let right = (self.paper_mm[0] - (self.printable_mm[0] + self.printable_mm[2])).max(0.0);
+        let bottom = (self.paper_mm[1] - (self.printable_mm[1] + self.printable_mm[3])).max(0.0);
+        let edge = left.max(top).max(right).max(bottom);
+        let raw = format!("{edge:.1}");
+        let edge_text = raw.strip_suffix(".0").unwrap_or(&raw);
+        Some(format!(
+            "종이 가장자리 {edge_text} mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다. 도면 테두리가 그보다 안쪽이면 괜찮습니다."
+        ))
+    }
 }
 
 pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode) -> Result<PrintPlan, String> {
@@ -57,6 +78,14 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
             let actual = drawing[0] <= paper_mm[0] + 0.5 && drawing[1] <= paper_mm[1] + 0.5;
             let ratio = if actual { 1.0 } else { (printable[2] / drawing[0]).min(printable[3] / drawing[1]) };
             let size = drawing.map(|v| v * ratio);
+            let margin_left = printable[0];
+            let margin_top = printable[1];
+            let margin_right = (paper_mm[0] - (printable[0] + printable[2])).max(0.0);
+            let margin_bottom = (paper_mm[1] - (printable[1] + printable[3])).max(0.0);
+            // TilePrint.cpp:318-323: actual size centered on paper may cross unprintable edges.
+            let edge_may_clip = actual
+                && ((paper_mm[0] - drawing[0]) * 0.5 + 0.01 < margin_left.max(margin_right)
+                    || (paper_mm[1] - drawing[1]) * 0.5 + 0.01 < margin_top.max(margin_bottom));
             // TilePrint.cpp:474-476: actual size centres on the physical sheet; reduced fit centres in printable.
             let target_mm = if actual {
                 [(paper_mm[0] - size[0]) * 0.5, (paper_mm[1] - size[1]) * 0.5, size[0], size[1]]
@@ -68,6 +97,7 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
                 paper_mm,
                 printable_mm: printable,
                 ratio,
+                edge_may_clip,
                 overlap_mm: 0.0,
                 rows: 1,
                 cols: 1,
@@ -149,7 +179,7 @@ fn tiled(drawing: [f64; 2], paper: &DevicePaper, landscape: bool, overlap: f64, 
             });
         }
     }
-    Ok(PrintPlan { landscape, paper_mm, printable_mm: printable, ratio: 1.0, overlap_mm: overlap, rows, cols, marks, overview, pages })
+    Ok(PrintPlan { landscape, paper_mm, printable_mm: printable, ratio: 1.0, edge_may_clip: false, overlap_mm: overlap, rows, cols, marks, overview, pages })
 }
 
 #[cfg(test)]

@@ -4,19 +4,27 @@
 //! `KaDrawingStudio.cpp:3819-3855`), not a picture of that sheet. Rings are work-CRS
 //! metres (EPSG:5186 or EPSG:5187).
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+
 use strata_layout::sheet_pdf_tiled::{
-    format_scale_label, render_tiled_vector_sheet_pdf, TiledPdfPage, TiledPdfPlan,
+    format_scale_label, render_tiled_vector_sheet_pdf_with_cancel, TiledPdfPage, TiledPdfPlan,
 };
 use strata_layout::sheet_pdf_vector::{
     render_vector_sheet_pdf, SheetPdfLabel, SheetVectorRing, VectorSheetPdf,
 };
 use strata_types::crs::WorkCrs;
 
+use super::gui_tab_drawing_print::{Made, TiledPdfJob};
+use super::sheet_pdf_file::{put_pdf, CANCELLED};
+use super::sheet_scene::{encode_basemap_jpeg, RasterInput};
 use crate::app_state::StrataAppState;
 use crate::dlg_drawing_print::print_plan::PrintPlan;
 use crate::survey_paint_layers::{build_paint_layers_with, PaintPart};
 
-struct SheetPdfInputs {
+pub(crate) struct SheetPdfInputs {
     sheet: strata_layout::sheet_composer::DrawingSheet,
     title: String,
     lines: [String; 5],
@@ -49,8 +57,97 @@ impl SheetPdfInputs {
     }
 }
 
+pub(crate) fn build_vector_pdf(inputs: &SheetPdfInputs, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
+    render_vector_sheet_pdf(&inputs.as_doc(map_jpeg, map_jpeg_px)).map_err(|err| err.to_string())
+}
+
+pub(crate) fn build_tiled_pdf(
+    inputs: &SheetPdfInputs,
+    plan: &PrintPlan,
+    sheet_name: &str,
+    map_jpeg: Option<&[u8]>,
+    map_jpeg_px: [u32; 2],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<Vec<u8>, String> {
+    let denom = f64::from(inputs.sheet.scale_denominator);
+    let paper_scale = if denom > 0.0 && plan.ratio > 0.0 {
+        format_scale_label(denom / plan.ratio)
+    } else {
+        String::new()
+    };
+    let pages: Vec<TiledPdfPage> = plan
+        .pages
+        .iter()
+        .map(|p| TiledPdfPage { source_mm: p.source_mm, target_mm: p.target_mm, row: p.row, col: p.col })
+        .collect();
+    let tiled = TiledPdfPlan {
+        paper_mm: plan.paper_mm,
+        printable_mm: plan.printable_mm,
+        landscape: plan.landscape,
+        scale: plan.ratio,
+        overlap_mm: plan.overlap_mm,
+        rows: plan.rows,
+        cols: plan.cols,
+        marks: plan.marks,
+        overview: plan.overview,
+        sheet_name,
+        paper_scale_text: &paper_scale,
+        pages: &pages,
+    };
+    render_tiled_vector_sheet_pdf_with_cancel(&inputs.as_doc(map_jpeg, map_jpeg_px), &tiled, Some(cancel), progress)
+        .map_err(|err| err.to_string())
+}
+
+/// Runs basemap JPEG encoding, vector/tiled PDF generation (with per-page cancel checks) and
+/// atomic draft-to-target commit off the UI thread (`TilePrint.cpp:419-453`).
+pub(crate) fn spawn_pdf_worker(
+    target: PathBuf,
+    cancel: Arc<AtomicBool>,
+    tiled: Option<TiledPdfJob>,
+    inputs: SheetPdfInputs,
+    basemap: Option<(RasterInput, [f64; 4], f32)>,
+) -> Receiver<Made> {
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        if cancel.load(Ordering::Acquire) {
+            drop(send.send(Made::Done(Err(CANCELLED.to_owned()))));
+            return;
+        }
+        let jpeg = basemap.and_then(|(raster, frame, dpi)| encode_basemap_jpeg(&raster, frame, dpi));
+        if cancel.load(Ordering::Acquire) {
+            drop(send.send(Made::Done(Err(CANCELLED.to_owned()))));
+            return;
+        }
+        let jpeg_bytes = jpeg.as_ref().map(|img| img.0.as_slice());
+        let jpeg_px = jpeg.as_ref().map(|img| img.1).unwrap_or([0, 0]);
+        let built = match tiled {
+            Some(job) => build_tiled_pdf(&inputs, &job.plan, job.sheet_name, jpeg_bytes, jpeg_px, &cancel, &mut |done, total| {
+                drop(send.send(Made::Progress { done, total }));
+                !cancel.load(Ordering::Acquire)
+            }),
+            None => build_vector_pdf(&inputs, jpeg_bytes, jpeg_px),
+        };
+        if cancel.load(Ordering::Acquire) {
+            drop(send.send(Made::Done(Err(CANCELLED.to_owned()))));
+            return;
+        }
+        let pdf = match built {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                drop(send.send(Made::Done(Err(why))));
+                return;
+            }
+        };
+        drop(send.send(Made::Saving));
+        let written = put_pdf(&target, &pdf, &cancel);
+        drop(send.send(Made::Done(written.map(|()| 0))));
+    });
+    receive
+}
+
 impl StrataAppState {
-    fn sheet_pdf_inputs(&mut self) -> SheetPdfInputs {
+    pub(crate) fn sheet_pdf_inputs(&mut self) -> SheetPdfInputs {
         let center = self.sheet_map_center();
         let lines = self.sheet_title_block_lines_on(chrono::Local::now().date_naive());
         let scale = super::gui_tab_drawing_decoration::scale_text(self.drawing.sheet.scale_denominator);
@@ -67,47 +164,10 @@ impl StrataAppState {
     }
 
     /// The PDF 「PDF 내보내기」 writes.
+    #[cfg(test)]
     pub(crate) fn vector_sheet_pdf(&mut self, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
         let inputs = self.sheet_pdf_inputs();
-        render_vector_sheet_pdf(&inputs.as_doc(map_jpeg, map_jpeg_px)).map_err(|err| err.to_string())
-    }
-
-    /// The multi-page tiled vector PDF 「나눈 장을 PDF로 저장…」 writes
-    /// (`KaPrintDialog::saveTilesPdf`, `KaPrintDialog.cpp:563-620`).
-    pub(crate) fn tiled_vector_sheet_pdf(
-        &mut self,
-        plan: &PrintPlan,
-        sheet_name: &str,
-        map_jpeg: Option<&[u8]>,
-        map_jpeg_px: [u32; 2],
-    ) -> Result<Vec<u8>, String> {
-        let inputs = self.sheet_pdf_inputs();
-        let denom = f64::from(inputs.sheet.scale_denominator);
-        let paper_scale = if denom > 0.0 && plan.ratio > 0.0 {
-            format_scale_label(denom / plan.ratio)
-        } else {
-            String::new()
-        };
-        let pages: Vec<TiledPdfPage> = plan
-            .pages
-            .iter()
-            .map(|p| TiledPdfPage { source_mm: p.source_mm, target_mm: p.target_mm, row: p.row, col: p.col })
-            .collect();
-        let tiled = TiledPdfPlan {
-            paper_mm: plan.paper_mm,
-            printable_mm: plan.printable_mm,
-            landscape: plan.landscape,
-            scale: plan.ratio,
-            overlap_mm: plan.overlap_mm,
-            rows: plan.rows,
-            cols: plan.cols,
-            marks: plan.marks,
-            overview: plan.overview,
-            sheet_name,
-            paper_scale_text: &paper_scale,
-            pages: &pages,
-        };
-        render_tiled_vector_sheet_pdf(&inputs.as_doc(map_jpeg, map_jpeg_px), &tiled).map_err(|err| err.to_string())
+        build_vector_pdf(&inputs, map_jpeg, map_jpeg_px)
     }
 
     /// Rings and the names C++ prints on them (`LabelOps.cpp:67-130`, area text `:217-245`,

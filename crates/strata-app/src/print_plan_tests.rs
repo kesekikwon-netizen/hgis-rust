@@ -108,3 +108,41 @@ fn single_sheet_reduced_centers_inside_asymmetric_printable_area() {
     assert!(t[0] >= p[0] - 1e-9 && t[1] >= p[1] - 1e-9, "target {t:?} outside printable top-left {p:?}");
     assert!(t[0] + t[2] <= p[0] + p[2] + 1e-9 && t[1] + t[3] <= p[1] + p[3] + 1e-9, "target {t:?} outside printable bottom-right {p:?}");
 }
+
+#[test]
+fn single_sheet_actual_size_reports_edge_clip_when_drawing_enters_printer_margins() {
+    // target/cpp-ref/tests/test_tile_print.cpp:217-234 and KaPrintDialog.cpp:498-503
+    use strata_layout::sheet_composer::SheetPaperSize;
+    let a4 = DevicePaper::default_with_margins(SheetPaperSize::A4);
+    let same = build_plan([210.0, 297.0], &a4, PrintMode::Single).expect("A4 on A4");
+    assert_eq!(same.ratio, 1.0);
+    assert!(same.edge_may_clip, "A4 drawing on A4 paper crosses 5 mm unprintable margins");
+    assert_eq!(
+        same.edge_clip_warning().as_deref(),
+        Some("종이 가장자리 5 mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다. 도면 테두리가 그보다 안쪽이면 괜찮습니다.")
+    );
+
+    let smaller = build_plan([210.0, 297.0], &a3(), PrintMode::Single).expect("A4 on A3");
+    assert_eq!(smaller.ratio, 1.0);
+    assert!(!smaller.edge_may_clip, "A4 centered on A3 leaves >43 mm margin");
+    assert_eq!(smaller.edge_clip_warning(), None);
+
+    let reduced = build_plan([297.0, 420.0], &a4, PrintMode::Single).expect("A3 on A4");
+    assert!(reduced.ratio < 1.0);
+    assert!(!reduced.edge_may_clip, "reduced fit stays inside printable area");
+    assert_eq!(reduced.edge_clip_warning(), None);
+
+    let wide_a4 = DevicePaper {
+        name: "A4-WIDE".to_owned(),
+        width_mm: 210.0,
+        height_mm: 297.0,
+        portrait: [8.5, 5.0, 196.5, 287.0],
+        landscape: [5.0, 8.5, 287.0, 196.5],
+    };
+    let clipped_wide = build_plan([210.0, 297.0], &wide_a4, PrintMode::Single).expect("wide margin A4");
+    assert!(clipped_wide.edge_may_clip);
+    assert_eq!(
+        clipped_wide.edge_clip_warning().as_deref(),
+        Some("종이 가장자리 8.5 mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다. 도면 테두리가 그보다 안쪽이면 괜찮습니다.")
+    );
+}

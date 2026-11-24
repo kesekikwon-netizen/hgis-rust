@@ -72,5 +72,16 @@ pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) 
     if let Ok(plan) = app.printing.plan([app.drawing.sheet.width_mm, app.drawing.sheet.height_mm]) {
         ui.label(format!("{}장 · {} × {}", plan.pages.len() + usize::from(plan.overview), plan.cols, plan.rows));
         ui.label(format!("{}% · 1:{:.0}", plan.ratio * 100.0, f64::from(app.drawing.sheet.scale_denominator) / plan.ratio));
+        if let Some(warn) = plan.edge_clip_warning() {
+            ui.add_space(6.0);
+            // Paper-look warn wash, target/cpp-ref/src/app/KaPrintDialogPlate.cpp:148-150.
+            egui::Frame::NONE
+                .fill(egui::Color32::from_rgb(0xF6, 0xEC, 0xC8))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(warn).size(12.0).color(egui::Color32::from_rgb(0x7A, 0x5A, 0x00)));
+                });
+        }
     }
 }

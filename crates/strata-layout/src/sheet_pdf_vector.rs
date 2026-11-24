@@ -51,6 +51,7 @@ pub(crate) struct Run {
     pub(crate) size: f64,
     pub(crate) x: f64,
     pub(crate) y: f64,
+    pub(crate) max_width_pt: Option<f64>,
     pub(crate) text: String,
 }
 
@@ -205,6 +206,28 @@ pub(crate) fn text_at(runs: &mut Vec<Run>, page_h: f64, x_mm: f64, top_mm: f64, 
         size,
         x: mm_to_pdf_points(x_mm),
         y: mm_to_pdf_points(page_h - top_mm) - size * 0.8,
+        max_width_pt: None,
+        text: text.to_owned(),
+    });
+}
+
+pub(crate) fn text_at_elided(
+    runs: &mut Vec<Run>,
+    page_h: f64,
+    x_mm: f64,
+    top_mm: f64,
+    size: f64,
+    max_width_mm: f64,
+    text: &str,
+) {
+    if text.is_empty() || max_width_mm <= 0.0 {
+        return;
+    }
+    runs.push(Run {
+        size,
+        x: mm_to_pdf_points(x_mm),
+        y: mm_to_pdf_points(page_h - top_mm) - size * 0.8,
+        max_width_pt: Some(mm_to_pdf_points(max_width_mm)),
         text: text.to_owned(),
     });
 }

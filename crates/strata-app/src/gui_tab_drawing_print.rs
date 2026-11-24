@@ -1,36 +1,32 @@
-//! 「PDF 내보내기」 — the sheet written as a vector PDF (C++ `savePdf` and `exportDrawingPdf`,
-//! KaDrawingStudio.cpp:3758-3855, `forceVectorOutput` in PdfExportSettings.cpp:9-26, and
-//! `KaDrawingPdfProgress`). A pass still settles the sheet on its own tile stores, so nothing of the
-//! screen's pictures is mixed in. When that pass is quiet the file is text and paths, not one picture.
-//! 취소 leaves no file, and a file of the same name stays as it was.
+//! 「PDF 내보내기」 and 「나눈 장을 PDF로 저장…」 — vector PDFs built and written off the UI thread
+//! (`KaDrawingStudio.cpp:3758-3855`, `KaPrintDialog.cpp:563-620`, `TilePrint.cpp:419-453`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 
 #[cfg(test)]
 use super::sheet_scene::ready;
-use super::sheet_scene::SheetScene;
-use eframe::egui;
-
+use super::sheet_pdf_file::{print_dpi, render_note, DESIGN_PX_PER_MM};
 pub(crate) use super::sheet_pdf_file::CANCELLED;
-use super::sheet_pdf_file::{print_dpi, put_pdf, render_note, DESIGN_PX_PER_MM};
+use super::sheet_pdf_source::spawn_pdf_worker;
+use super::sheet_scene::SheetScene;
 use crate::app_state::user_error::FieldError;
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
 use crate::dlg_drawing_print::print_plan::PrintPlan;
+use eframe::egui;
 
 enum Stage {
     Painting,
-    /// The picture is made and written in the background; it answers with the pictures it had to leave out.
     Making(Receiver<Made>),
 }
 
-/// Tiled PDF export metadata (`KaPrintDialog::saveTilesAs`, `KaPrintDialog.cpp:592-620`).
-struct TiledPdfJob {
-    plan: PrintPlan,
-    sheet_name: &'static str,
+#[derive(Clone)]
+pub(crate) struct TiledPdfJob {
+    pub(crate) plan: PrintPlan,
+    pub(crate) sheet_name: &'static str,
 }
 
 impl TiledPdfJob {
@@ -39,15 +35,12 @@ impl TiledPdfJob {
     }
 }
 
-/// What the background work says.
 pub(crate) enum Made {
-    /// The file is being written.
+    Progress { done: usize, total: usize },
     Saving,
-    /// The end: the number of pictures left out, or why there is no file.
     Done(Result<usize, String>),
 }
 
-/// The status line after the PDF was written, with what the picture had to leave out.
 pub(crate) fn saved_words(target: &std::path::Path, left_out: usize) -> String {
     match left_out {
         0 => format!("저장: {}", target.display()),
@@ -55,55 +48,41 @@ pub(crate) fn saved_words(target: &std::path::Path, left_out: usize) -> String {
     }
 }
 
-/// A PDF of the sheet being made.
 pub(crate) struct SheetPdf {
     target: PathBuf,
     scene: SheetScene,
     stage: Stage,
-    /// The background work is writing the file.
     saving: bool,
+    tiled_progress: Option<(usize, usize)>,
     tiled: Option<TiledPdfJob>,
     pub(crate) cancel: Arc<AtomicBool>,
 }
 
 impl SheetPdf {
-    /// Modal header title: 「나눈 장 PDF」 for tiled export (`KaPrintDialog.cpp:610`), else 「PDF 내보내기」.
     pub(crate) fn title(&self) -> &'static str {
         if self.tiled.is_some() { "나눈 장 PDF" } else { "PDF 내보내기" }
     }
 
-    /// What the progress window says.
     pub(crate) fn words(&self) -> String {
         if let Some(tiled) = &self.tiled {
             return match self.stage {
                 Stage::Painting => "도면을 정리하는 중…".to_owned(),
-                // KaPrintDialog.cpp:585, 606.
                 Stage::Making(_) if self.saving => "나눈 장을 PDF로 저장하는 중…".to_owned(),
-                Stage::Making(_) => format!("나눈 장을 PDF로 저장하는 중… ({}쪽)", tiled.page_count()),
+                // KaPrintDialog.cpp:585, 606
+                Stage::Making(_) => match self.tiled_progress {
+                    Some((done, total)) => format!("나눈 장을 PDF로 저장하는 중… {done} / {total}쪽"),
+                    None => format!("나눈 장을 PDF로 저장하는 중… ({}쪽)", tiled.page_count()),
+                },
             };
         }
         match self.stage {
             Stage::Painting => "도면을 정리하는 중…".to_owned(),
-            // KaDrawingStudio.cpp:3813.
             Stage::Making(_) if self.saving => "파일을 저장하는 중…".to_owned(),
             Stage::Making(_) => render_note(self.scene.paper_mm, self.scene.dpi),
         }
     }
-
-    /// Writes the vector PDF in the background.
-    fn make(&mut self, pdf: Vec<u8>) {
-        let (send, receive) = channel();
-        let (target, cancel) = (self.target.clone(), Arc::clone(&self.cancel));
-        std::thread::spawn(move || {
-            drop(send.send(Made::Saving));
-            let written = put_pdf(&target, &pdf, &cancel);
-            drop(send.send(Made::Done(written.map(|()| 0))));
-        });
-        self.stage = Stage::Making(receive);
-    }
 }
 
-/// The slot of the PDF being made: a copy of the app state has none.
 #[derive(Default)]
 pub(crate) struct SheetPdfSlot(pub(crate) Option<Box<SheetPdf>>);
 
@@ -120,7 +99,6 @@ impl std::fmt::Debug for SheetPdfSlot {
 }
 
 impl StrataAppState {
-    /// 「PDF 내보내기」: asks where (「도면 PDF 저장」, 「도면.pdf」, KaDrawingStudio.cpp:3825-3826), then makes it.
     pub(crate) fn export_sheet_pdf(&mut self) {
         if self.drawing.pdf.0.is_some() {
             return;
@@ -134,7 +112,6 @@ impl StrataAppState {
         }
     }
 
-    /// Starts making the PDF of the sheet into `target`, at the size the sheet was last seen at.
     pub(crate) fn start_sheet_pdf(&mut self, target: PathBuf) {
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
         let px_per_mm = self.drawing.screen_px_per_mm.unwrap_or(DESIGN_PX_PER_MM);
@@ -144,6 +121,7 @@ impl StrataAppState {
             scene: SheetScene::new(paper_mm, px_per_mm, dpi),
             stage: Stage::Painting,
             saving: false,
+            tiled_progress: None,
             tiled: None,
             cancel: Arc::new(AtomicBool::new(false)),
         };
@@ -151,7 +129,6 @@ impl StrataAppState {
         self.modals.active = Some(ActiveModalDialog::PdfPreparing);
     }
 
-    /// 「나눈 장을 PDF로 저장…」 (`KaPrintDialog::saveTilesAs`, `KaPrintDialog.cpp:592-620`).
     pub(crate) fn export_tiled_sheet_pdf(&mut self) {
         if self.drawing.pdf.0.is_some() || self.printing.job.0.is_some() {
             return;
@@ -177,7 +154,6 @@ impl StrataAppState {
         }
     }
 
-    /// Starts making a multi-page tiled vector PDF into `target` (`KaPrintDialog.cpp:563-620`).
     pub(crate) fn start_tiled_sheet_pdf(&mut self, target: PathBuf) -> Result<(), String> {
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
         let plan = self.printing.tiled_plan(paper_mm)?;
@@ -189,6 +165,7 @@ impl StrataAppState {
             scene: SheetScene::new(paper_mm, px_per_mm, dpi),
             stage: Stage::Painting,
             saving: false,
+            tiled_progress: None,
             tiled: Some(TiledPdfJob { plan, sheet_name }),
             cancel: Arc::new(AtomicBool::new(false)),
         };
@@ -198,7 +175,6 @@ impl StrataAppState {
         Ok(())
     }
 
-    /// Once a frame while a PDF is made: one more pass, or the picture, or the end.
     pub(crate) fn advance_sheet_pdf(&mut self, screen: &egui::Context) {
         let Some(mut job) = self.drawing.pdf.0.take() else { return };
         screen.request_repaint();
@@ -207,38 +183,40 @@ impl StrataAppState {
             Stage::Painting if cancelled => Some(Err(CANCELLED.to_owned())),
             Stage::Painting => {
                 job.scene.pass(self);
-                if !job.scene.ready() {
-                    None
-                } else {
-                    let frame = self.drawing.sheet.map_frame;
-                    let jpeg = job.scene.basemap_jpeg([frame.x_mm, frame.y_mm, frame.width_mm, frame.height_mm]);
-                    let jpeg_bytes = jpeg.as_ref().map(|image| image.0.as_slice());
-                    let jpeg_px = jpeg.as_ref().map(|image| image.1).unwrap_or([0, 0]);
-                    let built = match &job.tiled {
-                        Some(tiled) => self.tiled_vector_sheet_pdf(&tiled.plan, tiled.sheet_name, jpeg_bytes, jpeg_px),
-                        None => self.vector_sheet_pdf(jpeg_bytes, jpeg_px),
+                if job.scene.ready() {
+                    let f = self.drawing.sheet.map_frame;
+                    let basemap = if job.scene.basemap_empty() {
+                        None
+                    } else {
+                        Some((job.scene.raster(), [f.x_mm, f.y_mm, f.width_mm, f.height_mm], job.scene.dpi))
                     };
-                    match built {
-                        Ok(pdf) => {
-                            job.make(pdf);
-                            None
+                    let inputs = self.sheet_pdf_inputs();
+                    let rx = spawn_pdf_worker(job.target.clone(), Arc::clone(&job.cancel), job.tiled.clone(), inputs, basemap);
+                    job.stage = Stage::Making(rx);
+                }
+                None
+            }
+            Stage::Making(receive) => {
+                let mut done = None;
+                loop {
+                    match receive.try_recv() {
+                        Ok(Made::Done(written)) => {
+                            done = Some(written);
+                            break;
                         }
-                        Err(why) => Some(Err(why)),
+                        Ok(Made::Saving) => job.saving = true,
+                        Ok(Made::Progress { done: d, total }) => job.tiled_progress = Some((d, total)),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            done = Some(Err("PDF를 만드는 중에 멈췄습니다.".to_owned()));
+                            break;
+                        }
                     }
                 }
+                done
             }
-            Stage::Making(receive) => match receive.try_recv() {
-                Ok(Made::Done(written)) => Some(written),
-                Ok(Made::Saving) => {
-                    job.saving = true;
-                    None
-                }
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some(Err("PDF를 만드는 중에 멈췄습니다.".to_owned())),
-            },
         };
         let Some(ended) = ended else {
-            // Nothing takes the place of the window while the PDF is made: the C++ one is modal (:14).
             self.modals.active = Some(ActiveModalDialog::PdfPreparing);
             self.drawing.pdf.0 = Some(job);
             return;
@@ -250,7 +228,6 @@ impl StrataAppState {
             match ended {
                 Ok(_) => {
                     let pages = tiled.page_count();
-                    // KaPrintDialog.cpp:614-619
                     self.printing.saved_tiles_notice = Some(format!(
                         "{pages}쪽을 저장했습니다.\n{}\n\n다른 PC나 출력소에서 찍을 때는 꼭 「실제 크기(100%)」로 찍으세요. 「용지에 맞춤」으로 찍으면 축척이 틀어집니다. 각 장 아래 5 cm 확인선을 자로 재어 확인할 수 있습니다.",
                         job.target.display()
@@ -259,7 +236,6 @@ impl StrataAppState {
                 }
                 Err(why) if why == CANCELLED => self.show_status_message(CANCELLED),
                 Err(why) => {
-                    // KaPrintDialog.cpp:610
                     self.warn_field(FieldError::warn("나눈 장 PDF", "나눈 장을 PDF로 저장하지 못했습니다", &why, ""));
                     self.show_status_message(format!("나눈 장을 PDF로 저장하지 못했습니다 · {why}"));
                 }
@@ -273,7 +249,6 @@ impl StrataAppState {
         }
     }
 
-    /// The PDF stops when the survey is left: the next survey's sheet is not the one the file was named for.
     pub(crate) fn drop_sheet_pdf(&mut self) {
         if let Some(job) = self.drawing.pdf.0.take() {
             job.cancel.store(true, Ordering::Release);

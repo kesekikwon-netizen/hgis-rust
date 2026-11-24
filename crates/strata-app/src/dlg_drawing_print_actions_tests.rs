@@ -138,3 +138,30 @@ fn cancel_tiled_sheet_pdf_leaves_no_file_and_preserves_existing_file() {
     until_made(&mut app);
     assert_eq!(std::fs::read(&existing).unwrap(), b"original", "existing file must stay untouched");
 }
+
+#[test]
+fn print_options_displays_edge_clip_warning_for_same_size_single_sheet() {
+    // target/cpp-ref/src/app/KaPrintDialog.cpp:498-503
+    let mut app = StrataAppState::new_startup();
+    app.drawing.set_paper_and_orientation(SheetPaperSize::A4, SheetOrientation::Portrait);
+    app.printing.single_sheet = true;
+    app.printing.paper = SheetPaperSize::A4;
+    let ctx = egui::Context::default();
+    let rendered = crate::test_mods::ui_snapshot_support::render([360, 720], |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui));
+    });
+    let texts = rendered.texts();
+    assert!(
+        texts.iter().any(|t| t.contains("종이 가장자리 5 mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다.")),
+        "expected C++ edge-clip warning on A4-on-A4 actual size: {texts:?}"
+    );
+    let _ = ctx;
+    app.printing.paper = SheetPaperSize::A3;
+    let rendered_a3 = crate::test_mods::ui_snapshot_support::render([360, 720], |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui));
+    });
+    assert!(
+        !rendered_a3.texts().iter().any(|t| t.contains("종이 가장자리")),
+        "A4 centered on A3 must not show edge-clip warning"
+    );
+}
