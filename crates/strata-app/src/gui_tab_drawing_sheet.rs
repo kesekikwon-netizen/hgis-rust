@@ -12,6 +12,13 @@ use super::gui_tab_drawing_frame::SheetFrame;
 impl StrataAppState {
     /// 용지 사각형을 잡고 조판 구간들을 순서대로 그린다.
     pub(crate) fn paint_drawing_sheet(&mut self, ui: &mut egui::Ui) {
+        // Child popup windows keep their own input (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:81-115,160-165).
+        if self.modal_window_open()
+            || self.modals.active.is_some()
+            || self.drawing.sheet_set_menu_open
+        {
+            ui.disable();
+        }
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::from_rgb(245, 243, 236));
@@ -49,6 +56,7 @@ impl StrataAppState {
 
         let chrome = self.drawing.sheet.standard_chrome();
         let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, chrome.map);
+        self.open_sheet_context_menu(ui, rect, map_rect);
         self.adjust_sheet_map(ui, map_rect, px_per_mm);
         self.move_sheet_items(ui, sheet_rect, px_per_mm);
         // The size the sheet is seen at: its PDF is drawn at this size too, so that it looks as the screen.
@@ -68,6 +76,7 @@ impl StrataAppState {
         self.paint_sheet_popups(ui, &f);
         let ctx = ui.ctx().clone();
         self.paint_drawing_opacity_rail(&ctx, ui, &p, rect);
+        self.paint_sheet_context_menu(ui);
     }
 
     /// The values one sheet is painted with: the paper `sheet_rect` at `px_per_mm` points to the millimetre,

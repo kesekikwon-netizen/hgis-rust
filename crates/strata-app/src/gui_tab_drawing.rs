@@ -14,6 +14,8 @@ use crate::app_state::StrataAppState;
 mod gui_tab_drawing_adjust;
 #[path = "gui_tab_drawing_chrome.rs"]
 mod gui_tab_drawing_chrome;
+#[path = "gui_tab_drawing_context.rs"]
+mod gui_tab_drawing_context;
 #[path = "gui_tab_drawing_coords.rs"]
 mod gui_tab_drawing_coords;
 #[path = "gui_tab_drawing_decoration.rs"]
@@ -52,6 +54,8 @@ mod gui_tab_drawing_sheet;
 pub(crate) mod gui_tab_drawing_sheets;
 #[path = "gui_tab_drawing_toolbar.rs"]
 mod gui_tab_drawing_toolbar;
+#[path = "gui_tab_drawing_undo.rs"]
+pub(crate) mod gui_tab_drawing_undo;
 #[path = "sheet_coord_points.rs"]
 pub(crate) mod sheet_coord_points;
 #[path = "sheet_pdf_file.rs"]

@@ -24,6 +24,8 @@ impl StrataAppState {
             // QMessageBox::about is application-modal (MainWindow.cpp:3048).
             || self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::About)
             || self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::VectorStyle)
+            // QInputDialog and QMessageBox questions of the sheet (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:81-115,160-165).
+            || self.drawing.sheet_ask.is_some()
     }
 
     /// 그 표의 도형 `fid` 로 창을 연다.

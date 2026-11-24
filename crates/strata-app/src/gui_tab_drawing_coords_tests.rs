@@ -110,9 +110,9 @@ fn the_magnet_takes_a_corner_of_the_survey() {
     assert!(app.status_left_message().ends_with("  (자석)"));
 }
 
-/// A right click takes the last point off, with the C++ words; 「항목 이동」 ends the placing.
+/// The map menu's explicit delete action removes the last point (target/cpp-ref/src/app/KaDrawingStudio.cpp:330-336).
 #[test]
-fn a_right_click_takes_the_last_point_off() {
+fn the_right_click_menu_takes_the_last_point_off_when_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, ctx) = sheet(dir.path());
     let map = paper(&app)[1];
@@ -120,6 +120,18 @@ fn a_right_click_takes_the_last_point_off() {
     click(&mut app, &ctx, map.center() + vec2(40.0, 30.0), PointerButton::Primary);
     assert_eq!(app.drawing.coord_callouts.len(), 2);
     click(&mut app, &ctx, map.center(), PointerButton::Secondary);
+    assert_eq!(app.drawing.coord_callouts.len(), 2);
+    let shapes = frame(&mut app, &ctx, vec![]);
+    let at = shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "마지막 점 지우기" => {
+                Some(t.pos + t.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .expect("map menu delete action");
+    click(&mut app, &ctx, at, PointerButton::Primary);
     assert_eq!((app.drawing.coord_callouts.len(), app.status_left_message()), (1, "마지막 좌표점을 지웠습니다. 남은 점 1개."));
     app.use_sheet_select_tool();
     assert!(!app.drawing.coord_callout_mode);

@@ -75,7 +75,14 @@ impl StrataAppState {
     /// coordinate points are placed (one tool of the sheet at a time).
     pub(crate) fn move_sheet_items(&mut self, ui: &egui::Ui, paper: Rect, px_per_mm: f32) {
         let painted = std::mem::take(&mut self.drawing.item_rects);
-        if self.drawing.map_adjust_active || self.drawing.coord_callout_mode || self.drawing.rail_pointer_owns {
+        if ui.input(|i| !i.pointer.primary_down() || !i.focused) {
+            self.finish_sheet_item_drag();
+        }
+        if self.drawing.map_adjust_active
+            || self.drawing.coord_callout_mode
+            || self.drawing.rail_pointer_owns
+            || self.drawing.context_menu_pos.is_some()
+        {
             return;
         }
         let pressed: Option<Pos2> = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed()));
@@ -111,8 +118,16 @@ impl StrataAppState {
             }
             if response.dragged_by(egui::PointerButton::Primary) {
                 let wanted = moved + response.drag_delta();
-                let kept = if item == SheetItem::Legend { wanted } else { kept_on_paper(wanted, placed, paper) } / px_per_mm;
-                self.drawing.item_offsets_mm.insert(item, [kept.x, kept.y]);
+                let kept = if item == SheetItem::Legend {
+                    wanted
+                } else {
+                    kept_on_paper(wanted, placed, paper)
+                };
+                if kept != moved {
+                    self.begin_sheet_item_drag(item);
+                    let mm = kept / px_per_mm;
+                    self.drawing.item_offsets_mm.insert(item, [mm.x, mm.y]);
+                }
             }
         }
     }
@@ -131,8 +146,14 @@ impl StrataAppState {
                 let size = (now.size() + delta * sign).max(minimum);
                 let change = size - now.size();
                 let offset = moved + Vec2::new(if index % 2 == 0 { -change.x } else { 0.0 }, if index < 2 { -change.y } else { 0.0 });
-                self.drawing.legend_size_mm = Some([size.x / px_per_mm, size.y / px_per_mm]);
-                self.drawing.item_offsets_mm.insert(SheetItem::Legend, [offset.x / px_per_mm, offset.y / px_per_mm]);
+                if size != now.size() || offset != moved {
+                    self.begin_sheet_item_drag(SheetItem::Legend);
+                    self.drawing.legend_size_mm = Some([size.x / px_per_mm, size.y / px_per_mm]);
+                    self.drawing.item_offsets_mm.insert(
+                        SheetItem::Legend,
+                        [offset.x / px_per_mm, offset.y / px_per_mm],
+                    );
+                }
             }
         }
     }
@@ -144,7 +165,8 @@ impl StrataAppState {
             return;
         }
         self.drawing.coord_callout_mode = false;
-        self.show_status_message("항목을 눌러 끌면 옮겨집니다.");
+        self.home_map.legend_focus = false;
+        self.show_status_message("항목을 눌러 옮기거나, 모서리를 끌어 가로·세로를 바꾸세요.");
     }
 }
 

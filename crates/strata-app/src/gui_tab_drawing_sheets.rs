@@ -67,6 +67,9 @@ impl StrataAppState {
         self.end_sheet_map_adjust();
         let d = &mut self.drawing;
         d.sheet = kept.sheet;
+        // Commands belong to the replaced sheet (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:137-139).
+        d.undo = Default::default();
+        d.context_menu_pos = None;
         d.title_ko = kept.drawing_title;
         d.sheet_center = kept.sheet_center;
         d.item_offsets_mm = kept.item_offsets_mm;
@@ -97,6 +100,10 @@ impl StrataAppState {
 
     /// The menu of 「도면 목록」 at `at` (`fillMenu`, :131-162); a click elsewhere closes it.
     pub(crate) fn render_sheet_set_menu(&mut self, ctx: &egui::Context, at: Pos2) {
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ka_sheet_set_menu"));
+        // The release opening QMenu cannot also dismiss it (target/cpp-ref/src/app/KaDrawingSheetSet.cpp:135-160).
+        let fresh = !ctx.memory(|m| m.areas().visible_last_frame(&layer));
         let rows = self.sheet_set_rows();
         let mut chosen: Option<SheetAsk> = None;
         let area = egui::Area::new(egui::Id::new("ka_sheet_set_menu")).order(egui::Order::Foreground).fixed_pos(at);
@@ -128,6 +135,7 @@ impl StrataAppState {
                 ui.separator();
                 ui.add_enabled(false, egui::Button::new("제출 PDF는 지금 열린 도면으로 만듭니다"));
             });
+            crate::gui_shell::consume_canvas_keys(ui);
         });
         match chosen {
             Some(SheetAsk::Name(_)) => {
@@ -138,14 +146,18 @@ impl StrataAppState {
                 self.drawing.sheet_set_menu_open = false;
                 self.drawing.sheet_ask = Some(ask);
             }
-            None if shown.response.clicked_elsewhere() => self.drawing.sheet_set_menu_open = false,
+            None if escape || (!fresh && shown.response.clicked_elsewhere()) => {
+                self.drawing.sheet_set_menu_open = false
+            }
             None => {}
         }
     }
 
     /// The question of the sheet list, with the C++ words (`QInputDialog`, `QMessageBox::question`, default 아니요).
     pub(crate) fn render_sheet_ask(&mut self, ctx: &egui::Context) {
-        let Some(ask) = self.drawing.sheet_ask.clone() else { return };
+        let Some(ask) = self.drawing.sheet_ask.clone() else {
+            return;
+        };
         let (title, words) = match &ask {
             SheetAsk::Name(_) => ("도면 보관", "도면 이름 (예: 조사구역도 1:1000, 1호 주거지 실측도)".to_owned()),
             SheetAsk::Replace(name) => ("도면 보관", format!("「{name}」 도면이 이미 있습니다. 지금 도면으로 바꿀까요?")),
@@ -156,26 +168,48 @@ impl StrataAppState {
             SheetAsk::Remove(name) => ("도면 목록", format!("보관한 도면 「{name}」과 같은 이름의 레이어 세트를 지울까요? 지금 열린 도면과 레이어는 그대로입니다.")),
         };
         let (mut yes, mut no) = (false, false);
-        let mut typed = if let SheetAsk::Name(text) = &ask { text.clone() } else { String::new() };
-        egui::Window::new(title).id(egui::Id::new("ka_sheet_set_ask")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.label(words);
-            if matches!(ask, SheetAsk::Name(_)) {
-                let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(f32::INFINITY));
-                if !field.has_focus() && !field.lost_focus() {
-                    field.request_focus();
+        let mut typed = if let SheetAsk::Name(text) = &ask {
+            text.clone()
+        } else {
+            String::new()
+        };
+        egui::Window::new(title)
+            .id(egui::Id::new("ka_sheet_set_ask"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(words);
+                if matches!(ask, SheetAsk::Name(_)) {
+                    let field =
+                        ui.add(egui::TextEdit::singleline(&mut typed).desired_width(f32::INFINITY));
+                    if !field.has_focus() && !field.lost_focus() {
+                        field.request_focus();
+                    }
+                    yes |= field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 }
-                yes |= field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let (agree, refuse) = if matches!(ask, SheetAsk::Name(_)) { ("확인", "취소") } else { ("예", "아니요") };
-                let primary = egui::Button::new(egui::RichText::new(agree).color(Color32::WHITE)).fill(Color32::from_rgb(181, 87, 58));
-                yes |= ui.add(primary).clicked();
-                no |= ui.add(egui::Button::new(refuse).stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142)))).clicked();
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let (agree, refuse) = if matches!(ask, SheetAsk::Name(_)) {
+                        ("확인", "취소")
+                    } else {
+                        ("예", "아니요")
+                    };
+                    let primary =
+                        egui::Button::new(egui::RichText::new(agree).color(Color32::WHITE))
+                            .fill(Color32::from_rgb(181, 87, 58));
+                    yes |= ui.add(primary).clicked();
+                    no |= ui
+                        .add(
+                            egui::Button::new(refuse)
+                                .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142))),
+                        )
+                        .clicked();
+                });
+                no |= ui.input(|i| i.key_pressed(egui::Key::Escape));
+                crate::gui_shell::consume_canvas_keys(ui);
             });
-            no |= ui.input(|i| i.key_pressed(egui::Key::Escape));
-        });
         match ask {
             SheetAsk::Name(_) if yes => self.store_sheet_named(&typed),
             SheetAsk::Name(_) if !no => self.drawing.sheet_ask = Some(SheetAsk::Name(typed)),

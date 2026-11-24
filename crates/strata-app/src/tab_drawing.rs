@@ -14,6 +14,10 @@ pub struct DrawingTabState {
     /// KaDrawingCoordCallout.cpp — 용지 위 좌표점 콜아웃
     pub coord_callout_mode: bool,
     pub coord_callouts: Vec<CoordCallout>,
+    /// Sheet-only move and placement history (target/cpp-ref/src/app/KaDrawingStudio.cpp:3476-3507).
+    pub(crate) undo: crate::gui_tab_drawing::gui_tab_drawing_undo::SheetUndo,
+    /// Map-frame context menu anchor (target/cpp-ref/src/app/KaDrawingStudio.cpp:318-350).
+    pub(crate) context_menu_pos: Option<eframe::egui::Pos2>,
     /// 도면 지도 칸의 가운데(작업 좌표계) — 없으면 지도 화면 가운데(C++ studioMapExtent), 「레이어를 가운데」가 정한다.
     pub sheet_center: Option<[f64; 2]>,
     /// Where the user put the items of the sheet: the way from where the sheet places them itself, in
@@ -108,6 +112,8 @@ impl Default for DrawingTabState {
             map_adjust_active: false,
             coord_callout_mode: false,
             coord_callouts: Vec::new(),
+            undo: Default::default(),
+            context_menu_pos: None,
             sheet_center: None,
             item_offsets_mm: std::collections::BTreeMap::new(),
             legend_size_mm: None,

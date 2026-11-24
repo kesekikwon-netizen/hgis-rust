@@ -16,6 +16,7 @@ enum CanvasAction {
     UndoCaptureVertex(Key),
     DeleteMapSelection,
     BackspaceMap,
+    DeleteSheetSelection(Key),
 }
 
 impl CanvasAction {
@@ -23,7 +24,7 @@ impl CanvasAction {
         match self {
             Self::Escape(_) => Key::Escape,
             Self::FinishCapture => Key::Enter,
-            Self::UndoCaptureVertex(key) => *key,
+            Self::UndoCaptureVertex(key) | Self::DeleteSheetSelection(key) => *key,
             Self::DeleteMapSelection => Key::Delete,
             Self::BackspaceMap => Key::Backspace,
         }
@@ -38,15 +39,14 @@ pub(crate) struct PendingCanvasInput {
 }
 
 pub(super) enum HistoryAction {
-    UndoMap,
+    Undo,
     RedoMap,
-    UndoCoordinates,
 }
 
 impl HistoryAction {
     fn key(&self) -> Key {
         match self {
-            Self::UndoMap | Self::UndoCoordinates => Key::Z,
+            Self::Undo => Key::Z,
             Self::RedoMap => Key::Y,
         }
     }
@@ -74,6 +74,16 @@ impl StrataAppState {
                         Some(CanvasAction::DeleteMapSelection)
                     } else if i.key_pressed(Key::Backspace) {
                         Some(CanvasAction::BackspaceMap)
+                    } else {
+                        None
+                    }
+                } else if self.active_tab == MainTab::Drawing
+                    && self.active_tool != MapToolKind::GeorefAlign
+                {
+                    if i.key_pressed(Key::Delete) {
+                        Some(CanvasAction::DeleteSheetSelection(Key::Delete))
+                    } else if i.key_pressed(Key::Backspace) {
+                        Some(CanvasAction::DeleteSheetSelection(Key::Backspace))
                     } else {
                         None
                     }
@@ -117,7 +127,12 @@ impl PendingCanvasInput {
     pub(crate) fn apply(self, app: &mut StrataAppState, ctx: &egui::Context) {
         let (tool, tab) = self.owner;
         // target/cpp-ref/src/app/MainWindow.cpp:256-268 and KaCaptureMapTool.cpp:379-391 keep the original editor owner.
-        if app.active_tool != tool || app.active_tab != tab || app.modal_window_open() {
+        if app.active_tool != tool
+            || app.active_tab != tab
+            || app.modal_window_open()
+            || app.modals.active.is_some()
+            || app.app_popup_menu_open()
+        {
             return;
         }
         if let Some(action) = self.action.filter(|action| ctx.input(|i| i.key_pressed(action.key()))) {
@@ -133,6 +148,11 @@ impl PendingCanvasInput {
                     if !app.handle_vertex_delete_key() {
                         app.home_map.cad.on_backspace(&mut app.home_map.scene);
                     }
+                }
+                // Menu owners consume the key first (target/cpp-ref/src/app/KaDrawingStudio.cpp:330-336,3512-3522).
+                CanvasAction::DeleteSheetSelection(_) => {
+                    app.delete_sheet_selection();
+                    app.sync_sheet_status();
                 }
                 CanvasAction::FinishCapture => app.sketch_finish(),
                 CanvasAction::UndoCaptureVertex(_) => {
@@ -159,16 +179,25 @@ impl PendingCanvasInput {
             }
             ctx.request_repaint();
         }
-        if app.active_tool != tool || app.active_tab != tab || app.modal_window_open() {
+        if app.active_tool != tool
+            || app.active_tab != tab
+            || app.modal_window_open()
+            || app.modals.active.is_some()
+            || app.app_popup_menu_open()
+        {
             return;
         }
         if let Some(history) = self.history.filter(|history| ctx.input(|i| i.modifiers.ctrl && i.key_pressed(history.key()))) {
             match history {
-                HistoryAction::UndoMap => app.undo_map_action(),
-                HistoryAction::RedoMap => app.redo_map_action(),
-                HistoryAction::UndoCoordinates => {
-                    app.undo_last_coord_callout();
+                // Sheet focus consumes even an empty history; the layer tree keeps map Undo (target/cpp-ref/src/app/KaDrawingStudio.cpp:3476-3531).
+                HistoryAction::Undo
+                    if app.active_tab == MainTab::Drawing && !app.home_map.legend_focus =>
+                {
+                    app.undo_sheet_action();
+                    app.sync_sheet_status();
                 }
+                HistoryAction::Undo => app.undo_map_action(),
+                HistoryAction::RedoMap => app.redo_map_action(),
             }
             ctx.request_repaint();
         }

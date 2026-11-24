@@ -16,6 +16,7 @@ mod chords;
 mod shell_focus;
 #[path = "native_menu_input.rs"]
 mod native_menu_input;
+pub(crate) use native_menu_input::consume_canvas_keys;
 pub(crate) use native_menu_input::menu_button as native_menu_button;
 pub(crate) use native_menu_input::popup_below_widget as native_popup_below_widget;
 
@@ -31,10 +32,14 @@ pub const KA_STATUS_SCALE_PRESETS: [u32; 13] = [100, 200, 250, 500, 1_000, 2_000
 impl StrataAppState {
     /// C++ `MainWindow.cpp` + `MainWindowRibbon.cpp` + `KaShellFocus.h` 단축키 1:1 처리
     pub(crate) fn handle_cpp_keyboard_shortcuts(&mut self, ctx: &egui::Context) -> escape::PendingCanvasInput {
+        if self.active_tab != MainTab::Drawing {
+            self.finish_sheet_item_drag();
+            self.drawing.context_menu_pos = None;
+        }
         let pending = self.pending_canvas_input(ctx);
         // C++ 모달 창(KaFeatureFormDialog·조사구역 설정·도형 속성) 뒤에서는 주 창 단축키가 듣지 않는다 — 창이 Enter·Esc 를 맡는다.
         // QMessageBox::about is inside modal_window_open (MainWindow.cpp:3048).
-        if self.modal_window_open() || self.modals.active == Some(ActiveModalDialog::PaperSetup) {
+        if self.modal_window_open() || self.modals.active.is_some() {
             return pending;
         }
         let wants_kb = ctx.wants_keyboard_input();
@@ -67,15 +72,12 @@ impl StrataAppState {
                 self.active_tool = MapToolKind::Select;
             }
             // target/cpp-ref/src/app/KaCaptureMapTool.cpp:379-391: capture keys run after menu owners.
-            if !capture {
-                if !wants_kb && self.active_tool == MapToolKind::GeorefAlign && (i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-                    self.delete_selected_align_point();
-                } else if !wants_kb && self.active_tab == MainTab::Drawing && (i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-                    // On the sheet both keys go to the sheet (KaDrawingStudio.cpp:3512-3522).
-                    if self.modals.active.is_none() && !self.modal_window_open() {
-                        self.delete_sheet_selection();
-                    }
-                }
+            if !capture
+                && !wants_kb
+                && self.active_tool == MapToolKind::GeorefAlign
+                && (i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+            {
+                self.delete_selected_align_point();
             }
             if i.modifiers.ctrl {
                 if i.key_pressed(egui::Key::N) {
@@ -102,12 +104,8 @@ impl StrataAppState {
                     self.open_studio_tab(MainTab::Print);
                 } else if i.key_pressed(egui::Key::E) {
                     self.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
-                } else if !wants_kb && i.key_pressed(egui::Key::Z) && self.active_tab == MainTab::Drawing && self.drawing.coord_callout_mode {
-                    // While points are placed on the sheet, the last point (KaDrawingStudio.cpp:3480-3483).
-                    return Some(escape::HistoryAction::UndoCoordinates);
                 } else if !wants_kb && i.key_pressed(egui::Key::Z) {
-                    // undoMapAction — 그리던 점, 아니면 가장 최근 레이어 편집.
-                    return Some(escape::HistoryAction::UndoMap);
+                    return Some(escape::HistoryAction::Undo);
                 } else if !wants_kb && i.key_pressed(egui::Key::Y) {
                     return Some(escape::HistoryAction::RedoMap);
                 }
@@ -296,3 +294,7 @@ mod legend_frame_input_tests;
 #[cfg(test)]
 #[path = "more_menu_input_tests.rs"]
 mod more_menu_input_tests;
+
+#[cfg(test)]
+#[path = "drawing_context_input_tests.rs"]
+mod drawing_context_input_tests;
