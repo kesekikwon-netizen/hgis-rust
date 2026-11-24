@@ -21,6 +21,7 @@ fn bare(block: bool, composed: bool) -> SubmitPackageInputs<'static> {
         app_line: "Strata 2.0.0 (b036c0905f6a)",
         block_on_checklist_errors: block,
         composed_user_sheet: composed,
+        sheet_pdf: None,
     }
 }
 
@@ -69,4 +70,46 @@ fn bad_destination_is_reported_before_the_composed_sheet_refusal() {
     );
     assert!(!err.contains("user_sheet"));
     assert_eq!(std::fs::read(&out).expect("bytes"), b"x");
+}
+
+/// `ExportService.cpp:184, 198-224` — composed `user_sheet` with vector PDF bytes writes
+/// `조사도면.pdf`, records it in README_submit.txt, and hashes it in MANIFEST.sha256.
+#[test]
+fn composed_user_sheet_with_pdf_writes_file_readme_and_manifest() {
+    use sha2::{Digest, Sha256};
+
+    let dir = tempfile::tempdir().expect("temp");
+    let out = dir.path().join("pkg");
+    let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n";
+    let mut inp = bare(false, true);
+    inp.sheet_pdf = Some(pdf_bytes);
+    let got = export_submission_package(&out, &inp, &mut |_, _, _| true).expect("package");
+    assert_eq!(got, out);
+    assert_eq!(std::fs::read(out.join("조사도면.pdf")).expect("pdf"), pdf_bytes);
+    let readme =
+        String::from_utf8(std::fs::read(out.join("README_submit.txt")).expect("readme"))
+            .expect("utf-8");
+    assert!(readme.contains("- 조사도면.pdf (도면만들기 user_sheet)"), "{readme}");
+    assert!(!readme.contains("조사도면.pdf 없음"), "{readme}");
+    let manifest =
+        String::from_utf8(std::fs::read(out.join("MANIFEST.sha256")).expect("manifest"))
+            .expect("utf-8");
+    let digest: String = Sha256::digest(pdf_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert!(
+        manifest.lines().any(|l| l == format!("{digest}  조사도면.pdf")),
+        "{manifest}"
+    );
+}
+
+/// `ExportService.cpp:198-201` — invalid/empty PDF bytes fail cleanly without leaving a folder.
+#[test]
+fn composed_user_sheet_with_invalid_pdf_fails_without_leaving_folder() {
+    let mut inp = bare(false, true);
+    inp.sheet_pdf = Some(b"");
+    let (err, left) = refused(&inp);
+    assert_eq!(err, "조사도면.pdf 내보내기 실패");
+    assert!(!left);
 }

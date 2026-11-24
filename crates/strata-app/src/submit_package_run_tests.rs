@@ -189,3 +189,93 @@ fn reopen(shp: &Path) -> (u64, bool) {
     .expect("reopen rows");
     (count, outside)
 }
+
+fn sha256_hex(path: &Path) -> String {
+    strata_check_export::submit_package::stream_file_sha256_hex(path).expect("sha256")
+}
+
+fn try_run_package(app: &mut StrataAppState, parent: &Path) -> Result<std::path::PathBuf, String> {
+    app.submit_parent_override = Some(parent.to_path_buf());
+    app.begin_submit_package();
+    if matches!(app.submit_phase, Some(SubmitPhase::Errors { .. })) {
+        app.accept_submit_errors();
+    }
+    if matches!(app.submit_phase, Some(SubmitPhase::Unsaved { .. })) {
+        app.answer_submit_unsaved(false);
+    }
+    app.choose_submit_encoding(SubmitEncoding::Utf8)
+}
+
+fn run_package(app: &mut StrataAppState, parent: &Path) -> std::path::PathBuf {
+    try_run_package(app, parent).expect("package")
+}
+
+/// R2: a saved QGS/QGZ `user_sheet` that Rust has not loaded must NOT be silently substituted
+/// with an unedited default `self.drawing` sheet (`PORT_PARITY_CHECKLIST.md:225-229`).
+#[test]
+fn unsupported_qgs_user_sheet_is_refused_without_silent_substitution() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    let survey = app.survey_path.clone().expect("survey");
+    std::fs::write(
+        survey.with_extension("qgs"),
+        r#"<qgis><Layouts><Layout name="user_sheet"><LayoutItem type="65639"/></Layout></Layouts></qgis>"#,
+    )
+    .expect("qgs");
+    let parent = dir.path().join("out");
+    std::fs::create_dir(&parent).expect("parent");
+    let err = try_run_package(&mut app, &parent).expect_err("must refuse unsupported QGS sheet");
+    assert!(err.contains("user_sheet"), "{err}");
+    assert!(std::fs::read_dir(&parent).expect("list").next().is_none(), "no package folder written");
+}
+
+/// R2: merely opening the Drawing tab without composing/editing or only having stored sheets
+/// must NOT export an unedited default sheet as `조사도면.pdf` (`SHEET0.md:692-693`).
+#[test]
+fn unedited_drawing_tab_and_stored_sheets_omit_sheet_pdf() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    app.open_studio_tab(crate::app_state::MainTab::Drawing);
+    let parent = dir.path().join("out1");
+    std::fs::create_dir(&parent).expect("parent");
+    let out1 = run_package(&mut app, &parent);
+    assert!(!out1.join("조사도면.pdf").exists(), "unedited drawing tab must not emit PDF");
+
+    // Stored sheets are never exported directly when the working sheet is not open/composed.
+    app.store_sheet("보관도면");
+    app.close_studio_tab(crate::app_state::MainTab::Drawing);
+    let parent2 = dir.path().join("out2");
+    std::fs::create_dir(&parent2).expect("parent2");
+    let out2 = run_package(&mut app, &parent2);
+    assert!(!out2.join("조사도면.pdf").exists(), "stored sheets alone must not emit PDF");
+}
+
+/// WU-06 x WU-12a: composing the active working sheet in the Drawing studio (`pick_sheet_scale` /
+/// paper setup) renders vector `조사도면.pdf` from that exact sheet and records it in README & MANIFEST.
+#[test]
+fn package_includes_vector_pdf_when_drawing_sheet_is_composed() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    app.open_studio_tab(crate::app_state::MainTab::Drawing);
+    app.drawing.title_ko = "유구배치도".to_owned();
+    app.pick_sheet_scale(5_000);
+    let parent = dir.path().join("out");
+    std::fs::create_dir(&parent).expect("parent");
+    let out = run_package(&mut app, &parent);
+
+    let pdf_path = out.join("조사도면.pdf");
+    let pdf = std::fs::read(&pdf_path).expect("조사도면.pdf");
+    assert!(pdf.starts_with(b"%PDF-1.4"));
+    assert!(!pdf.windows(10).any(|w| w == b"/DCTDecode"), "must be vector PDF");
+    let text = strata_layout::sheet_pdf_vector::extracted_text(&pdf);
+    assert!(text.contains("유구배치도"), "{text}");
+    assert!(text.contains("축척 1 : 5000"), "{text}");
+    let readme = String::from_utf8(std::fs::read(out.join("README_submit.txt")).expect("readme")).expect("utf-8");
+    assert!(readme.contains("- 조사도면.pdf (도면만들기 user_sheet)"), "{readme}");
+    assert!(!readme.contains("조사도면.pdf 없음"), "{readme}");
+    let manifest = String::from_utf8(std::fs::read(out.join("MANIFEST.sha256")).expect("manifest")).expect("utf-8");
+    let expected_line = format!("{}  조사도면.pdf", sha256_hex(&pdf_path));
+    assert!(manifest.lines().any(|l| l == expected_line), "{expected_line} missing in\n{manifest}");
+    let msg = app.home_map.draw_guide_message.clone().unwrap_or_default();
+    assert!(msg.contains("제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요."), "{msg}");
+}

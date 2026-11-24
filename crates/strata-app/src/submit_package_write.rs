@@ -14,7 +14,7 @@ const MADE_WITH_PDF: &str = "제출 꾸러미를 만들었습니다. 인트라�
 const MADE_WITHOUT_PDF: &str =
     "제출 꾸러미를 만들었습니다. 도면 용지가 없어 조사도면.pdf는 빠졌습니다. 인트라넷에는 SHP를 하나씩 올리세요.";
 
-fn native(path: &Path) -> String {
+pub(super) fn native(path: &Path) -> String {
     let s = path.to_string_lossy();
     if cfg!(windows) {
         s.replace('/', "\\")
@@ -50,9 +50,9 @@ fn titles_for(app: &StrataAppState, gpkg: &Path) -> Vec<(&'static str, Vec<Submi
         .collect()
 }
 
-struct HeldCopy {
-    dir: PathBuf,
-    gpkg: PathBuf,
+pub(super) struct HeldCopy {
+    pub(super) dir: PathBuf,
+    pub(super) gpkg: PathBuf,
 }
 
 impl Drop for HeldCopy {
@@ -71,13 +71,14 @@ impl StrataAppState {
         save_first: bool,
     ) -> Result<PathBuf, String> {
         let Some(survey) = self.survey_path.clone() else {
-            let err = NO_SURVEY.to_owned();
-            self.show_status_message(err.clone());
-            return Err(err);
+            return self.fail_submit_package(NO_SURVEY.to_owned());
         };
         let unsaved = self.is_dirty && !save_first;
         let held = if unsaved {
-            Some(self.copy_for_unsaved_export(&survey)?)
+            match self.copy_for_unsaved_export(&survey) {
+                Ok(copy) => Some(copy),
+                Err(err) => return self.fail_submit_package(err),
+            }
         } else {
             None
         };
@@ -85,15 +86,34 @@ impl StrataAppState {
             .as_ref()
             .map(|h| h.gpkg.clone())
             .unwrap_or_else(|| survey.clone());
-        let composed = match survey_user_sheet(&survey) {
+        let disk_user_sheet = match survey_user_sheet(&survey) {
             Ok(SheetCheck::UserSheetWithMap) => true,
             Ok(_) => false,
             Err(reason) => {
-                let err =
-                    format!("도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}");
-                self.show_status_message(err.clone());
-                return Err(err);
+                return self.fail_submit_package(format!(
+                    "도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}"
+                ));
             }
+        };
+        let working_sheet = self.has_composed_working_sheet();
+        // Never substitute an unedited default `self.drawing` for a saved QGS/QGZ `user_sheet`
+        // that Rust cannot load yet (`PORT_PARITY_CHECKLIST.md:225-229`, `SHEET0.md:692-693`).
+        let composed = disk_user_sheet || working_sheet;
+        let sheet_pdf = if working_sheet {
+            // WU-12a vector sheet PDF rendered from the exact active working sheet.
+            match self.vector_sheet_pdf(None, [0, 0]) {
+                Ok(bytes) => Some(bytes),
+                Err(reason) => {
+                    let err = if reason.is_empty() {
+                        "조사도면.pdf 내보내기 실패".to_owned()
+                    } else {
+                        format!("조사도면.pdf 내보내기 실패: {reason}")
+                    };
+                    return self.fail_submit_package(err);
+                }
+            }
+        } else {
+            None
         };
         let sources = titles_for(self, &gpkg);
         let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
@@ -116,6 +136,7 @@ impl StrataAppState {
             app_line: &app_line,
             block_on_checklist_errors: false,
             composed_user_sheet: composed,
+            sheet_pdf: sheet_pdf.as_deref(),
         };
         let built = export_submission_package(&out, &inputs, &mut |_, _, _| true);
         drop(held);
@@ -129,16 +150,66 @@ impl StrataAppState {
                 self.show_status_message(format!("{msg}\n제출 꾸러미: {}", native(&path)));
                 Ok(path)
             }
-            Err(err) => {
-                self.show_status_message(err.clone());
-                Err(err)
-            }
+            Err(err) => self.fail_submit_package(err),
         }
+    }
+
+    /// Surfaces submit package failure on both the status bar and the existing `KaUserError` window
+    /// (`KaSubmitFlow.cpp:175-178`).
+    fn fail_submit_package(&mut self, err: String) -> Result<PathBuf, String> {
+        self.show_status_message(err.clone());
+        self.warn_field(crate::app_state::user_error::FieldError::warn(
+            "검수·제출",
+            "제출 꾸러미를 만들지 못했습니다.",
+            &err,
+            "저장 위치와 조사 도형을 확인한 뒤 다시 만드세요. 이전에 만든 꾸러미는 그대로입니다.",
+        ));
+        Err(err)
+    }
+
+    /// True when the active working drawing sheet (`self.drawing`) is user-composed and valid to
+    /// render via `vector_sheet_pdf` (`LayoutService::isComposedStudioSheet`,
+    /// `LayoutService.cpp:1168-1232`, `docs/research/sheet/SHEET0.md:692-693`).
+    /// Stored sheets (`stored_sheets`) are never exported directly.
+    fn has_composed_working_sheet(&self) -> bool {
+        if !self
+            .open_studio_tabs
+            .contains(&crate::app_state::MainTab::Drawing)
+            || !self.drawing.user_composed
+        {
+            return false;
+        }
+        let s = &self.drawing.sheet;
+        let valid_frame = s.scale_denominator > 0
+            && s.width_mm.is_finite()
+            && s.width_mm > 0.0
+            && s.height_mm.is_finite()
+            && s.height_mm > 0.0
+            && s.map_frame.width_mm.is_finite()
+            && s.map_frame.width_mm > 0.0
+            && s.map_frame.height_mm.is_finite()
+            && s.map_frame.height_mm > 0.0;
+        if !valid_frame {
+            return false;
+        }
+        // LayoutService.cpp:1206-1231 — at least one non-reference, non-cadastral, non-basemap layer with features.
+        let has_survey_table = self.survey_tables.iter().any(|t| {
+            !t.layer.features.is_empty()
+                && self.left_layers.entries.iter().any(|e| {
+                    e.layer_key == t.table
+                        && e.group == strata_types::schema::LegendGroup::SurveyData
+                })
+        });
+        let rs = &self.home_map.real_survey;
+        has_survey_table
+            || !rs.survey_rings.is_empty()
+            || !rs.trenches.is_empty()
+            || !self.home_map.scene.polygons.is_empty()
     }
 
     /// 「저장하지 않고 만들기」 reads the edit buffer (`KaSubmitFlow.cpp:111-128`) from a copy.
     /// The open survey file is not written.
-    fn copy_for_unsaved_export(&self, survey: &Path) -> Result<HeldCopy, String> {
+    pub(super) fn copy_for_unsaved_export(&self, survey: &Path) -> Result<HeldCopy, String> {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())

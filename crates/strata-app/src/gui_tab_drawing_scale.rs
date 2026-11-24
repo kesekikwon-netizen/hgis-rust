@@ -26,6 +26,7 @@ impl StrataAppState {
         let wanted = wanted.max(10);
         self.drawing.sheet.scale_denominator = wanted;
         self.drawing.scale_entry = None;
+        self.drawing.mark_user_composed();
         self.show_status_message(format!("축척을 1 : {wanted} 로 맞췄습니다."));
     }
 }

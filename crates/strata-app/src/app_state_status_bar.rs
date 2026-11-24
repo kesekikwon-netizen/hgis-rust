@@ -58,6 +58,7 @@ impl StrataAppState {
         };
         if self.active_tab == MainTab::Drawing {
             self.drawing.sheet.scale_denominator = denom.round() as u32;
+            self.drawing.mark_user_composed();
         } else {
             self.home_map.viewport.meters_per_pixel = denom / crate::status_bar_text::POINTS_PER_METER;
         }

@@ -57,6 +57,9 @@ pub struct DrawingTabState {
     pub(crate) map_cache_epoch: u64,
     /// Brightness of a drawing raster that is not a picture row. Pictures keep theirs on the layer.
     pub(crate) rail_brightness: std::collections::BTreeMap<String, i32>,
+    /// C++ `ka_hgis/user_composed` (`KaDrawingStudio.cpp:3637`, `LayoutService.cpp:1176-1178`).
+    /// False until the user confirms paper setup or edits the active working sheet.
+    pub user_composed: bool,
 }
 
 /// An item of a sheet that the user can take with the mouse and put somewhere else on the paper.
@@ -125,11 +128,17 @@ impl Default for DrawingTabState {
             rail_pointer_owns: false,
             map_cache_epoch: 0,
             rail_brightness: std::collections::BTreeMap::new(),
+            user_composed: false,
         }
     }
 }
 
 impl DrawingTabState {
+    /// Marks the active working sheet as user-composed (`KaDrawingStudio::markUserComposed`, `:3637`).
+    pub fn mark_user_composed(&mut self) {
+        self.user_composed = true;
+    }
+
     pub fn set_paper_and_orientation(&mut self, size: SheetPaperSize, ori: SheetOrientation) {
         self.sheet.change_paper(size, ori);
         self.last_findings = ChecklistEngine::evaluate_sheet(&self.sheet, SubmitCrs::Epsg5179, true);

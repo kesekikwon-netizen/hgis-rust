@@ -170,6 +170,7 @@ pub(crate) fn push_v1_to_v9_gates(gates: &mut Vec<GateResult>) {
         app_line: "Strata 2.0.0 (unknown)",
         block_on_checklist_errors: false,
         composed_user_sheet: false,
+        sheet_pdf: None,
     };
     let built = copied && export_submission_package(&out, &inputs, &mut |_, _, _| true).is_ok();
     let prj = std::fs::read_to_string(out.join("survey_area.prj")).unwrap_or_default();

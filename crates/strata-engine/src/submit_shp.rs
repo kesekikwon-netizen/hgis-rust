@@ -9,6 +9,8 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::vector::LayerAccess;
 use gdal::Dataset;
 
+#[path = "submit_shp_convert.rs"]
+mod submit_shp_convert;
 #[path = "submit_shp_proj.rs"]
 mod submit_shp_proj;
 #[path = "submit_shp_read.rs"]
@@ -21,6 +23,7 @@ use crate::EngineError;
 use submit_shp_read::{merge_tables, read_table, Field};
 use submit_shp_write::write_table;
 
+pub use submit_shp_convert::convert_layer_to_shp_5179;
 pub use submit_shp_proj::install_submit_proj_db;
 
 /// SHP text encoding (`ExportService.cpp:117-120`).

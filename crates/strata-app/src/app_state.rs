@@ -209,6 +209,8 @@ pub struct StrataAppState {
     pub(crate) submit_phase: Option<crate::submit_package_run::SubmitPhase>,
     /// Tests choose the folder. The product path uses the folder dialog (`KaSubmitFlow.cpp:126`).
     pub(crate) submit_parent_override: Option<std::path::PathBuf>,
+    /// Tests choose the save path for 「레이어 5179 변환…」 (`MainWindowExport.cpp:113`).
+    pub(crate) convert_5179_target_override: Option<std::path::PathBuf>,
     /// Background 「구역에 깔기」 search (`KaTrenchDialogPlan.cpp:121`).
     pub(crate) trench_place_job: Option<crate::trench_place::TrenchPlaceJob>,
 }

@@ -74,6 +74,7 @@ impl StrataAppState {
         d.removed_items = kept.removed_items;
         d.coord_callouts = kept.coord_callouts;
         (d.coord_callout_mode, d.selected_item, d.scale_entry) = (false, None, None);
+        d.mark_user_composed();
         let layers_applied = self.apply_layer_set(name);
         self.show_status_message(if layers_applied { format!("도면 「{name}」을 열고 그때의 레이어 켜짐을 적용했습니다.") } else { format!("도면 「{name}」을 열었습니다.") });
     }

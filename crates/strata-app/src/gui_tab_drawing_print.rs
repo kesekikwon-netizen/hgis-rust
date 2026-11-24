@@ -112,6 +112,7 @@ impl StrataAppState {
         let px_per_mm = self.drawing.screen_px_per_mm.unwrap_or(DESIGN_PX_PER_MM);
         let dpi = print_dpi(paper_mm);
         let job = SheetPdf { target, scene: SheetScene::new(paper_mm, px_per_mm, dpi), stage: Stage::Painting, saving: false, cancel: Arc::new(AtomicBool::new(false)) };
+        self.drawing.mark_user_composed();
         self.drawing.pdf.0 = Some(Box::new(job));
         self.modals.active = Some(ActiveModalDialog::PdfPreparing);
     }

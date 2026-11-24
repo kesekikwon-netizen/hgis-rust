@@ -95,6 +95,7 @@ impl StrataAppState {
         self.drawing.stored_sheets.clear();
         self.drawing.sheet_ask = None;
         self.drawing.sheet_set_menu_open = false;
+        self.drawing.user_composed = false;
         self.survey_path = None;
         self.survey_tables.clear();
         // C++ newSurvey·openSurveyGpkg 의 m_editLayer = nullptr — 이전 조사의 그리기 대상을 남기지 않는다.

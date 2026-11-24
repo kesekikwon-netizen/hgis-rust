@@ -37,6 +37,7 @@ impl StrataAppState {
             let moved = response.drag_delta();
             centre = [centre[0] - f64::from(moved.x) * metres_per_px, centre[1] + f64::from(moved.y) * metres_per_px];
             self.drawing.sheet_center = Some(centre);
+            self.drawing.mark_user_composed();
         }
         let Some(pointer) = response.hover_pos() else { return };
         let Some(wheel) = crate::map_wheel_zoom::wheel_mpp_factor_of_frame(ui) else { return };
@@ -50,6 +51,7 @@ impl StrataAppState {
         let ratio = zoomed / scale;
         self.drawing.sheet_center = Some([ground[0] + (centre[0] - ground[0]) * ratio, ground[1] + (centre[1] - ground[1]) * ratio]);
         self.drawing.sheet.scale_denominator = zoomed as u32;
+        self.drawing.mark_user_composed();
     }
 
     /// The button 「지도 조정」, which reads 「조정 끝」 while the mode is on (`toggleMapAdjust`).
@@ -84,6 +86,7 @@ impl StrataAppState {
         let scale = (view.meters_per_pixel * crate::status_bar_text::POINTS_PER_METER).round().max(CLOSEST);
         self.drawing.sheet_center = Some(view.center_xy);
         self.drawing.sheet.scale_denominator = scale as u32;
+        self.drawing.mark_user_composed();
         self.show_status_message(format!("지도 화면과 같은 범위·축척으로 맞췄습니다. 축척 1 : {scale:.0}"));
     }
 }

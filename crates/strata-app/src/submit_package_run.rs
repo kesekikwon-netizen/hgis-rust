@@ -185,6 +185,10 @@ impl StrataAppState {
 #[path = "submit_package_write.rs"]
 mod write;
 
+#[path = "submit_layer_convert.rs"]
+mod convert;
+pub(crate) use convert::convert_layer_tooltip;
+
 #[path = "submit_package_ask.rs"]
 mod ask;
 pub(crate) use ask::paint_submit_phase;

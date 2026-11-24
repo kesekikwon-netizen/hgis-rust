@@ -95,6 +95,55 @@ pub(crate) fn read_table(key: &str, source: &SubmitSource) -> Result<Table, Stri
     Ok(Table { fields, rows, srs, geom_type })
 }
 
+/// Reads one GPKG table or ESRI Shapefile layer into memory (`LayerOps::convertToShp5179`).
+pub(crate) fn read_single_layer(source: &SubmitSource) -> Result<Table, String> {
+    let ds = Dataset::open(&source.gpkg).map_err(|e| e.to_string())?;
+    let is_gpkg = ds.driver().short_name().eq_ignore_ascii_case("GPKG");
+    if is_gpkg && !source.table.is_empty() {
+        return read_table(&source.table, source);
+    }
+    let key = if source.table.is_empty() { source.title.as_str() } else { source.table.as_str() };
+    let mut layer = if source.table.is_empty() {
+        ds.layer(0)
+    } else {
+        ds.layer_by_name(&source.table)
+    }
+    .map_err(|e| e.to_string())?;
+    let mut srs = layer.spatial_ref().ok_or_else(String::new)?;
+    srs.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
+    let geom_type = layer
+        .defn()
+        .geom_fields()
+        .next()
+        .map(|g| g.field_type())
+        .ok_or_else(|| format!("{key}: no geometry column"))?;
+    let mut fields = Vec::new();
+    for f in layer.defn().fields() {
+        let name = f.name();
+        let kind = match f.field_type() {
+            OGRFieldType::OFTInteger => Kind::Integer,
+            OGRFieldType::OFTInteger64 => Kind::Integer64,
+            OGRFieldType::OFTReal => Kind::Real,
+            OGRFieldType::OFTDate => Kind::Date,
+            OGRFieldType::OFTDateTime => Kind::DateTime,
+            OGRFieldType::OFTString => Kind::String,
+            other => return Err(format!("{key}.{name}: OGR field type {other} has no shapefile column")),
+        };
+        fields.push(Field { name, kind, width: f.width(), precision: f.precision() });
+    }
+    let mut feats: Vec<_> = layer.features().collect();
+    feats.sort_by_key(|f| f.fid());
+    let mut rows = Vec::with_capacity(feats.len());
+    for f in &feats {
+        let mut values = Vec::with_capacity(fields.len());
+        for (i, field) in fields.iter().enumerate() {
+            values.push(read_value(f, i, field.kind).map_err(|e| e.to_string())?);
+        }
+        rows.push((values, f.geometry().cloned()));
+    }
+    Ok(Table { fields, rows, srs, geom_type })
+}
+
 /// Declared SQLite column types (`BOOLEAN` is an OGR subtype gdal 0.19 cannot read).
 fn declared_types(ds: &Dataset, table: &str) -> Result<HashMap<String, String>, String> {
     let sql = format!("SELECT name, type FROM pragma_table_info('{}')", table.replace('\'', "''"));

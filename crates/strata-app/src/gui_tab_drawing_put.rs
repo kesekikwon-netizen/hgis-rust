@@ -67,6 +67,7 @@ impl StrataAppState {
         self.end_sheet_map_adjust();
         self.drawing.coord_callout_mode = false;
         self.drawing.selected_item = Some(item);
+        self.drawing.mark_user_composed();
         let survey = &self.home_map.real_survey;
         let words = match item {
             SheetItem::Legend => "범례를 넣었습니다. 끌어 옮기세요.",
