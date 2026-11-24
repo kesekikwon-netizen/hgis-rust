@@ -87,7 +87,7 @@ pub(super) fn fill_mesh(rings: &[Vec<Pos2>], fill: Color32) -> Shape {
 }
 
 /// `zoom`: how many times the view shows paper enlarged (1 on the map); `s` has its millimetres already.
-fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &DomainStyle, f: &PaintFeature, zoom: f32) {
+fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &DomainStyle, f: &PaintFeature, zoom: f32, hatch_opacity: f32) {
     let to = |xy: &[f64; 2]| w2s(rect, vp, *xy);
     for part in &f.parts {
         match part {
@@ -96,11 +96,17 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                 if s.fill[3] > 0 {
                     p.add(fill_mesh(&pts, rgba(s.fill)));
                 }
+                let pattern = if s.mode == crate::feature_style::StyleMode::Preset { f.classification.pattern } else { crate::feature_style::Pattern::None };
+                super::survey_pattern::hatch(p, &pts, pattern, zoom, hatch_opacity);
                 let stroke = Stroke::new(mm_to_points(s.stroke_width_mm), rgba(s.stroke));
                 for r in &pts {
                     // 닫는 점(처음과 같은 끝 점)은 빼고 닫힌 선으로 그린다.
                     let open = if r.len() > 1 && r.first() == r.last() { &r[..r.len() - 1] } else { &r[..] };
-                    p.add(Shape::closed_line(open.to_vec(), stroke));
+                    if s.dashed {
+                        let mut closed = open.to_vec();
+                        if let Some(first) = open.first() { closed.push(*first); }
+                        p.extend(Shape::dashed_line(&closed, stroke, stroke.width * 4.0, stroke.width * 2.0));
+                    } else { p.add(Shape::closed_line(open.to_vec(), stroke)); }
                 }
             }
             PaintPart::Line(l) => {
@@ -110,7 +116,9 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                     p.add(Shape::line(square_caps(&pts, w * 0.5), Stroke::new(w, rgba(c))));
                 }
                 let w = mm_to_points(s.stroke_width_mm);
-                p.add(Shape::line(square_caps(&pts, w * 0.5), Stroke::new(w, rgba(s.stroke))));
+                let stroke = Stroke::new(w, rgba(s.stroke));
+                if s.dashed { p.extend(Shape::dashed_line(&pts, stroke, w * 4.0, w * 2.0)); }
+                else { p.add(Shape::line(square_caps(&pts, w * 0.5), stroke)); }
             }
             PaintPart::Point(pt) => {
                 // 기호 크기는 원 지름, 테두리 0.6 mm 는 그 둘레 가운데에 걸친다(실측 26 px = 4.6 mm × 1.5).
@@ -254,17 +262,19 @@ impl StrataAppState {
                 let _perf_feat =
                     crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::SurveyLayers);
                 // 레이어마다 정한 모양(조사구역 그리기 설정의 선 색·채움·굵기)이 있으면 그것.
-                let mut style = rs.layer_styles.get(&layer.table).unwrap_or(&layer.style).on_paper(zoom);
+                let base = *rs.layer_styles.get(&layer.table).unwrap_or(&layer.style);
                 // 레이어 투명도(applyLayerOpacity) — 도형만 흐리게(라벨은 라벨 엔진이 따로 그린다).
                 let opacity = self.left_layers.entries.iter().find(|e| e.layer_key == layer.table).map_or(1.0, |e| e.opacity.clamp(0.0, 1.0));
-                if opacity < 1.0 {
-                    let fade = |c: [u8; 4]| [c[0], c[1], c[2], (f32::from(c[3]) * opacity).round() as u8];
-                    style.fill = fade(style.fill);
-                    style.stroke = fade(style.stroke);
-                    style.casing = style.casing.map(|(c, w)| (fade(c), w));
-                }
                 for f in &layer.features {
-                    paint_feature(p, rect, vp, &style, f, zoom);
+                    let (style, _) = f.classification.resolve(base);
+                    let mut style = style.on_paper(zoom);
+                    if opacity < 1.0 {
+                        let fade = |c: [u8; 4]| [c[0], c[1], c[2], (f32::from(c[3]) * opacity).round() as u8];
+                        style.fill = fade(style.fill);
+                        style.stroke = fade(style.stroke);
+                        style.casing = style.casing.map(|(c, w)| (fade(c), w));
+                    }
+                    paint_feature(p, rect, vp, &style, f, zoom, opacity);
                 }
             }
             // 레이어마다 고른 글자 크기(setLabelFontSize), 없으면 8 pt.

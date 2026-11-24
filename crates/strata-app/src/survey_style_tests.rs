@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::*;
 
 fn style(fill: [u8; 4], stroke: [u8; 4], w: f32, m: f32) -> DomainStyle {
-    DomainStyle { fill, stroke, stroke_width_mm: w, marker_size_mm: m, casing: None }
+    DomainStyle { fill, stroke, stroke_width_mm: w, marker_size_mm: m, casing: None, mode: Default::default(), dashed: false }
 }
 
 const BLUE_FILL: [u8; 4] = [37, 99, 235, 90];
@@ -126,7 +126,7 @@ fn translucent_colours_premultiply_like_qt() {
 /// colours stay. On the map (1) nothing changes.
 #[test]
 fn a_style_on_paper_grows_with_the_paper() {
-    let style = DomainStyle { fill: [1, 2, 3, 4], stroke: [5, 6, 7, 8], stroke_width_mm: 1.6, marker_size_mm: 4.0, casing: Some(([255, 255, 255, 255], 3.0)) };
+    let style = DomainStyle { fill: [1, 2, 3, 4], stroke: [5, 6, 7, 8], stroke_width_mm: 1.6, marker_size_mm: 4.0, casing: Some(([255, 255, 255, 255], 3.0)), mode: Default::default(), dashed: false };
     assert_eq!(style.on_paper(1.0), style);
     let paper = style.on_paper(2.5);
     assert_eq!((paper.fill, paper.stroke), (style.fill, style.stroke));

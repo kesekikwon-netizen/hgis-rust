@@ -212,12 +212,12 @@ impl StrataAppState {
             if kind != GeomKind::Line {
                 let cur = read_simple_vector_style(&table, &self.home_map.real_survey.layer_styles);
                 let mut nf = cur.no_fill;
-                if ui.checkbox(&mut nf, "채우기 없음 (선만)").changed() {
+                if ui.checkbox(&mut nf, "채우기 없음 (외곽선만)").changed() {
                     self.style_tab_set_off(&table, kind, true, nf);
                 }
                 let cur = read_simple_vector_style(&table, &self.home_map.real_survey.layer_styles);
                 let mut ns = cur.no_stroke;
-                if ui.checkbox(&mut ns, "선 없음").changed() {
+                if ui.checkbox(&mut ns, "외곽선 없음").changed() {
                     self.style_tab_set_off(&table, kind, false, ns);
                 }
             }

@@ -5,6 +5,19 @@ use crate::app_state::StrataAppState;
 impl StrataAppState {
     pub(crate) fn snap_apply_window_step(&mut self, action: &str) -> bool {
         match action {
+            // target/cpp-ref/src/app/MainWindowEditing.cpp:537-610: the same live preview and exit path.
+            _ if action.starts_with("@vector_mode=") => {
+                let mode = match &action["@vector_mode=".len()..] {
+                    "single" => crate::feature_style::StyleMode::Single,
+                    "by_kind" => crate::feature_style::StyleMode::ByKind,
+                    "preset" => crate::feature_style::StyleMode::Preset,
+                    _ => return false,
+                };
+                if let Some(s) = self.modals.vector_style.as_mut() { s.mode = mode; }
+                self.preview_vector_style();
+            }
+            "@vector_apply" => self.finish_vector_style(true),
+            "@vector_cancel" => self.finish_vector_style(false),
             "@new_survey_fixture" => {
                 self.modals.new_survey_name = "fixture".into();
                 self.modals.new_survey_crs = strata_types::crs::WorkCrs::Epsg5187;

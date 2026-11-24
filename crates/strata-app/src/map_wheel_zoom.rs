@@ -63,6 +63,7 @@ impl StrataAppState {
             | ActiveModalDialog::ControlPoint
             | ActiveModalDialog::SurveyArea
             | ActiveModalDialog::LineColor
+            | ActiveModalDialog::VectorStyle
             | ActiveModalDialog::CadastralStyle
             | ActiveModalDialog::About => true,
             ActiveModalDialog::NgiiTopoDownload

@@ -46,6 +46,9 @@ pub(crate) struct DomainStyle {
     pub(crate) marker_size_mm: f32,
     /// 단면선의 흰 덧선(색, 굵기 mm).
     pub(crate) casing: Option<([u8; 4], f32)>,
+    // target/cpp-ref/src/core/LayerStyleKinds.h:17-19 and LayerOps.cpp:516.
+    pub(crate) mode: crate::feature_style::StyleMode,
+    pub(crate) dashed: bool,
 }
 
 impl DomainStyle {
@@ -110,6 +113,8 @@ pub(crate) fn domain_style_for_key(key: &str) -> DomainStyle {
         stroke_width_mm: 1.2,
         marker_size_mm: 3.5,
         casing: None,
+        mode: crate::feature_style::StyleMode::Single,
+        dashed: false,
     };
     match key {
         "survey_area" => {

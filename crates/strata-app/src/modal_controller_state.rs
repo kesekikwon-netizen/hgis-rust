@@ -73,6 +73,7 @@ pub struct ModalDialogController {
     pub line_color_rgb: [u8; 3],
     pub line_width_mm: f32,
     pub applied_line_color_rgb: Option<[u8; 3]>,
+    pub(crate) vector_style: Option<crate::modal_vector_style::VectorStyleSession>,
     // T6 (4) KaDemClassDialog 상태
     pub dem_preset_idx: usize,
     pub dem_relief_enabled: bool,
@@ -180,6 +181,7 @@ impl Default for ModalDialogController {
             line_color_rgb: [0xEA, 0x58, 0x0C],
             line_width_mm: 1.5,
             applied_line_color_rgb: None,
+            vector_style: None,
             dem_preset_idx: 0,
             dem_relief_enabled: true,
             dem_exaggeration: 1.0,
