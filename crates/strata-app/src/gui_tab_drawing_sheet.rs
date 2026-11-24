@@ -12,6 +12,13 @@ use super::gui_tab_drawing_frame::SheetFrame;
 impl StrataAppState {
     /// 용지 사각형을 잡고 조판 구간들을 순서대로 그린다.
     pub(crate) fn paint_drawing_sheet(&mut self, ui: &mut egui::Ui) {
+        // Child popup windows keep their own input (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:81-115,160-165).
+        if self.modal_window_open()
+            || self.modals.active.is_some()
+            || self.drawing.sheet_set_menu_open
+        {
+            ui.disable();
+        }
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::from_rgb(245, 243, 236));

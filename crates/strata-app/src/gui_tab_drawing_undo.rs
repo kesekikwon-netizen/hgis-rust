@@ -22,6 +22,18 @@ pub(crate) struct SheetUndo {
     pub(crate) placed: Vec<PlacedItem>,
 }
 
+impl SheetUndo {
+    // Removed layout items no longer own commands (target/cpp-ref/src/app/KaDrawingStudio.cpp:3494-3503).
+    pub(crate) fn forget_item(&mut self, item: SheetItem) {
+        self.moves.retain(|before| before.item != item);
+        if self.drag.as_ref().is_some_and(|before| before.item == item) {
+            self.drag = None;
+        }
+        self.placed
+            .retain(|placed| *placed != PlacedItem::Decoration(item));
+    }
+}
+
 impl StrataAppState {
     fn sheet_item_move(&self, item: SheetItem) -> ItemMove {
         ItemMove {
@@ -61,6 +73,12 @@ impl StrataAppState {
 
     pub(crate) fn undo_sheet_action(&mut self) {
         self.finish_sheet_item_drag();
+        if self.drawing.coord_callouts.is_empty() {
+            self.drawing
+                .undo
+                .placed
+                .retain(|placed| *placed != PlacedItem::Coordinate);
+        }
         if self.drawing.coord_callout_mode
             || self.drawing.undo.placed.last() == Some(&PlacedItem::Coordinate)
         {
@@ -83,25 +101,16 @@ impl StrataAppState {
             }
             return self.show_status_message("한 단계 되돌렸습니다.");
         }
-        while let Some(placed) = self.drawing.undo.placed.pop() {
+        while let Some(placed) = self.drawing.undo.placed.last().copied() {
             let item = match placed {
                 PlacedItem::Decoration(item) => item,
                 PlacedItem::Coordinate => return self.undo_last_coord_callout(),
             };
+            self.drawing.undo.placed.pop();
             if !self.sheet_item_on(item) {
                 continue;
             }
-            match item {
-                SheetItem::Legend => self.drawing.sheet.legend_visible = false,
-                SheetItem::TitleBlock => self.drawing.sheet.title_block_visible = false,
-                other => {
-                    self.drawing.removed_items.insert(other);
-                }
-            }
-            // updateInspector(nullptr) keeps surviving selections (target/cpp-ref/src/app/KaDrawingStudio.cpp:3062-3067).
-            if self.drawing.selected_item == Some(item) {
-                self.drawing.selected_item = None;
-            }
+            self.remove_sheet_item(item);
             return self.show_status_message("방금 넣은 항목을 되돌렸습니다.");
         }
         self.show_status_message("되돌릴 것이 없습니다.");

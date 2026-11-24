@@ -1,6 +1,9 @@
 //! Sheet focus and native move history, target/cpp-ref/src/app/KaDrawingStudio.cpp:3362-3407,3476-3531.
 use super::*;
 
+#[path = "drawing_review_input_tests.rs"]
+mod review;
+
 #[test]
 fn drawing_undo_restores_each_completed_move_before_placement_and_map_edits() {
     let mut h = start();

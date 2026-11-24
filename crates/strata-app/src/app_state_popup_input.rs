@@ -19,6 +19,6 @@ impl StrataAppState {
             || self.theme_menu_open
             || self.scale_menu_open
             || (self.active_tab == crate::app_state::MainTab::Drawing
-                && self.drawing.context_menu_pos.is_some())
+                && (self.drawing.context_menu_pos.is_some() || self.drawing.sheet_set_menu_open))
     }
 }

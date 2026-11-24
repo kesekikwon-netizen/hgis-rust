@@ -127,7 +127,12 @@ impl PendingCanvasInput {
     pub(crate) fn apply(self, app: &mut StrataAppState, ctx: &egui::Context) {
         let (tool, tab) = self.owner;
         // target/cpp-ref/src/app/MainWindow.cpp:256-268 and KaCaptureMapTool.cpp:379-391 keep the original editor owner.
-        if app.active_tool != tool || app.active_tab != tab || app.modal_window_open() {
+        if app.active_tool != tool
+            || app.active_tab != tab
+            || app.modal_window_open()
+            || app.modals.active.is_some()
+            || app.app_popup_menu_open()
+        {
             return;
         }
         if let Some(action) = self.action.filter(|action| ctx.input(|i| i.key_pressed(action.key()))) {
@@ -174,7 +179,12 @@ impl PendingCanvasInput {
             }
             ctx.request_repaint();
         }
-        if app.active_tool != tool || app.active_tab != tab || app.modal_window_open() {
+        if app.active_tool != tool
+            || app.active_tab != tab
+            || app.modal_window_open()
+            || app.modals.active.is_some()
+            || app.app_popup_menu_open()
+        {
             return;
         }
         if let Some(history) = self.history.filter(|history| ctx.input(|i| i.modifiers.ctrl && i.key_pressed(history.key()))) {
@@ -183,7 +193,8 @@ impl PendingCanvasInput {
                 HistoryAction::Undo
                     if app.active_tab == MainTab::Drawing && !app.home_map.legend_focus =>
                 {
-                    app.undo_sheet_action()
+                    app.undo_sheet_action();
+                    app.sync_sheet_status();
                 }
                 HistoryAction::Undo => app.undo_map_action(),
                 HistoryAction::RedoMap => app.redo_map_action(),

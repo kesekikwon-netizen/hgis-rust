@@ -66,6 +66,7 @@ impl StrataAppState {
     pub(crate) fn begin_sheet_map_adjust(&mut self) {
         self.home_map.legend_focus = false;
         self.drawing.coord_callout_mode = false;
+        self.drawing.selected_item = None;
         self.drawing.map_adjust_active = true;
         self.show_status_message("지도 조정: 드래그로 이동, 휠로 확대. 끝나면 「지도조정끝」.");
     }
