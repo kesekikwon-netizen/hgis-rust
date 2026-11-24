@@ -116,19 +116,80 @@ pub fn convert_layer_to_shp_5179(
     let features = table.rows.len() as u64;
     verify_written(&staged_shp, features)?;
 
+    let backup_dir = stage.0.join("backup");
+    std::fs::create_dir(&backup_dir)
+        .map_err(|e| EngineError(format!("백업 임시 폴더를 만들 수 없습니다: {e}")))?;
+    replace_sidecars(&staged_shp, &target, &backup_dir, |from, to| {
+        std::fs::rename(from, to)
+    })?;
+    Ok((target, features))
+}
+
+fn rollback_sidecars(placed: &[PathBuf], backed_up: &[(PathBuf, PathBuf)]) {
+    for dst in placed.iter().rev() {
+        let _ = std::fs::remove_file(dst);
+    }
+    for (bak, orig) in backed_up.iter().rev() {
+        let _ = std::fs::rename(bak, orig);
+    }
+}
+
+/// Replaces all generated shapefile sidecars using a backup-and-rollback protocol so a failure on any
+/// sidecar (e.g. `.shx` locked or occupied by a directory) restores the original dataset intact.
+pub(crate) fn replace_sidecars<F>(
+    staged_shp: &Path,
+    target: &Path,
+    backup_dir: &Path,
+    mut move_file: F,
+) -> Result<(), EngineError>
+where
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
+    let mut backed_up: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut placed: Vec<PathBuf> = Vec::new();
+
     for ext in SHP_EXTS {
         let src = staged_shp.with_extension(ext);
+        if !src.is_file() {
+            continue;
+        }
         let dst = target.with_extension(ext);
-        if src.is_file() {
-            if dst.exists() {
-                std::fs::remove_file(&dst)
-                    .map_err(|e| EngineError(format!("기존 {} 파일을 바꿀 수 없습니다: {e}", dst.display())))?;
+        if std::fs::symlink_metadata(&dst).is_ok() {
+            if !dst.is_file() {
+                rollback_sidecars(&placed, &backed_up);
+                return Err(EngineError(format!(
+                    "기존 {} 경로가 일반 파일이 아니라 바꿀 수 없습니다.",
+                    dst.display()
+                )));
             }
-            std::fs::rename(&src, &dst)
-                .map_err(|e| EngineError(format!("{} 파일을 확정하지 못했습니다: {e}", dst.display())))?;
+            let bak = backup_dir.join(format!("bak.{ext}"));
+            if let Err(e) = move_file(&dst, &bak) {
+                rollback_sidecars(&placed, &backed_up);
+                return Err(EngineError(format!(
+                    "기존 {} 파일을 백업할 수 없습니다: {e}",
+                    dst.display()
+                )));
+            }
+            backed_up.push((bak, dst));
         }
     }
-    Ok((target, features))
+
+    for ext in SHP_EXTS {
+        let src = staged_shp.with_extension(ext);
+        if !src.is_file() {
+            continue;
+        }
+        let dst = target.with_extension(ext);
+        if let Err(e) = move_file(&src, &dst) {
+            rollback_sidecars(&placed, &backed_up);
+            return Err(EngineError(format!(
+                "{} 파일을 확정하지 못했습니다: {e}",
+                dst.display()
+            )));
+        }
+        placed.push(dst);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

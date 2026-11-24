@@ -126,6 +126,7 @@ pub(crate) fn render_paper_setup(app: &mut StrataAppState, ctx: &egui::Context, 
                     if was_open {
                         app.sheet_paper_changed();
                     }
+                    app.drawing.mark_user_composed();
                     app.open_studio_tab(MainTab::Drawing);
                     app.hide_sub_tools();
                     app.home_map.draw_guide_message = Some(if was_open {

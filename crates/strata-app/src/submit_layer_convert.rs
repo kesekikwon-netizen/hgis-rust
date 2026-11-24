@@ -92,12 +92,33 @@ impl StrataAppState {
     }
 
     /// Converts the selected vector layer to `target` (EPSG:5179 SHP via PROJ).
+    /// Every failure (including unsaved snapshot errors) surfaces a visible status message.
     pub(crate) fn convert_selected_layer_to_5179(
         &mut self,
         target: &Path,
     ) -> Result<PathBuf, String> {
+        match self.run_convert_selected_layer_to_5179(target) {
+            Ok(written) => {
+                self.show_status_message(format!(
+                    "5179 파일만 저장: {}\n{CONVERT_DONE_NOTE}",
+                    native(&written)
+                ));
+                Ok(written)
+            }
+            Err(err) => {
+                let msg = if err == NO_SELECTED_LAYER {
+                    err
+                } else {
+                    format!("저장하지 못했습니다. {err}")
+                };
+                self.show_status_message(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    fn run_convert_selected_layer_to_5179(&self, target: &Path) -> Result<PathBuf, String> {
         let Some(resolved) = self.resolve_convert_source() else {
-            self.show_status_message(NO_SELECTED_LAYER);
             return Err(NO_SELECTED_LAYER.to_owned());
         };
         let (held, source): (Option<HeldCopy>, SubmitSource) = match resolved {
@@ -120,22 +141,9 @@ impl StrataAppState {
                 (None, SubmitSource { gpkg: file, table, title })
             }
         };
-        let result = convert_layer_to_shp_5179(&source, target);
+        let result = convert_layer_to_shp_5179(&source, target).map(|(written, _)| written);
         drop(held);
-        match result {
-            Ok((written, _count)) => {
-                self.show_status_message(format!(
-                    "5179 파일만 저장: {}\n{CONVERT_DONE_NOTE}",
-                    native(&written)
-                ));
-                Ok(written)
-            }
-            Err(err) => {
-                let msg = format!("저장하지 못했습니다. {err}");
-                self.show_status_message(msg.clone());
-                Err(msg)
-            }
-        }
+        result.map_err(|err| err.0)
     }
 
     fn snapshot_in_memory_survey(&self) -> Result<HeldCopy, String> {

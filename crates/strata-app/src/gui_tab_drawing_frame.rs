@@ -103,6 +103,7 @@ impl crate::app_state::StrataAppState {
             return;
         };
         self.drawing.sheet_center = Some([(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5]);
+        self.drawing.mark_user_composed();
         self.home_map.draw_guide_message = Some(format!(
             "축척 1 : {} 을 유지한 채 용지 가운데로 옮겼습니다.",
             self.drawing.sheet.scale_denominator.max(10)

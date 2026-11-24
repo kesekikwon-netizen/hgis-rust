@@ -34,8 +34,9 @@ pub struct SubmitPackageInputs<'a> {
 const CANCELED: &str = "제출 꾸러미 만들기를 취소했습니다. 이전 결과는 그대로입니다.";
 /// `ExportService.cpp:88-90`.
 const BLOCKED: &str = "검수 오류가 남아 있어 제출 꾸러미를 만들지 않았습니다. 「검수·제출」에서 오류 항목을 고친 뒤 다시 만드세요.";
-/// 이 앱의 말. C++ would write `조사도면.pdf` (`ExportService.cpp:198-200`); R2 does not, until the vector PDF.
-const COMPOSED_SHEET: &str = "조판된 도면 용지(user_sheet)가 있어 조사도면.pdf를 넣어야 합니다. 벡터 도면 PDF는 아직 만들지 않아 제출 꾸러미를 만들지 않았습니다.";
+/// 이 앱의 말. C++ would write `조사도면.pdf` (`ExportService.cpp:198-200`); refuse when a saved
+/// `user_sheet` cannot be loaded/rendered rather than silently omitting or substituting it.
+const COMPOSED_SHEET: &str = "저장된 도면 용지(user_sheet)가 있어 조사도면.pdf를 넣어야 합니다. 저장된 작업공간 도면은 아직 그대로 불러오지 못해 제출 꾸러미를 만들지 않았습니다. 도면 탭에서 용지를 조판한 뒤 다시 만드세요.";
 
 /// ExportService.cpp:96-97 — the folder holds any entry, hidden and system ones included.
 fn has_entries(path: &Path) -> bool {

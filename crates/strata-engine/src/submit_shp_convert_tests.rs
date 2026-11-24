@@ -149,3 +149,88 @@ fn refuses_layer_without_crs_and_keeps_existing_output_untouched() {
     assert!(err.0.contains("좌표계가 없어 EPSG:5179로 바꿀 수 없습니다"), "{err}");
     assert_eq!(std::fs::read(&out).expect("bytes"), b"original");
 }
+
+#[test]
+fn rollback_preserves_original_sidecars_when_shx_target_is_a_directory() {
+    let _guard = super::super::tests::gdal_lock();
+    let dir = tempfile::tempdir().expect("temp");
+    let ring_a = [
+        [219_800.0, 360_100.0],
+        [219_800.0, 360_200.0],
+        [219_900.0, 360_200.0],
+        [219_900.0, 360_100.0],
+        [219_800.0, 360_100.0],
+    ];
+    let ring_b = [
+        [220_500.0, 360_500.0],
+        [220_500.0, 360_600.0],
+        [220_600.0, 360_600.0],
+        [220_600.0, 360_500.0],
+        [220_500.0, 360_500.0],
+    ];
+    let src_a = gpkg_with_polygon(&dir.path().join("a.gpkg"), Some(5187), &ring_a);
+    let src_b = gpkg_with_polygon(&dir.path().join("b.gpkg"), Some(5187), &ring_b);
+    let out = dir.path().join("existing_5179.shp");
+    convert_layer_to_shp_5179(&src_a, &out).expect("initial dataset");
+
+    // Snapshot original bytes of the file sidecars, then inject a deterministic failure at `.shx`.
+    let orig_shp = std::fs::read(out.with_extension("shp")).expect("orig shp");
+    let orig_dbf = std::fs::read(out.with_extension("dbf")).expect("orig dbf");
+    let orig_prj = std::fs::read(out.with_extension("prj")).expect("orig prj");
+    let orig_cpg = std::fs::read(out.with_extension("cpg")).expect("orig cpg");
+    let shx_path = out.with_extension("shx");
+    std::fs::remove_file(&shx_path).expect("remove shx");
+    std::fs::create_dir(&shx_path).expect("dir at shx");
+
+    let err = convert_layer_to_shp_5179(&src_b, &out).expect_err("must fail on shx directory");
+    assert!(!err.0.is_empty());
+    assert_eq!(std::fs::read(out.with_extension("shp")).expect("shp"), orig_shp, "shp must be rolled back");
+    assert_eq!(std::fs::read(out.with_extension("dbf")).expect("dbf"), orig_dbf, "dbf must be preserved");
+    assert_eq!(std::fs::read(out.with_extension("prj")).expect("prj"), orig_prj, "prj must be preserved");
+    assert_eq!(std::fs::read(out.with_extension("cpg")).expect("cpg"), orig_cpg, "cpg must be preserved");
+    assert!(shx_path.is_dir(), "shx obstacle remains untouched");
+    let leftover_stage = std::fs::read_dir(dir.path()).expect("dir").any(|e| {
+        e.expect("entry")
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".ka-hgis-5179-")
+    });
+    assert!(!leftover_stage, "staging directory must be cleaned up");
+}
+
+#[test]
+fn rollback_restores_all_five_sidecars_when_shx_placement_fails() {
+    let dir = tempfile::tempdir().expect("temp");
+    let target = dir.path().join("dataset.shp");
+    let stage = dir.path().join("stage");
+    let backup = stage.join("backup");
+    std::fs::create_dir_all(&backup).expect("dirs");
+    let staged_shp = stage.join("dataset.shp");
+
+    let exts = ["shp", "shx", "dbf", "prj", "cpg"];
+    for ext in exts {
+        std::fs::write(target.with_extension(ext), format!("orig-{ext}")).expect("orig");
+        std::fs::write(staged_shp.with_extension(ext), format!("new-{ext}")).expect("new");
+    }
+
+    let err = super::replace_sidecars(&staged_shp, &target, &backup, |from, to| {
+        if to == target.with_extension("shx") {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "injected shx placement failure",
+            ))
+        } else {
+            std::fs::rename(from, to)
+        }
+    })
+    .expect_err("must fail on shx placement");
+    assert!(err.0.contains("확정하지 못했습니다"), "{err}");
+
+    for ext in exts {
+        assert_eq!(
+            std::fs::read_to_string(target.with_extension(ext)).expect(ext),
+            format!("orig-{ext}"),
+            "sidecar .{ext} must be rolled back byte-for-byte"
+        );
+    }
+}

@@ -77,7 +77,13 @@ impl StrataAppState {
         };
         let unsaved = self.is_dirty && !save_first;
         let held = if unsaved {
-            Some(self.copy_for_unsaved_export(&survey)?)
+            match self.copy_for_unsaved_export(&survey) {
+                Ok(copy) => Some(copy),
+                Err(err) => {
+                    self.show_status_message(err.clone());
+                    return Err(err);
+                }
+            }
         } else {
             None
         };
@@ -85,15 +91,22 @@ impl StrataAppState {
             .as_ref()
             .map(|h| h.gpkg.clone())
             .unwrap_or_else(|| survey.clone());
-        let composed = match self.has_composed_user_sheet(&survey) {
-            Ok(flag) => flag,
-            Err(err) => {
+        let disk_user_sheet = match survey_user_sheet(&survey) {
+            Ok(SheetCheck::UserSheetWithMap) => true,
+            Ok(_) => false,
+            Err(reason) => {
+                let err =
+                    format!("도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}");
                 self.show_status_message(err.clone());
                 return Err(err);
             }
         };
-        let sheet_pdf = if composed {
-            // WU-12a vector sheet PDF (`ExportService.cpp:198-201`, `KaDrawingStudio.cpp:3819-3855`).
+        let working_sheet = self.has_composed_working_sheet();
+        // Never substitute an unedited default `self.drawing` for a saved QGS/QGZ `user_sheet`
+        // that Rust cannot load yet (`PORT_PARITY_CHECKLIST.md:225-229`, `SHEET0.md:692-693`).
+        let composed = disk_user_sheet || working_sheet;
+        let sheet_pdf = if working_sheet {
+            // WU-12a vector sheet PDF rendered from the exact active working sheet.
             match self.vector_sheet_pdf(None, [0, 0]) {
                 Ok(bytes) => Some(bytes),
                 Err(reason) => {
@@ -151,19 +164,44 @@ impl StrataAppState {
         }
     }
 
-    /// True when the survey workspace holds `user_sheet` with a map item (`ExportService.cpp:115`)
-    /// or the user opened/stored a sheet in the Drawing studio (`MainWindowExport.cpp:204-255`).
-    fn has_composed_user_sheet(&self, survey: &Path) -> Result<bool, String> {
-        match survey_user_sheet(survey) {
-            Ok(SheetCheck::UserSheetWithMap) => Ok(true),
-            Ok(_) => Ok(self
-                .open_studio_tabs
-                .contains(&crate::app_state::MainTab::Drawing)
-                || !self.drawing.stored_sheets.is_empty()),
-            Err(reason) => Err(format!(
-                "도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}"
-            )),
+    /// True when the active working drawing sheet (`self.drawing`) is user-composed and valid to
+    /// render via `vector_sheet_pdf` (`LayoutService::isComposedStudioSheet`,
+    /// `LayoutService.cpp:1168-1232`, `docs/research/sheet/SHEET0.md:692-693`).
+    /// Stored sheets (`stored_sheets`) are never exported directly.
+    fn has_composed_working_sheet(&self) -> bool {
+        if !self
+            .open_studio_tabs
+            .contains(&crate::app_state::MainTab::Drawing)
+            || !self.drawing.user_composed
+        {
+            return false;
         }
+        let s = &self.drawing.sheet;
+        let valid_frame = s.scale_denominator > 0
+            && s.width_mm.is_finite()
+            && s.width_mm > 0.0
+            && s.height_mm.is_finite()
+            && s.height_mm > 0.0
+            && s.map_frame.width_mm.is_finite()
+            && s.map_frame.width_mm > 0.0
+            && s.map_frame.height_mm.is_finite()
+            && s.map_frame.height_mm > 0.0;
+        if !valid_frame {
+            return false;
+        }
+        // LayoutService.cpp:1206-1231 — at least one non-reference, non-cadastral, non-basemap layer with features.
+        let has_survey_table = self.survey_tables.iter().any(|t| {
+            !t.layer.features.is_empty()
+                && self.left_layers.entries.iter().any(|e| {
+                    e.layer_key == t.table
+                        && e.group == strata_types::schema::LegendGroup::SurveyData
+                })
+        });
+        let rs = &self.home_map.real_survey;
+        has_survey_table
+            || !rs.survey_rings.is_empty()
+            || !rs.trenches.is_empty()
+            || !self.home_map.scene.polygons.is_empty()
     }
 
     /// 「저장하지 않고 만들기」 reads the edit buffer (`KaSubmitFlow.cpp:111-128`) from a copy.

@@ -50,6 +50,40 @@ fn button_center(app: &mut StrataAppState, ctx: &egui::Context, target_label: &s
     found.expect("button bounds")
 }
 
+fn click_button(app: &mut StrataAppState, target_label: &str) {
+    let ctx = egui::Context::default();
+    let pos = button_center(app, &ctx, target_label);
+    for pressed in [true, false] {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            ..RawInput::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            let mut open = true;
+            crate::modal_export::render_export_submit_package(app, ctx, &mut open);
+        });
+    }
+}
+
+fn demo_copy(dir: &std::path::Path) -> std::path::PathBuf {
+    let gpkg = dir.join("demo.gpkg");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg"),
+        &gpkg,
+    )
+    .expect("demo copy");
+    gpkg
+}
+
 #[test]
 fn submit_button_is_enabled_and_convert_stays_off() {
     let mut app = StrataAppState::new_startup();
@@ -99,12 +133,7 @@ fn convert_button_enables_for_selected_vector_layer_and_disables_for_basemap() {
 #[test]
 fn clicking_convert_button_writes_5179_shp_via_proj_without_mutating_survey_or_map() {
     let dir = tempfile::tempdir().expect("temp");
-    let gpkg = dir.path().join("demo.gpkg");
-    std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg"),
-        &gpkg,
-    )
-    .expect("demo copy");
+    let gpkg = demo_copy(dir.path());
     let original_bytes = std::fs::read(&gpkg).expect("orig");
 
     let mut app = StrataAppState::new_startup();
@@ -120,27 +149,7 @@ fn clicking_convert_button_writes_5179_shp_via_proj_without_mutating_survey_or_m
     app.convert_5179_target_override = Some(out_shp.clone());
     app.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
 
-    let ctx = egui::Context::default();
-    let pos = button_center(&mut app, &ctx, "레이어 5179 변환…");
-    for pressed in [true, false] {
-        let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
-            events: vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                },
-            ],
-            ..RawInput::default()
-        };
-        let _ = ctx.run(raw, |ctx| {
-            let mut open = true;
-            crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-        });
-    }
+    click_button(&mut app, "레이어 5179 변환…");
 
     assert!(out_shp.is_file(), "5179 SHP must be written");
     assert!(app.modals.active.is_none(), "modal closes after conversion");
@@ -177,16 +186,29 @@ fn clicking_convert_button_writes_5179_shp_via_proj_without_mutating_survey_or_m
 #[test]
 fn convert_selected_layer_exports_unsaved_edits_without_writing_source_gpkg() {
     let dir = tempfile::tempdir().expect("temp");
-    let gpkg = dir.path().join("demo.gpkg");
-    std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg"),
-        &gpkg,
-    )
-    .expect("demo copy");
+    let gpkg = demo_copy(dir.path());
     let original_bytes = std::fs::read(&gpkg).expect("orig");
 
     let mut app = StrataAppState::new_startup();
     assert!(app.open_survey_gpkg(&gpkg));
+    // Mutate real geometry (CW square in EPSG:5187) and attribute in the unsaved edit buffer.
+    let edited_ring = [
+        [220_300.0, 360_100.0],
+        [220_300.0, 360_200.0],
+        [220_400.0, 360_200.0],
+        [220_400.0, 360_100.0],
+        [220_300.0, 360_100.0],
+    ];
+    let edited_wkt = "POLYGON((220300 360100,220300 360200,220400 360200,220400 360100,220300 360100))";
+    let table = app
+        .survey_tables
+        .iter_mut()
+        .find(|t| t.table == "survey_area")
+        .expect("survey_area table");
+    let src_epsg = u32::try_from(table.srs_id).expect("epsg");
+    let feat = table.layer.features.first_mut().expect("survey_area feature");
+    feat.wkt_geom = edited_wkt.to_owned();
+    feat.attributes.insert("survey_name".to_owned(), "미저장편집조사".to_owned());
     app.is_dirty = true;
     app.right_inspector.selected_layer_key = Some("조사구역".to_owned());
     let out_shp = dir.path().join("dirty_5179");
@@ -201,4 +223,61 @@ fn convert_selected_layer_exports_unsaved_edits_without_writing_source_gpkg() {
         original_bytes,
         "source survey file must not be written"
     );
+
+    // Verify exported SHP carries the unsaved attribute and PROJ-transformed edited coordinates.
+    let tr = strata_engine::Transformer::new(src_epsg, 5179).expect("proj");
+    let want: Vec<[f64; 2]> = edited_ring.iter().map(|p| tr.transform(*p).expect("pt")).collect();
+    let ds = gdal::Dataset::open(&written).expect("reopen dirty shp");
+    let mut layer = ds.layer(0).expect("layer 0");
+    let mut names = Vec::new();
+    for f in layer.features() {
+        for i in 0..f.field_count() {
+            if let Ok(Some(s)) = f.field_as_string(i) {
+                names.push(s);
+            }
+        }
+    }
+    assert!(names.iter().any(|s| s == "미저장편집조사"), "edited attribute missing: {names:?}");
+    let mut got_rings = Vec::new();
+    strata_engine::read_shapefile(&written, "UTF-8", &[], &mut |row| {
+        if let strata_engine::Shapes::Polygons(polys) = row.shapes {
+            got_rings.extend(polys.into_iter().flatten());
+        }
+        false
+    })
+    .expect("read shp");
+    assert_eq!(got_rings.len(), 1);
+    for (g, e) in got_rings[0].iter().zip(&want) {
+        let err = (g[0] - e[0]).hypot(g[1] - e[1]);
+        assert!(err < 1e-6, "edited geometry mismatch: got={g:?} want={e:?} err={err}");
+    }
+}
+
+#[test]
+fn clicking_convert_button_surfaces_snapshot_failure_message() {
+    let dir = tempfile::tempdir().expect("temp");
+    let gpkg = demo_copy(dir.path());
+
+    let mut app = StrataAppState::new_startup();
+    assert!(app.open_survey_gpkg(&gpkg));
+    // Force a deterministic snapshot failure in `copy_for_unsaved_export` -> `save_survey`.
+    let table = app
+        .survey_tables
+        .iter_mut()
+        .find(|t| t.table == "survey_area")
+        .expect("survey_area table");
+    table.layer.features[0].wkt_geom = "NOT_A_VALID_WKT".to_owned();
+    app.is_dirty = true;
+    app.right_inspector.selected_layer_key = Some("조사구역".to_owned());
+    let out_shp = dir.path().join("should_not_exist.shp");
+    app.convert_5179_target_override = Some(out_shp.clone());
+    app.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
+
+    click_button(&mut app, "레이어 5179 변환…");
+
+    assert!(!out_shp.exists(), "failed snapshot must not write output SHP");
+    assert!(app.modals.active.is_none(), "modal closes so failure notice is visible");
+    let msg = app.home_map.draw_guide_message.clone().unwrap_or_default();
+    assert!(msg.contains("저장하지 못했습니다."), "snapshot error must be surfaced, got: {msg}");
+    assert!(app.status_left_message().contains("저장하지 못했습니다."), "status bar must show error, got: {}", app.status_left_message());
 }
