@@ -1,5 +1,6 @@
 //! Canvas keys after popup owners, target/cpp-ref/src/app/KaCaptureMapTool.cpp:379-391.
 use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_modal::ActiveModalDialog;
 use eframe::egui::{self, Key};
 use strata_canvas2d::map_tools::MapToolKind;
 
@@ -14,6 +15,7 @@ enum CanvasAction {
     Escape(EscapeAction),
     FinishCapture,
     UndoCaptureVertex(Key),
+    DeleteAlignPoint(Key),
     DeleteMapSelection,
     BackspaceMap,
     DeleteSheetSelection(Key),
@@ -24,7 +26,9 @@ impl CanvasAction {
         match self {
             Self::Escape(_) => Key::Escape,
             Self::FinishCapture => Key::Enter,
-            Self::UndoCaptureVertex(key) | Self::DeleteSheetSelection(key) => *key,
+            Self::UndoCaptureVertex(key)
+            | Self::DeleteSheetSelection(key)
+            | Self::DeleteAlignPoint(key) => *key,
             Self::DeleteMapSelection => Key::Delete,
             Self::BackspaceMap => Key::Backspace,
         }
@@ -36,6 +40,7 @@ pub(crate) struct PendingCanvasInput {
     owner: (MapToolKind, MainTab),
     action: Option<CanvasAction>,
     history: Option<HistoryAction>,
+    modal_escape: Option<ActiveModalDialog>,
 }
 
 pub(super) enum HistoryAction {
@@ -54,6 +59,19 @@ impl HistoryAction {
 
 impl StrataAppState {
     pub(super) fn pending_canvas_input(&self, ctx: &egui::Context) -> PendingCanvasInput {
+        // Window rejection owns Escape, not the background tool (target/cpp-ref/src/app/KaSubmitDialog.cpp:23,99).
+        let modal_escape = self.modals.active.filter(|kind| {
+            !matches!(
+                kind,
+                ActiveModalDialog::PaperSetup
+                    | ActiveModalDialog::About
+                    | ActiveModalDialog::PdfPreparing
+            ) && !self.modal_window_open()
+                && !self.app_popup_menu_open()
+                && !self.ribbon.app_bar.address_popup_open
+                && !ctx.memory(|m| m.any_popup_open())
+                && ctx.input(|i| i.key_pressed(Key::Escape))
+        });
         let escape = self.pending_canvas_escape(ctx).map(CanvasAction::Escape);
         let action = if ctx.input(|i| i.key_pressed(Key::Escape)) {
             escape
@@ -66,6 +84,14 @@ impl StrataAppState {
                         Some(CanvasAction::UndoCaptureVertex(Key::Delete))
                     } else if i.key_pressed(Key::Backspace) {
                         Some(CanvasAction::UndoCaptureVertex(Key::Backspace))
+                    } else {
+                        None
+                    }
+                } else if self.active_tool == MapToolKind::GeorefAlign {
+                    if i.key_pressed(Key::Delete) {
+                        Some(CanvasAction::DeleteAlignPoint(Key::Delete))
+                    } else if i.key_pressed(Key::Backspace) {
+                        Some(CanvasAction::DeleteAlignPoint(Key::Backspace))
                     } else {
                         None
                     }
@@ -94,12 +120,22 @@ impl StrataAppState {
         } else {
             None
         };
-        PendingCanvasInput { owner: (self.active_tool, self.active_tab), action, history: None }
+        PendingCanvasInput {
+            owner: (self.active_tool, self.active_tab),
+            action,
+            history: None,
+            modal_escape,
+        }
     }
 
     fn pending_canvas_escape(&self, ctx: &egui::Context) -> Option<EscapeAction> {
         // target/cpp-ref/src/app/KaRegionLocator.cpp:106-120: popup/modal Escape never reaches the canvas.
-        if !ctx.input(|i| i.key_pressed(Key::Escape)) || self.modal_window_open() || self.app_popup_menu_open() || self.ribbon.app_bar.address_popup_open {
+        if !ctx.input(|i| i.key_pressed(Key::Escape))
+            || self.modals.active.is_some()
+            || self.modal_window_open()
+            || self.app_popup_menu_open()
+            || self.ribbon.app_bar.address_popup_open
+        {
             None
         } else if !ctx.wants_keyboard_input() && self.active_tool == MapToolKind::GeorefAlign {
             Some(EscapeAction::AlignPoint)
@@ -125,6 +161,23 @@ impl PendingCanvasInput {
     }
 
     pub(crate) fn apply(self, app: &mut StrataAppState, ctx: &egui::Context) {
+        if let Some(kind) = self.modal_escape {
+            // Recheck the owner after window-specific input (target/cpp-ref/src/app/KaPaperDialog.cpp:184-194).
+            if app.modals.active == Some(kind)
+                && !app.modal_window_open()
+                && !app.app_popup_menu_open()
+                && !app.ribbon.app_bar.address_popup_open
+                && !ctx.memory(|m| m.any_popup_open())
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            {
+                app.modals.active = None;
+                if kind == ActiveModalDialog::ExportSubmitPackage {
+                    app.submit_phase = None;
+                }
+                ctx.request_repaint();
+            }
+            return;
+        }
         let (tool, tab) = self.owner;
         // target/cpp-ref/src/app/MainWindow.cpp:256-268 and KaCaptureMapTool.cpp:379-391 keep the original editor owner.
         if app.active_tool != tool
@@ -137,6 +190,7 @@ impl PendingCanvasInput {
         }
         if let Some(action) = self.action.filter(|action| ctx.input(|i| i.key_pressed(action.key()))) {
             match action {
+                CanvasAction::DeleteAlignPoint(_) => app.delete_selected_align_point(),
                 CanvasAction::DeleteMapSelection => {
                     // target/cpp-ref/src/app/MainWindow.cpp:256-268 and MainWindowUndo.cpp:497-500 preserve vertex/legend/map routing.
                     if !app.handle_vertex_delete_key() {
@@ -171,7 +225,6 @@ impl PendingCanvasInput {
                     }
                     EscapeAction::Tool => {
                         app.home_map.cad.on_escape(&mut app.home_map.scene);
-                        app.modals.active = None;
                         app.ribbon.sub_toolbar_visible = false;
                         app.active_tool = MapToolKind::Pan;
                     }
