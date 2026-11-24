@@ -189,3 +189,79 @@ fn reopen(shp: &Path) -> (u64, bool) {
     .expect("reopen rows");
     (count, outside)
 }
+
+fn sha256_hex(path: &Path) -> String {
+    strata_check_export::submit_package::stream_file_sha256_hex(path).expect("sha256")
+}
+
+fn run_package(app: &mut StrataAppState, parent: &Path) -> std::path::PathBuf {
+    app.submit_parent_override = Some(parent.to_path_buf());
+    app.begin_submit_package();
+    if matches!(app.submit_phase, Some(SubmitPhase::Errors { .. })) {
+        app.accept_submit_errors();
+    }
+    if matches!(app.submit_phase, Some(SubmitPhase::Unsaved { .. })) {
+        app.answer_submit_unsaved(false);
+    }
+    app.choose_submit_encoding(SubmitEncoding::Utf8).expect("package")
+}
+
+/// WU-06 x WU-12a: a survey whose workspace has a composed `user_sheet` writes vector `조사도면.pdf`
+/// into the package, records it in README_submit.txt, and hashes it in MANIFEST.sha256.
+#[test]
+fn package_includes_vector_pdf_when_survey_has_qgs_user_sheet() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    let survey = app.survey_path.clone().expect("survey");
+    std::fs::write(
+        survey.with_extension("qgs"),
+        r#"<qgis><Layouts><Layout name="user_sheet"><LayoutItem type="65639"/></Layout></Layouts></qgis>"#,
+    )
+    .expect("qgs");
+    app.drawing.title_ko = "조사구역도".to_owned();
+    app.drawing.sheet.scale_denominator = 2_500;
+    let parent = dir.path().join("out");
+    std::fs::create_dir(&parent).expect("parent");
+    let out = run_package(&mut app, &parent);
+
+    let pdf_path = out.join("조사도면.pdf");
+    assert!(pdf_path.is_file(), "조사도면.pdf must be written");
+    let pdf = std::fs::read(&pdf_path).expect("pdf bytes");
+    assert!(pdf.starts_with(b"%PDF-1.4"));
+    assert!(!pdf.windows(10).any(|w| w == b"/DCTDecode"), "must be vector PDF, not raster page");
+    let text = strata_layout::sheet_pdf_vector::extracted_text(&pdf);
+    assert!(text.contains("조사구역도"), "{text}");
+    assert!(text.contains("축척 1 : 2500"), "{text}");
+
+    let readme = String::from_utf8(std::fs::read(out.join("README_submit.txt")).expect("readme")).expect("utf-8");
+    assert!(readme.contains("- 조사도면.pdf (도면만들기 user_sheet)"), "{readme}");
+    assert!(!readme.contains("조사도면.pdf 없음"), "{readme}");
+
+    let manifest = String::from_utf8(std::fs::read(out.join("MANIFEST.sha256")).expect("manifest")).expect("utf-8");
+    let expected_line = format!("{}  조사도면.pdf", sha256_hex(&pdf_path));
+    assert!(manifest.lines().any(|l| l == expected_line), "{expected_line} missing in\n{manifest}");
+
+    let msg = app.home_map.draw_guide_message.clone().unwrap_or_default();
+    assert!(msg.contains("제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요."), "{msg}");
+}
+
+/// WU-06 x WU-12a: composing a sheet in the Drawing studio (`MainTab::Drawing`) includes vector `조사도면.pdf`.
+#[test]
+fn package_includes_vector_pdf_when_drawing_sheet_is_composed() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    app.open_studio_tab(crate::app_state::MainTab::Drawing);
+    app.drawing.title_ko = "유구배치도".to_owned();
+    app.drawing.sheet.scale_denominator = 5_000;
+    let parent = dir.path().join("out");
+    std::fs::create_dir(&parent).expect("parent");
+    let out = run_package(&mut app, &parent);
+
+    let pdf = std::fs::read(out.join("조사도면.pdf")).expect("조사도면.pdf");
+    assert!(pdf.starts_with(b"%PDF-1.4"));
+    let text = strata_layout::sheet_pdf_vector::extracted_text(&pdf);
+    assert!(text.contains("유구배치도"), "{text}");
+    assert!(text.contains("축척 1 : 5000"), "{text}");
+    let readme = String::from_utf8(std::fs::read(out.join("README_submit.txt")).expect("readme")).expect("utf-8");
+    assert!(readme.contains("- 조사도면.pdf (도면만들기 user_sheet)"), "{readme}");
+}

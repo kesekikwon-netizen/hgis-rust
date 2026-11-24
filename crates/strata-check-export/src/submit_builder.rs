@@ -24,9 +24,11 @@ pub struct SubmitPackageInputs<'a> {
     pub app_line: &'a str,
     /// `ExportService.cpp:88-90`. The product path passes false (`KaSubmitFlow.cpp:148`).
     pub block_on_checklist_errors: bool,
-    /// A composed `user_sheet` would become `조사도면.pdf` (`ExportService.cpp:114-115`, `:198-200`).
-    /// This unit does not write that PDF (WU-12a). 이 앱의 말: docs/RUST_PLAN.md R2 refuses the package.
+    /// A composed `user_sheet` becomes `조사도면.pdf` (`ExportService.cpp:114-115`, `:198-200`).
+    /// If true while `sheet_pdf` is `None`, the package is refused rather than silently omitting the PDF.
     pub composed_user_sheet: bool,
+    /// Rendered WU-12a vector PDF bytes for `조사도면.pdf` when `composed_user_sheet` is true.
+    pub sheet_pdf: Option<&'a [u8]>,
 }
 
 const CANCELED: &str = "제출 꾸러미 만들기를 취소했습니다. 이전 결과는 그대로입니다.";
@@ -77,8 +79,8 @@ pub fn export_submission_package(
             native(&parent)
         ));
     }
-    // 이 앱의 말, after the folder check so a bad folder still uses the cpp text (ExportService.cpp:96-105).
-    if inp.composed_user_sheet {
+    // Refuse a composed sheet when the caller did not supply its PDF bytes so the PDF is never silently dropped.
+    if inp.composed_user_sheet && inp.sheet_pdf.is_none() {
         return Err(COMPOSED_SHEET.to_owned());
     }
     // :107-111 a sibling keeps the final rename on one file system; dropping it removes only this run's folder.
@@ -125,8 +127,9 @@ pub fn export_submission_package(
             .layer_lines
             .extend(reports.iter().map(|r| format!("{}.shp features={} crs=EPSG:5179 verified", r.key, r.features)));
     }
-    // :183-184 nothing to submit: no empty package (there is no sheet PDF before R3).
-    if readme.layer_lines.is_empty() {
+    let has_sheet = inp.composed_user_sheet && inp.sheet_pdf.is_some();
+    // :183-184 nothing to submit: no empty package.
+    if readme.layer_lines.is_empty() && !has_sheet {
         return Err("내보낼 조사 도형이 없습니다. 조사구역이나 유구를 그린 뒤 다시 만드세요.".to_owned());
     }
 
@@ -136,9 +139,20 @@ pub fn export_submission_package(
     }
     std::fs::write(dir.join("encoding.txt"), format!("{enc}\n")).map_err(|e| format!("encoding.txt 저장 실패: {e}"))?;
 
-    // :194-204 the sheet PDF comes with R3; the reference lines come from the caller.
+    // :194-204 write the composed user_sheet vector PDF (WU-12a) when present.
     if !step("조사도면.pdf") {
         return Err(CANCELED.to_owned());
+    }
+    if let Some(pdf) = inp.sheet_pdf.filter(|_| inp.composed_user_sheet) {
+        if !pdf.starts_with(b"%PDF-") {
+            return Err("조사도면.pdf 내보내기 실패".to_owned());
+        }
+        let mut pdf_file = std::fs::File::create(dir.join("조사도면.pdf"))
+            .map_err(|e| format!("조사도면.pdf 내보내기 실패: {e}"))?;
+        pdf_file
+            .write_all(pdf)
+            .and_then(|()| pdf_file.sync_all())
+            .map_err(|e| format!("조사도면.pdf 내보내기 실패: {e}"))?;
     }
     readme.reference_lines = inp.reference_lines.to_vec();
 

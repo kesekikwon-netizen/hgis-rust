@@ -14,7 +14,7 @@ const MADE_WITH_PDF: &str = "제출 꾸러미를 만들었습니다. 인트라�
 const MADE_WITHOUT_PDF: &str =
     "제출 꾸러미를 만들었습니다. 도면 용지가 없어 조사도면.pdf는 빠졌습니다. 인트라넷에는 SHP를 하나씩 올리세요.";
 
-fn native(path: &Path) -> String {
+pub(super) fn native(path: &Path) -> String {
     let s = path.to_string_lossy();
     if cfg!(windows) {
         s.replace('/', "\\")
@@ -50,9 +50,9 @@ fn titles_for(app: &StrataAppState, gpkg: &Path) -> Vec<(&'static str, Vec<Submi
         .collect()
 }
 
-struct HeldCopy {
-    dir: PathBuf,
-    gpkg: PathBuf,
+pub(super) struct HeldCopy {
+    pub(super) dir: PathBuf,
+    pub(super) gpkg: PathBuf,
 }
 
 impl Drop for HeldCopy {
@@ -85,15 +85,29 @@ impl StrataAppState {
             .as_ref()
             .map(|h| h.gpkg.clone())
             .unwrap_or_else(|| survey.clone());
-        let composed = match survey_user_sheet(&survey) {
-            Ok(SheetCheck::UserSheetWithMap) => true,
-            Ok(_) => false,
-            Err(reason) => {
-                let err =
-                    format!("도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}");
+        let composed = match self.has_composed_user_sheet(&survey) {
+            Ok(flag) => flag,
+            Err(err) => {
                 self.show_status_message(err.clone());
                 return Err(err);
             }
+        };
+        let sheet_pdf = if composed {
+            // WU-12a vector sheet PDF (`ExportService.cpp:198-201`, `KaDrawingStudio.cpp:3819-3855`).
+            match self.vector_sheet_pdf(None, [0, 0]) {
+                Ok(bytes) => Some(bytes),
+                Err(reason) => {
+                    let err = if reason.is_empty() {
+                        "조사도면.pdf 내보내기 실패".to_owned()
+                    } else {
+                        format!("조사도면.pdf 내보내기 실패: {reason}")
+                    };
+                    self.show_status_message(err.clone());
+                    return Err(err);
+                }
+            }
+        } else {
+            None
         };
         let sources = titles_for(self, &gpkg);
         let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
@@ -116,6 +130,7 @@ impl StrataAppState {
             app_line: &app_line,
             block_on_checklist_errors: false,
             composed_user_sheet: composed,
+            sheet_pdf: sheet_pdf.as_deref(),
         };
         let built = export_submission_package(&out, &inputs, &mut |_, _, _| true);
         drop(held);
@@ -136,9 +151,24 @@ impl StrataAppState {
         }
     }
 
+    /// True when the survey workspace holds `user_sheet` with a map item (`ExportService.cpp:115`)
+    /// or the user opened/stored a sheet in the Drawing studio (`MainWindowExport.cpp:204-255`).
+    fn has_composed_user_sheet(&self, survey: &Path) -> Result<bool, String> {
+        match survey_user_sheet(survey) {
+            Ok(SheetCheck::UserSheetWithMap) => Ok(true),
+            Ok(_) => Ok(self
+                .open_studio_tabs
+                .contains(&crate::app_state::MainTab::Drawing)
+                || !self.drawing.stored_sheets.is_empty()),
+            Err(reason) => Err(format!(
+                "도면 용지를 확인하지 못해 제출 꾸러미를 만들지 않았습니다. {reason}"
+            )),
+        }
+    }
+
     /// 「저장하지 않고 만들기」 reads the edit buffer (`KaSubmitFlow.cpp:111-128`) from a copy.
     /// The open survey file is not written.
-    fn copy_for_unsaved_export(&self, survey: &Path) -> Result<HeldCopy, String> {
+    pub(super) fn copy_for_unsaved_export(&self, survey: &Path) -> Result<HeldCopy, String> {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())

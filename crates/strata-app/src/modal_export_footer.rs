@@ -2,11 +2,9 @@
 //!
 //! `modal_export.rs` 가 300줄을 넘어 한 함수의 구간을 옮겼다.
 //! 실행 순서는 호출부가 보장한다.
-use crate::app_state::{StrataAppState};
+use crate::app_state::StrataAppState;
+use crate::submit_package_run::convert_layer_tooltip;
 use eframe::egui::{self, Color32, Vec2};
-
-/// 아직 옮기지 않은 제출 기능의 말풍선(hgis-2e 규칙).
-const DEFERRED_R2: &str = "아직 Rust 판에서 연결하지 않았습니다 (지시 R2)";
 
 pub(crate) fn paint_export_submit_footer(
     app: &mut StrataAppState,
@@ -20,9 +18,25 @@ pub(crate) fn paint_export_submit_footer(
             if ui.button("다시 검수").clicked() {
                 app.home_map.draw_guide_message = Some(status_txt.to_owned());
             }
-            // F1b: 변환하지 않고 「변환했습니다」만 띄우던 단추 — R2(실제 5179 SHP) 전까지 흐림.
-            ui.add_enabled(false, egui::Button::new("레이어 5179 변환…"))
-                .on_disabled_hover_text(DEFERRED_R2);
+            // KaSubmitDialog.cpp:89-91, 139-145 — 선택된 벡터 레이어만 PROJ로 EPSG:5179 SHP 저장.
+            let convert_layer = app.convert_layer_name();
+            let tip = convert_layer_tooltip(convert_layer.as_deref());
+            let convert_btn = ui.add_enabled(
+                convert_layer.is_some(),
+                egui::Button::new("레이어 5179 변환…"),
+            );
+            let convert_btn = if convert_layer.is_some() {
+                convert_btn.on_hover_text(tip)
+            } else {
+                convert_btn.on_disabled_hover_text(tip)
+            };
+            if convert_btn.clicked() {
+                match app.convert_selected_to_5179() {
+                    Ok(_) => app.modals.active = None,
+                    Err(err) if !err.is_empty() => app.modals.active = None,
+                    Err(_) => {}
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("닫기").clicked() {
                     app.modals.active = None;
