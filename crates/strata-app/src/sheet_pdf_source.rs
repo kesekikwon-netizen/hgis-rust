@@ -163,8 +163,7 @@ impl StrataAppState {
         SheetPdfInputs { sheet, title, lines, scale, crs, legend, rows, center, rings, labels }
     }
 
-    /// The PDF 「PDF 내보내기」 writes.
-    #[cfg(test)]
+    /// The PDF 「PDF 내보내기」 and submit package (`submit_package_write.rs`) write.
     pub(crate) fn vector_sheet_pdf(&mut self, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
         let inputs = self.sheet_pdf_inputs();
         build_vector_pdf(&inputs, map_jpeg, map_jpeg_px)
