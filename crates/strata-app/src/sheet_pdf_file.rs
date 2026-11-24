@@ -44,15 +44,15 @@ pub(crate) fn render_note(paper_mm: [f64; 2], dpi: f32) -> String {
     }
 }
 
-/// Creates a per-job exclusive temporary file beside `target` so a cancelled older job can never
-/// delete or clobber a newer job writing to the same destination.
+/// Creates a per-job exclusive temporary file beside `target` with a short name independent of
+/// `target`'s filename length, so 250-char valid filenames never exceed OS component limits and a
+/// cancelled older job can never delete or clobber a newer job writing to the same destination.
 fn create_unique_draft(target: &Path) -> Result<(PathBuf, std::fs::File), String> {
     let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("sheet.pdf");
     let pid = std::process::id();
     for _ in 0..64 {
         let seq = DRAFT_SEQ.fetch_add(1, Ordering::Relaxed);
-        let draft = parent.join(format!(".{name}.{pid}.{seq}.part"));
+        let draft = parent.join(format!(".hgis-pdf-{pid}-{seq}.part"));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&draft) {
             Ok(file) => return Ok((draft, file)),
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,

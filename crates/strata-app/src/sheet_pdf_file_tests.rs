@@ -90,3 +90,17 @@ fn cancelled_job_cleanup_never_deletes_new_jobs_temp_file_for_same_target() {
     assert_eq!(std::fs::read(&target).unwrap(), b"NEW-PDF-BYTES");
     assert!(part_files(dir.path()).is_empty(), "no leftover .part files");
 }
+
+/// P2 regression: 246-char stem + `.pdf` (250-char filename, valid under 255-char limit) must not
+/// fail because the sibling draft filename appends PID/sequence to the full target name.
+#[test]
+fn long_valid_pdf_filename_250_chars_saves_without_exceeding_component_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let long_name = format!("{}.pdf", "a".repeat(246));
+    assert_eq!(long_name.len(), 250);
+    let target = dir.path().join(&long_name);
+    let cancel = AtomicBool::new(false);
+    super::put_pdf(&target, b"%PDF-1.4\nlong-name", &cancel).expect("250-char PDF filename must save");
+    assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nlong-name");
+    assert!(part_files(dir.path()).is_empty(), "no leftover .part files");
+}
