@@ -49,6 +49,7 @@ impl StrataAppState {
 
         let chrome = self.drawing.sheet.standard_chrome();
         let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, chrome.map);
+        self.open_sheet_context_menu(ui, rect, map_rect);
         self.adjust_sheet_map(ui, map_rect, px_per_mm);
         self.move_sheet_items(ui, sheet_rect, px_per_mm);
         // The size the sheet is seen at: its PDF is drawn at this size too, so that it looks as the screen.
@@ -68,6 +69,7 @@ impl StrataAppState {
         self.paint_sheet_popups(ui, &f);
         let ctx = ui.ctx().clone();
         self.paint_drawing_opacity_rail(&ctx, ui, &p, rect);
+        self.paint_sheet_context_menu(ui);
     }
 
     /// The values one sheet is painted with: the paper `sheet_rect` at `px_per_mm` points to the millimetre,

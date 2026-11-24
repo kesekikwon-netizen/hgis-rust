@@ -47,6 +47,12 @@ impl StrataAppState {
         if self.drawing.coord_callouts.pop().is_none() {
             return self.show_status_message("지울 좌표점이 없습니다.");
         }
+        // Coordinate tags leave placement history together (target/cpp-ref/src/app/KaDrawingStudio.cpp:1813-1814).
+        while self.drawing.undo.placed.last()
+            == Some(&super::gui_tab_drawing_undo::PlacedItem::Coordinate)
+        {
+            self.drawing.undo.placed.pop();
+        }
         match self.drawing.coord_callouts.len() {
             0 => self.show_status_message("좌표점을 모두 지웠습니다."),
             left => self.show_status_message(format!("마지막 좌표점을 지웠습니다. 남은 점 {left}개.")),
@@ -56,6 +62,13 @@ impl StrataAppState {
     /// The button of `item` puts it on the paper and selects it, ending the other tools of the sheet. An
     /// item that was taken off comes back at the sheet's own place; one still on the paper stays where it is.
     pub(crate) fn put_item_on_sheet(&mut self, item: SheetItem) {
+        // Title blocks are recorded only when newly created (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:56-61).
+        if item != SheetItem::TitleBlock || !self.sheet_item_on(item) {
+            self.drawing
+                .undo
+                .placed
+                .push(super::gui_tab_drawing_undo::PlacedItem::Decoration(item));
+        }
         if !self.sheet_item_on(item) {
             self.drawing.item_offsets_mm.remove(&item);
         }
@@ -67,6 +80,7 @@ impl StrataAppState {
         self.end_sheet_map_adjust();
         self.drawing.coord_callout_mode = false;
         self.drawing.selected_item = Some(item);
+        self.home_map.legend_focus = false;
         let survey = &self.home_map.real_survey;
         let words = match item {
             SheetItem::Legend => "범례를 넣었습니다. 끌어 옮기세요.",

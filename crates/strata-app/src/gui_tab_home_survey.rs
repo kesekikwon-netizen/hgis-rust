@@ -95,6 +95,9 @@ impl StrataAppState {
         self.drawing.stored_sheets.clear();
         self.drawing.sheet_ask = None;
         self.drawing.sheet_set_menu_open = false;
+        // Project-owned layout commands leave with the old survey (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:137-139).
+        self.drawing.undo = Default::default();
+        self.drawing.context_menu_pos = None;
         self.survey_path = None;
         self.survey_tables.clear();
         // C++ newSurvey·openSurveyGpkg 의 m_editLayer = nullptr — 이전 조사의 그리기 대상을 남기지 않는다.

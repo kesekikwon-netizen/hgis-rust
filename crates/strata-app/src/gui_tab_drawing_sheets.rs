@@ -67,6 +67,9 @@ impl StrataAppState {
         self.end_sheet_map_adjust();
         let d = &mut self.drawing;
         d.sheet = kept.sheet;
+        // Commands belong to the replaced sheet (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:137-139).
+        d.undo = Default::default();
+        d.context_menu_pos = None;
         d.title_ko = kept.drawing_title;
         d.sheet_center = kept.sheet_center;
         d.item_offsets_mm = kept.item_offsets_mm;

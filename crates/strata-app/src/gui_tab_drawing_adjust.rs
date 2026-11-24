@@ -16,7 +16,7 @@ impl StrataAppState {
     /// wheel zooms around the pointer by the steps of the map (a fifth to the notch, a third of that with
     /// Ctrl). `map_rect` is the frame on the screen, which shows the paper at `px_per_mm`.
     pub(crate) fn adjust_sheet_map(&mut self, ui: &egui::Ui, map_rect: Rect, px_per_mm: f32) {
-        if !self.drawing.map_adjust_active {
+        if !self.drawing.map_adjust_active || self.drawing.context_menu_pos.is_some() {
             return;
         }
         // The rail is a child raised over the desk (`KaDrawingStudio.cpp:1196`, `:1236`). It eats the
@@ -58,11 +58,16 @@ impl StrataAppState {
             self.end_sheet_map_adjust();
             self.show_status_message("지도 조정을 끝냈습니다.");
         } else {
-            // One tool of the sheet at a time (`m_view->setTool`).
-            self.drawing.coord_callout_mode = false;
-            self.drawing.map_adjust_active = true;
-            self.show_status_message("지도 조정: 드래그로 이동, 휠로 확대. 끝나면 「지도조정끝」.");
+            self.begin_sheet_map_adjust();
         }
+    }
+
+    // The context action always begins, even when already adjusting (target/cpp-ref/src/app/KaDrawingStudio.cpp:3195-3210).
+    pub(crate) fn begin_sheet_map_adjust(&mut self) {
+        self.home_map.legend_focus = false;
+        self.drawing.coord_callout_mode = false;
+        self.drawing.map_adjust_active = true;
+        self.show_status_message("지도 조정: 드래그로 이동, 휠로 확대. 끝나면 「지도조정끝」.");
     }
 
     /// `endActivateMap`: after an adjustment the scale becomes the next standard scale that still holds what

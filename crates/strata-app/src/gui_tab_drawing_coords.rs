@@ -39,6 +39,7 @@ impl StrataAppState {
     /// 「좌표점」 (`beginPlaceCoordPoint`, :1662-1675).
     pub(crate) fn begin_place_coord_point(&mut self) {
         self.end_sheet_map_adjust();
+        self.home_map.legend_focus = false;
         self.drawing.coord_callout_mode = true;
         self.show_status_message("지도 칸에서 찍으세요. 선·점에 자석이 붙습니다. 우클릭·Delete·Ctrl+Z는 마지막 점 지우기.");
     }
@@ -56,6 +57,10 @@ impl StrataAppState {
         let ground = snapped.unwrap_or(click);
         let tag = tag_for(self.drawing.coord_callouts.len());
         self.drawing.coord_callouts.push(CoordCallout { ground });
+        self.drawing
+            .undo
+            .placed
+            .push(super::gui_tab_drawing_undo::PlacedItem::Coordinate);
         let magnet = if snapped.is_some() { "  (자석)" } else { "" };
         self.show_status_message(format!("{tag}점  X={:.3}  Y={:.3}{magnet}", ground[1], ground[0]));
     }
@@ -63,7 +68,10 @@ impl StrataAppState {
     /// The pointer on the sheet while points are placed: a click places a point, a right click takes the
     /// last one off (`KaLayoutCoordPointTool`, KaDrawingTools.cpp:28-46).
     pub(crate) fn handle_coord_point_clicks(&mut self, ui: &egui::Ui, f: &SheetFrame) {
-        if !self.drawing.coord_callout_mode {
+        if !self.drawing.coord_callout_mode
+            || self.drawing.context_menu_pos.is_some()
+            || self.drawing.rail_pointer_owns
+        {
             return;
         }
         let response = ui.interact(f.sheet_rect, ui.id().with("drawing_callout_pick"), egui::Sense::click());

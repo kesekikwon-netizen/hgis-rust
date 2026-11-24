@@ -113,7 +113,10 @@ fn items_stay_while_another_tool_of_the_sheet_is_on() {
     assert!(near(place(&app, SheetItem::TitleBlock).min, at.min));
     app.use_sheet_select_tool();
     assert!(!app.drawing.coord_callout_mode);
-    assert_eq!(app.status_left_message(), "항목을 눌러 끌면 옮겨집니다.");
+    assert_eq!(
+        app.status_left_message(),
+        "항목을 눌러 옮기거나, 모서리를 끌어 가로·세로를 바꾸세요."
+    );
 }
 
 /// The offset that keeps an item on the paper.
