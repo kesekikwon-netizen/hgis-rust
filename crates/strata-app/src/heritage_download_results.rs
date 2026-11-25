@@ -6,7 +6,7 @@ use crate::download_jobs::StopCode;
 use strata_net::heritage_auto::DatasetOutcome;
 
 impl StrataAppState {
-    pub(super) fn take_heritage_import(&mut self, reply: Reply) {
+    pub(crate) fn take_heritage_import(&mut self, reply: Reply) {
         #[cfg(windows)]
         let mut browser = self.heritage.browser_run.take();
         self.take_heritage_import_with(reply, |_files, _outcome| {
@@ -117,7 +117,7 @@ impl StrataAppState {
                     Ok(load) => {
                         download.kinds[index] = Kind::Imported;
                         let job = download.job.clone();
-                        self.heritage.asked = None;
+                        self.heritage.asked.clear();
                         self.take_heritage_step(
                             &job,
                             super::super::Step::Kind(group.dataset, Ok(load)),

@@ -19,7 +19,8 @@ pub fn start_run<W: HasWindowHandle>(
 ) -> Result<HeritageRunHandle, BrowserError> {
     let _ = sweep_abandoned_sessions(&options.data_parent);
     let core = Rc::new(RefCell::new(Core {
-        machine: HeritageAutomation::new(options.config.clone()),
+        machine: HeritageAutomation::new(options.config.clone())
+            .with_skip_kinds(options.skip_kinds.clone()),
         host: QueuedHost::default(),
         began: Instant::now(),
     }));

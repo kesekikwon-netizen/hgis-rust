@@ -143,6 +143,7 @@ pub fn import_shapefile(shp: &Path, dataset: &HeritageDataset, scope: Option<(&S
     read_shapefile(shp, &encoding, &wanted, &mut |row| {
         let touches = match (&touch, &row.shapes) {
             (None, _) => Ok(true),
+            (Some(test), Shapes::Points(points)) => points.iter().try_fold(false, |any, point| Ok(any || test.touches_point(*point)?)),
             (Some(test), Shapes::Polygons(polygons)) => polygons.iter().try_fold(false, |any, rings| Ok(any || test.touches_polygon(rings)?)),
             (Some(test), Shapes::Lines(lines)) => lines.iter().try_fold(false, |any, line| Ok(any || test.touches_line(line)?)),
         };

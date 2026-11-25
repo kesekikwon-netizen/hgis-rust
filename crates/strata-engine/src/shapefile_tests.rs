@@ -95,3 +95,31 @@ fn what_cannot_be_read_is_refused() {
     std::fs::write(&text, "not a shapefile").unwrap();
     assert!(shapefile_facts(&text, "CP949").is_err());
 }
+
+/// Point shapefiles (used by heritage survey point layers, HeritageStyle.cpp:66-73) must be readable
+/// instead of failing with "holds neither lines nor polygons".
+#[test]
+fn point_shapefile_is_read_without_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("지표유적점.shp");
+    {
+        let mut file = DriverManager::get_driver_by_name("ESRI Shapefile").unwrap().create_vector_only(&path).unwrap();
+        let crs = SpatialRef::from_epsg(5179).unwrap();
+        let layer = file.create_layer(LayerOptions { name: "지표유적점", srs: Some(&crs), ty: OGRwkbGeometryType::wkbPoint, options: Some(&["ENCODING=CP949"]) }).unwrap();
+        FieldDefn::new("유적명", OGRFieldType::OFTString).unwrap().add_to_layer(&layer).unwrap();
+        let mut feature = Feature::new(layer.defn()).unwrap();
+        feature.set_field_string(0, "가상 유물산포지").unwrap();
+        feature.set_geometry(Geometry::from_wkt("POINT (1000100 2000100)").unwrap()).unwrap();
+        feature.create(&layer).unwrap();
+    }
+    let facts = shapefile_facts(&path, "CP949").expect("point shapefile facts");
+    assert_eq!((facts.epsg, facts.rows), (Some(5179), 1));
+    let mut count = 0usize;
+    read_shapefile(&path, "CP949", &["유적명"], &mut |row| {
+        assert_eq!(row.cells, [Cell::Text("가상 유물산포지".to_owned())]);
+        count += 1;
+        true
+    })
+    .expect("point shapefile rows");
+    assert_eq!(count, 1);
+}

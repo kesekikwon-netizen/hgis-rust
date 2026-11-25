@@ -29,14 +29,22 @@ fn icon(h: &mut Harness) -> Pos2 {
             _ => None,
         })
         .expect("painted old-map caption");
-    output
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            Shape::Rect(r) if (r.rect.center().x - label.x).abs() < 0.1 && r.rect.width() > 20.0 && r.rect.height() > 20.0 && r.rect.top() < 100.0 && r.rect.bottom() < label.y => Some(r.rect.center()),
-            _ => None,
-        })
-        .expect("actual painted old-map icon tile")
+    // Idle ribbon chips are borderless floating icons: locate the painted glyph bbox above the caption.
+    let mut glyph_bounds = eframe::egui::Rect::NOTHING;
+    for s in &output.shapes {
+        let b = s.shape.visual_bounding_rect();
+        if b.is_positive()
+            && (b.center().x - label.x).abs() < 22.0
+            && b.top() >= 4.0
+            && b.bottom() < label.y - 4.0
+            && b.width() < 56.0
+            && b.height() < 56.0
+        {
+            glyph_bounds = glyph_bounds.union(b);
+        }
+    }
+    assert!(glyph_bounds.is_positive(), "actual painted old-map floating icon");
+    glyph_bounds.center()
 }
 
 fn choices(h: &mut Harness, name: &str) {

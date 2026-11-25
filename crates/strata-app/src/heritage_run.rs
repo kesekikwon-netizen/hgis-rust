@@ -4,7 +4,7 @@
 //! `heritage_download.rs` owns the hidden runner, imports and the single bottom gauge.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 use chrono::NaiveDateTime;
 use strata_engine::Scope;
@@ -22,6 +22,8 @@ mod layers;
 #[cfg(test)]
 #[path = "heritage_lifecycle_tests.rs"]
 pub(crate) mod lifecycle_tests;
+#[path = "heritage_plan.rs"]
+pub(crate) mod plan;
 #[path = "heritage_resolve.rs"]
 pub(crate) mod resolve;
 #[path = "heritage_reuse.rs"]
@@ -63,10 +65,14 @@ pub(crate) struct HeritageRun {
     /// The question about the city of the survey area, while it is open.
     pub(crate) resolving:
         Option<Receiver<Result<Vec<u8>, strata_refmap::transfer::TransferFailure>>>,
+    /// Phase 2 question for adjacent 시·군 within 1~5 km (`HeritageNearbyRegions.cpp`).
+    pub(crate) resolving_nearby: Option<resolve::PendingNearby>,
+    /// Multi-city fetch plan (`KaHeritageBrowserPlan.cpp:13-96`).
+    pub(crate) plan: Option<plan::HeritagePlan>,
     /// Why no city could be given, for the dialog.
     pub(crate) region_note: Option<String>,
-    /// The city the dialog last asked about, and when its newest usable data was received.
-    pub(crate) asked: Option<((String, String), Option<NaiveDateTime>)>,
+    /// Cities the dialog asked about, and when each newest usable archive was received.
+    pub(crate) asked: std::collections::HashMap<(String, String), Option<NaiveDateTime>>,
     /// The hidden-browser run, once a 「받기」 press has started one
     /// (`heritage_run_start.rs`). `None` until then, and again when it ends.
     #[cfg(windows)]
@@ -99,6 +105,8 @@ impl HeritageRun {
             || self.wanted.is_some()
             || self.running.is_some()
             || self.resolving.is_some()
+            || self.resolving_nearby.is_some()
+            || self.plan.is_some()
             || self.download.is_some()
             || self.browser_busy()
     }
@@ -242,35 +250,6 @@ impl StrataAppState {
         }
     }
 
-    /// Reads what the worker thread sent, until it has nothing left.
-    fn drive_heritage_steps(&mut self, ctx: &eframe::egui::Context) {
-        loop {
-            let Some((steps, job)) = self.heritage.running.as_ref() else {
-                return;
-            };
-            let job = job.clone();
-            if job.is_cancelled() {
-                job.report_cancelled();
-                self.heritage.running = None;
-                return;
-            }
-            match steps.try_recv() {
-                Ok(step) => {
-                    if self.take_heritage_step(&job, step) {
-                        self.heritage.running = None;
-                    }
-                }
-                Err(TryRecvError::Empty) => {
-                    // Nothing wakes the window while the thread works.
-                    ctx.request_repaint_after(std::time::Duration::from_millis(150));
-                    return;
-                }
-                // The worker ended without its last word: the gauge turns the job into APP-1 by itself.
-                Err(TryRecvError::Disconnected) => self.heritage.running = None,
-            }
-        }
-    }
-
     /// A run belongs to the survey it was started for: when another survey takes its place it is told to
     /// stop and its words are not waited for.
     pub(crate) fn drop_heritage_run(&mut self) {
@@ -280,7 +259,9 @@ impl StrataAppState {
             self.heritage.wanted,
             self.heritage.refused,
             self.heritage.resolving,
-        ) = (None, None, None);
+            self.heritage.resolving_nearby,
+            self.heritage.plan,
+        ) = (None, None, None, None, None);
         if let Some((_, job)) = self.heritage.running.take() {
             self.download_jobs.request_cancel(job.id());
             job.report_cancelled();

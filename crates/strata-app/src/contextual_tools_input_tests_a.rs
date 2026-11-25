@@ -16,22 +16,6 @@ pub(super) fn card(h: &mut Harness, title: &str) -> Rect {
         .expect("actual card background")
 }
 
-fn icons(h: &mut Harness) -> Vec<Rect> {
-    let area = card(h, "그리기 ›");
-    let output = h.frame(vec![]);
-    let mut icons: Vec<_> = output
-        .shapes
-        .iter()
-        .filter_map(|s| match &s.shape {
-            Shape::Rect(r) if area.contains_rect(r.rect) && r.rect.width() == r.rect.height() && r.rect.height() > 25.0 && r.rect.height() < 45.0 => Some(r.rect),
-            _ => None,
-        })
-        .collect();
-    icons.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
-    icons.dedup();
-    icons
-}
-
 #[test]
 fn context_tools_draw_icons_toggles_and_close_preserve_originals() {
     let mut h = start(false);
@@ -40,29 +24,30 @@ fn context_tools_draw_icons_toggles_and_close_preserve_originals() {
     let records = super::super::vertex_crs_input_tests::records(&h);
     let history = format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables);
     open(&mut h, "그리기", "기록");
-    // C++ action order: selection, snap assistance, easy, area, polygon, line, artifact.
-    let controls = icons(&mut h);
-    assert_eq!(controls.len(), 7, "actual icon controls");
-    for (index, tool, layer) in [
-        (3, strata_canvas2d::map_tools::MapToolKind::DrawPolygon, "survey_area"),
-        (4, strata_canvas2d::map_tools::MapToolKind::DrawPolygon, "feature_poly"),
-        (5, strata_canvas2d::map_tools::MapToolKind::DrawLine, "feature_line"),
-        (6, strata_canvas2d::map_tools::MapToolKind::PlacePoint, "artifact"),
+    // Draw tools are uniform text buttons in C++ action order.
+    for (label, tool, layer) in [
+        ("조사구역", strata_canvas2d::map_tools::MapToolKind::DrawPolygon, "survey_area"),
+        ("유구 면", strata_canvas2d::map_tools::MapToolKind::DrawPolygon, "feature_poly"),
+        ("유구 선", strata_canvas2d::map_tools::MapToolKind::DrawLine, "feature_line"),
+        ("유물 점", strata_canvas2d::map_tools::MapToolKind::PlacePoint, "artifact"),
     ] {
-        h.press(controls[index].center(), PointerButton::Primary);
+        let at = h.point_at(label);
+        h.press(at, PointerButton::Primary);
         assert_eq!(h.app.active_tool, tool);
         assert!(h.app.edit_layer_key.as_deref().expect("edit layer").starts_with(layer));
     }
-    h.press(controls[0].center(), PointerButton::Primary);
+    let select_at = h.point_at("도형 선택");
+    h.press(select_at, PointerButton::Primary);
     assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::Select);
-    h.press(controls[2].center(), PointerButton::Primary);
+    let easy_at = h.point_at("쉽게그리기");
+    h.press(easy_at, PointerButton::Primary);
     assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::Select, "unconnected easy draw acted enabled");
     // egui 0.31.1 response.rs suppresses resting-after-click tooltips; deliberately leave, then hover.
     h.frame(vec![egui::Event::PointerMoved(egui::pos2(700.0, 400.0))]);
     for _ in 0..3 {
         h.frame(vec![]);
     }
-    h.frame(vec![egui::Event::PointerMoved(controls[2].center())]);
+    h.frame(vec![egui::Event::PointerMoved(easy_at)]);
     for _ in 0..20 {
         h.frame(vec![]);
     }
@@ -122,8 +107,8 @@ fn context_tools_buffer_actions_repeat_close_and_reopen_without_survey_writes() 
 fn context_tools_map_capture_keeps_the_card_and_snap_popup_escape_keeps_points() {
     let mut h = start(false);
     open(&mut h, "그리기", "기록");
-    let controls = icons(&mut h);
-    h.press(controls[4].center(), PointerButton::Primary);
+    let poly_at = h.point_at("유구 면");
+    h.press(poly_at, PointerButton::Primary);
     for at in [egui::pos2(700.0, 450.0), egui::pos2(820.0, 450.0), egui::pos2(820.0, 570.0)] {
         h.press(at, PointerButton::Primary);
     }

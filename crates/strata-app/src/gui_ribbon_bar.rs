@@ -80,3 +80,6 @@ mod tests_align;
 #[cfg(test)]
 #[path = "gui_ribbon_tests_overlay.rs"]
 mod tests_overlay_toggles;
+#[cfg(test)]
+#[path = "gui_ribbon_ui_polish_tests.rs"]
+mod tests_ui_polish;

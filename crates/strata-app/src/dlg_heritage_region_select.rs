@@ -82,10 +82,75 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                     });
             });
             ui.add_space(6.0);
+            // Adjacent 시·군 within 1~5 km (`HeritageNearbyRegions.cpp`, `KaHeritageSetupDialogs.cpp:255-285`):
+            // within 1 km are auto-checked ON so boundary surveys fetch all touching cities together.
+            let primary = strata_net::heritage_region::HeritageRegion {
+                sido: app.modals.heritage_sido.clone(),
+                city: app.modals.heritage_city.clone(),
+            };
+            let has_other_nearby = app.modals.heritage_nearby.iter().any(|c| {
+                !strata_net::heritage_region::same_region(
+                    &strata_net::heritage_region::HeritageRegion {
+                        sido: c.sido.clone(),
+                        city: c.city.clone(),
+                    },
+                    &primary,
+                )
+            });
+            if has_other_nearby || app.modals.heritage_nearby_note.is_some() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new("조사구역 주변 1~5km에 걸친 다른 시·군")
+                        .size(13.5)
+                        .strong()
+                        .color(Color32::from_rgb(50, 49, 45)),
+                );
+                ui.label(
+                    egui::RichText::new("조사구역 1km 이내 인접 지역은 자동 선택됩니다. 함께 받을 시·군을 고르세요.")
+                        .size(12.0)
+                        .color(Color32::from_rgb(100, 98, 92)),
+                );
+                for choice in &mut app.modals.heritage_nearby {
+                    let item = strata_net::heritage_region::HeritageRegion {
+                        sido: choice.sido.clone(),
+                        city: choice.city.clone(),
+                    };
+                    if strata_net::heritage_region::same_region(&item, &primary) {
+                        continue;
+                    }
+                    let label = if choice.within_1km {
+                        format!("{} {} (1km 이내 · 자동 선택)", choice.sido, choice.city)
+                    } else {
+                        format!("{} {}", choice.sido, choice.city)
+                    };
+                    ui.checkbox(&mut choice.checked, egui::RichText::new(label).size(13.5));
+                }
+                if let Some(note) = &app.modals.heritage_nearby_note {
+                    ui.label(
+                        egui::RichText::new(note)
+                            .size(12.0)
+                            .color(Color32::from_rgb(120, 118, 110)),
+                    );
+                }
+                ui.add_space(4.0);
+            }
+            let mut targets = vec![primary];
+            for choice in &app.modals.heritage_nearby {
+                if choice.checked {
+                    targets.push(strata_net::heritage_region::HeritageRegion {
+                        sido: choice.sido.clone(),
+                        city: choice.city.clone(),
+                    });
+                }
+            }
+            let targets = crate::heritage_run::plan::build_plan_targets(targets);
             // KaHeritageSetupDialogs.cpp:230-254 — 같은 시·군을 최근 30일 안에 받아 둔 자료가 있을 때만 보인다.
             // 자동으로 쓰지 않고 사용자가 고른다.
-            let (sido, city) = (app.modals.heritage_sido.clone(), app.modals.heritage_city.clone());
-            match app.heritage_reuse_when(&sido, &city) {
+            let latest_received = targets
+                .iter()
+                .filter_map(|t| app.heritage_reuse_when(&t.sido, &t.city))
+                .max();
+            match latest_received {
                 Some(received) => {
                     ui.checkbox(&mut app.modals.heritage_reuse_recent, egui::RichText::new("최근 받은 자료 다시 쓰기").size(14.0));
                     ui.label(egui::RichText::new(format!("{} 받음", received.format("%Y-%m-%d %H:%M"))).size(12.5).color(Color32::from_rgb(110, 108, 100)));
@@ -113,19 +178,19 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                 let ready = !app.modals.heritage_sido.is_empty()
                     && !app.modals.heritage_city.is_empty()
                     && (app.modals.heritage_reuse_recent || app.accounts.heritage_configured);
-                let ok_b = egui::Button::new(egui::RichText::new("이 지역 받기").color(Color32::WHITE).strong().size(14.0)).fill(Color32::from_rgb(181, 87, 58)).corner_radius(6.0).min_size(Vec2::new(116.0, 36.0));
+                let ok_label = if targets.len() > 1 {
+                    format!("{}곳 받기", targets.len())
+                } else {
+                    "이 지역 받기".to_owned()
+                };
+                let ok_b = egui::Button::new(egui::RichText::new(ok_label).color(Color32::WHITE).strong().size(14.0)).fill(Color32::from_rgb(181, 87, 58)).corner_radius(6.0).min_size(Vec2::new(116.0, 36.0));
                 if ui.add_enabled(ready, ok_b).clicked() {
                     app.modals.active = None;
-                    if app.modals.heritage_reuse_recent {
-                        // 「최근 받은 자료 다시 쓰기」: the archives already on disk go back on the
-                        // map through the same loader, in a thread (`heritage_run.rs`).
-                        app.heritage.wanted = Some(crate::heritage_run::reuse::Wanted { sido, city, reuse: true });
-                    } else {
-                        // The C++ goes to the intranet here (`MainWindow.cpp:3071-3225`); the run
-                        // is `strata-heritage-run`, started from the frame loop where the window
-                        // handle exists (`heritage_run_start.rs`).
-                        crate::heritage_run_start::start_heritage_fetch(app);
-                    }
+                    crate::heritage_run_start::start_heritage_plan(
+                        app,
+                        targets,
+                        app.modals.heritage_reuse_recent,
+                    );
                 }
             });
         });

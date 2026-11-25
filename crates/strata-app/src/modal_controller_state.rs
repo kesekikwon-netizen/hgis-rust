@@ -6,6 +6,16 @@ use strata_geo::trench_grid::{TrenchShapeKind, TrenchStandardLength};
 use strata_types::crs::WorkCrs;
 use crate::dialogs_modal::ActiveModalDialog;
 
+/// One adjacent 시·군 intersecting the survey area's 1~5 km buffer (`HeritageNearbyRegions.cpp`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NearbyHeritageChoice {
+    pub sido: String,
+    pub city: String,
+    pub checked: bool,
+    /// True when the adjacent 시·군 lies within 1 km of the survey area (auto-checked ON).
+    pub within_1km: bool,
+}
+
 
 #[derive(Debug, Clone)]
 pub struct ModalDialogController {
@@ -83,6 +93,8 @@ pub struct ModalDialogController {
     // T8 KaHeritageBrowser ("주변유적 받기") 상태
     pub heritage_sido: String,
     pub heritage_city: String,
+    pub heritage_nearby: Vec<NearbyHeritageChoice>,
+    pub heritage_nearby_note: Option<String>,
     pub heritage_reuse_recent: bool,
     pub heritage_show_details: bool,
     pub heritage_request_log: Vec<String>,
@@ -191,6 +203,8 @@ impl Default for ModalDialogController {
             // KaHeritageBrowser 처음 모습(KaHeritageBrowser.cpp:214-229): 단계 「대기」, 설명·진행 없음, 시·군은 고른 뒤에.
             heritage_sido: String::new(),
             heritage_city: String::new(),
+            heritage_nearby: Vec::new(),
+            heritage_nearby_note: None,
             heritage_reuse_recent: false,
             heritage_show_details: false,
             heritage_request_log: Vec::new(),

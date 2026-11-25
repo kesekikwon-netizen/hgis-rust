@@ -12,9 +12,10 @@ use crate::EngineError;
 pub(super) fn kind_of(layer: &Layer<'_>) -> Result<ShapeKind, EngineError> {
     let declared = layer.defn().geom_fields().next().map(|g| g.field_type());
     match declared.map(gdal::vector::geometry_type_flatten) {
+        Some(OGRwkbGeometryType::wkbPoint | OGRwkbGeometryType::wkbMultiPoint) => Ok(ShapeKind::Points),
         Some(OGRwkbGeometryType::wkbLineString | OGRwkbGeometryType::wkbMultiLineString) => Ok(ShapeKind::Lines),
         Some(OGRwkbGeometryType::wkbPolygon | OGRwkbGeometryType::wkbMultiPolygon) => Ok(ShapeKind::Polygons),
-        _ => Err(EngineError(format!("table {} holds neither lines nor polygons", layer.name()))),
+        _ => Err(EngineError(format!("table {} holds unsupported shape kind", layer.name()))),
     }
 }
 
@@ -32,8 +33,11 @@ fn rings(polygon: &Geometry) -> Vec<Vec<[f64; 2]>> {
 fn shapes(of: Option<&Geometry>, kind: ShapeKind) -> Result<Shapes, EngineError> {
     let flat = of.map(|g| gdal::vector::geometry_type_flatten(g.geometry_type()));
     match (kind, of, flat) {
+        (ShapeKind::Points, None, _) => Ok(Shapes::Points(Vec::new())),
         (ShapeKind::Lines, None, _) => Ok(Shapes::Lines(Vec::new())),
         (ShapeKind::Polygons, None, _) => Ok(Shapes::Polygons(Vec::new())),
+        (ShapeKind::Points, Some(g), Some(OGRwkbGeometryType::wkbPoint)) => Ok(Shapes::Points(points(g))),
+        (ShapeKind::Points, Some(g), Some(OGRwkbGeometryType::wkbMultiPoint)) => Ok(Shapes::Points((0..g.geometry_count()).flat_map(|i| points(&g.get_geometry(i))).collect())),
         (ShapeKind::Lines, Some(g), Some(OGRwkbGeometryType::wkbLineString)) => Ok(Shapes::Lines(vec![points(g)])),
         (ShapeKind::Lines, Some(g), Some(OGRwkbGeometryType::wkbMultiLineString)) => Ok(Shapes::Lines((0..g.geometry_count()).map(|i| points(&g.get_geometry(i))).collect())),
         (ShapeKind::Polygons, Some(g), Some(OGRwkbGeometryType::wkbPolygon)) => Ok(Shapes::Polygons(vec![rings(g)])),

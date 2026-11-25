@@ -165,3 +165,31 @@ fn the_sites_near_the_survey_area_are_kept_whole() {
     assert!(!none.exists(), "nothing near: no copy is written");
     assert!(import_shapefile(&dir.path().join("없음.shp"), dataset("지정유산"), None, &none).is_err());
 }
+
+#[test]
+fn point_heritage_shapefile_is_clipped_to_5km_and_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let centre = [220_000.0, 370_000.0];
+    let to_5179 = strata_engine::Transformer::new(5187, 5179).unwrap();
+    let near_pt = to_5179.transform([centre[0] + 500.0, centre[1]]).unwrap();
+    let far_pt = to_5179.transform([centre[0] + 10_000.0, centre[1]]).unwrap();
+    let shp = dir.path().join("유적점.shp");
+    {
+        let mut file = gdal::DriverManager::get_driver_by_name("ESRI Shapefile").unwrap().create_vector_only(&shp).unwrap();
+        let crs = gdal::spatial_ref::SpatialRef::from_epsg(5179).unwrap();
+        let layer = file.create_layer(gdal::vector::LayerOptions { name: "유적점", srs: Some(&crs), ty: gdal::vector::OGRwkbGeometryType::wkbPoint, options: Some(&["ENCODING=CP949"]) }).unwrap();
+        gdal::vector::FieldDefn::new("유적명", gdal::vector::OGRFieldType::OFTString).unwrap().add_to_layer(&layer).unwrap();
+        for (name, pt) in [("가까운 유적", near_pt), ("먼 유적", far_pt)] {
+            let mut f = gdal::vector::Feature::new(layer.defn()).unwrap();
+            f.set_field_string(0, name).unwrap();
+            f.set_geometry(gdal::vector::Geometry::from_wkt(&format!("POINT ({} {})", pt[0], pt[1])).unwrap()).unwrap();
+            f.create(&layer).unwrap();
+        }
+    }
+    let area = format!("POLYGON (({} {}, {} {}, {} {}, {} {}, {} {}))", centre[0] - 50.0, centre[1] - 50.0, centre[0] + 50.0, centre[1] - 50.0, centre[0] + 50.0, centre[1] + 50.0, centre[0] - 50.0, centre[1] + 50.0, centre[0] - 50.0, centre[1] - 50.0);
+    let scope = Scope::around(&[area], NEAR_M).unwrap().unwrap();
+    let out = dir.path().join("points.gpkg");
+    let imported = import_shapefile(&shp, dataset("지표조사구역"), Some((&scope, 5187)), &out).unwrap();
+    assert_eq!((imported.read, imported.kept, imported.kind, imported.epsg), (2, 1, ShapeKind::Points, 5179));
+    assert_eq!(names_in(&out), [("가까운 유적".to_owned(), String::new())]);
+}

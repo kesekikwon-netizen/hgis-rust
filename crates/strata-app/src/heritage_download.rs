@@ -12,7 +12,8 @@ use crate::download_jobs::DownloadJobHandle;
 mod import;
 #[cfg(test)]
 use import::ImportFailure;
-use import::{Group, Reply, Task, Worker};
+pub(crate) use import::{Group, Reply};
+use import::{Task, Worker};
 #[cfg(test)]
 #[path = "heritage_download_group_tests.rs"]
 mod group_tests;
@@ -24,18 +25,20 @@ mod tests;
 mod worker_tests;
 
 #[derive(Clone)]
-pub(super) struct Context {
-    pub(super) survey: PathBuf,
-    pub(super) sido: String,
-    pub(super) city: String,
-    pub(super) root: PathBuf,
+pub(crate) struct Context {
+    pub(crate) survey: PathBuf,
+    pub(crate) sido: String,
+    pub(crate) city: String,
+    /// Non-empty when more than one city is fetched, appended as ` · <시군>` (`KaHeritageBrowserPlan.cpp:20-22`).
+    pub(crate) region_label: String,
+    pub(crate) root: PathBuf,
     /// Coordinates of the captured scope and output layers, EPSG:5187 or EPSG:5186.
-    pub(super) work_epsg: u32,
-    pub(super) account: crate::heritage_receipt::AccountState,
+    pub(crate) work_epsg: u32,
+    pub(crate) account: crate::heritage_receipt::AccountState,
 }
 
 #[derive(Clone, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Pending,
     Importing(Group),
     Publishing(Group),
@@ -51,11 +54,12 @@ enum Phase {
 }
 
 pub(crate) struct Download {
-    pub(super) context: Context,
+    pub(crate) context: Context,
     pub(super) config: Option<HeritageConfig>,
-    pub(super) job: DownloadJobHandle,
+    pub(crate) skip_kinds: Vec<String>,
+    pub(crate) job: DownloadJobHandle,
     worker: Worker,
-    kinds: [Kind; DATASETS.len()],
+    pub(crate) kinds: [Kind; DATASETS.len()],
     phase: Phase,
     receipts: usize,
     last_receiving_note: String,
@@ -77,19 +81,24 @@ impl Download {
             config: self.config.take()?,
             network_allowed: std::sync::Arc::new(strata_net::network::is_allowed),
             download_root: self.context.root.clone(),
+            skip_kinds: self.skip_kinds.clone(),
         })
     }
 
-    pub(crate) fn new(
+    pub(crate) fn new_for_target(
         app: &StrataAppState,
+        region: &strata_net::heritage_region::HeritageRegion,
+        region_label: String,
+        skip_kinds: Vec<String>,
         scope: strata_engine::Scope,
         job: DownloadJobHandle,
         stage: String,
     ) -> Self {
         let context = Context {
             survey: app.survey_path.clone().unwrap_or_default(),
-            sido: app.modals.heritage_sido.clone(),
-            city: app.modals.heritage_city.clone(),
+            sido: region.sido.clone(),
+            city: region.city.clone(),
+            region_label,
             root: app.heritage_archive_root(),
             work_epsg: app.work_crs.epsg_code(),
             account: crate::heritage_run_start::receipt_account_state(app),
@@ -102,12 +111,20 @@ impl Download {
             fixture_base: std::env::var("KA_HGIS_HERITAGE_FIXTURE").ok(),
         };
         let worker = Worker::start(context.clone(), scope, job.clone());
+        let kinds = std::array::from_fn(|index| {
+            if skip_kinds.iter().any(|s| s == DATASETS[index].name) {
+                Kind::Imported
+            } else {
+                Kind::Pending
+            }
+        });
         Self {
             context,
             config: Some(config),
+            skip_kinds,
             job,
             worker,
-            kinds: std::array::from_fn(|_| Kind::Pending),
+            kinds,
             phase: Phase::Receiving,
             receipts: 0,
             last_receiving_note: stage,

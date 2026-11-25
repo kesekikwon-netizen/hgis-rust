@@ -39,6 +39,7 @@ pub(crate) enum PolygonFill {
 /// How a layer is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Look {
+    Points { fill: [u8; 4], stroke: [u8; 4], size_mm: f32 },
     Lines { stroke: [u8; 4], width_mm: f32 },
     Polygons { stroke: [u8; 4], width_mm: f32, fill: PolygonFill },
     /// The heights of the survey's DEM folder as colours (`ref_vector_elevation.rs`); `file` is that folder.
@@ -115,6 +116,8 @@ pub(crate) struct RefVectorData {
     pub(crate) paints: Vec<PaintOf>,
     /// Polygons (runs are rings) or lines.
     pub(crate) closed: bool,
+    /// Point markers (each item's run holds a single coordinate).
+    pub(crate) points: bool,
     /// Rows of the table.
     pub(crate) rows: u64,
 }
@@ -199,6 +202,7 @@ pub(crate) fn load(spec: &LoadSpec) -> Result<RefVectorData, String> {
     }
     .map_err(|e| e.0)?;
     let (wanted, columns): (ShapeKind, Vec<&str>) = match &spec.look {
+        Look::Points { .. } => (ShapeKind::Points, Vec::new()),
         Look::Lines { .. } => (ShapeKind::Lines, Vec::new()),
         Look::Polygons { fill: PolygonFill::Column { name, .. }, .. } => (ShapeKind::Polygons, vec![name]),
         Look::Polygons { fill: PolygonFill::Columns { fill, line, .. }, .. } => (ShapeKind::Polygons, vec![fill, line]),
@@ -213,11 +217,15 @@ pub(crate) fn load(spec: &LoadSpec) -> Result<RefVectorData, String> {
     // The work CRS is checked even when the table is in it already: an unknown CRS is an error, never a pass-through.
     let checked = Transformer::new(epsg, spec.work_epsg).map_err(|e| e.0)?;
     let carry = (epsg != spec.work_epsg).then_some(checked);
-    let empty = RefVectorData { origin: [0.0; 2], bbox: [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), closed: wanted == ShapeKind::Polygons, rows: facts.rows };
+    let empty = RefVectorData { origin: [0.0; 2], bbox: [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), closed: wanted == ShapeKind::Polygons, points: wanted == ShapeKind::Points, rows: facts.rows };
     let mut build = Build { data: empty, carry, paint_of: HashMap::new() };
     let mut failure = None;
     let mut add = |row: strata_engine::Row| -> Result<(), String> {
         match (&spec.look, row.shapes) {
+            (Look::Points { fill, stroke, size_mm }, Shapes::Points(points)) => {
+                let paint = PaintOf { fill: *fill, stroke: *stroke, width_mm: *size_mm };
+                points.into_iter().try_for_each(|point| build.item(&[vec![point]], 1, paint).map(drop))
+            }
             (Look::Lines { stroke, width_mm }, Shapes::Lines(lines)) => {
                 let paint = PaintOf { fill: [0; 4], stroke: *stroke, width_mm: *width_mm };
                 lines.into_iter().try_for_each(|line| build.item(&[line], 2, paint).map(drop))

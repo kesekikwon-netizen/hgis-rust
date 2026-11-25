@@ -161,3 +161,41 @@ fn six_accepted_groups_finish_in_the_cpp_kind_order() {
     );
     assert_eq!(m.stage(), &HeritageStage::Done);
 }
+
+/// Partial reuse skips already-cached kinds and fetches only the missing kinds
+/// (`target/cpp-ref/src/app/KaHeritageBrowserPlan.cpp:66-96`).
+#[test]
+fn with_skip_kinds_fetches_only_missing_kinds_in_order() {
+    let mut m = HeritageAutomation::new(HeritageConfig {
+        account_id: "user1".to_owned(),
+        account_password: "pass1".to_owned(),
+        sido: "부산광역시".to_owned(),
+        city: "강서구".to_owned(),
+        fixture_base: None,
+    })
+    .with_skip_kinds(vec![
+        "지정유산".to_owned(),
+        "현상변경허용기준".to_owned(),
+        "문화유적분포지도".to_owned(),
+        "지표조사구역".to_owned(),
+    ]);
+    assert_eq!(m.current_kind(), "매장유산유존지역");
+    m.force_stage(HeritageStage::Waiting);
+    let mut seen = Vec::new();
+    let mut now = 0;
+    for index in 0..2 {
+        seen.push(m.current_kind());
+        let files = vec![std::path::PathBuf::from(format!("missing-{index}.zip"))];
+        m.file_offered(files[0].clone());
+        let _ = m.zip_arrived(files[0].clone());
+        now += 4200;
+        let _ = m.timers(now);
+        assert!(m.dataset_loaded(&files, super::DatasetOutcome::Accepted));
+        let _ = m.timers(now);
+        if !m.is_over() {
+            m.force_stage(HeritageStage::Waiting);
+        }
+    }
+    assert_eq!(seen, vec!["매장유산유존지역", "발굴조사구역"]);
+    assert_eq!(m.stage(), &HeritageStage::Done);
+}

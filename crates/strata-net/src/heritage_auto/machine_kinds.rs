@@ -75,7 +75,9 @@ impl HeritageAutomation {
 
     /// Both received files and proven absence end a kind (`KaHeritageBrowser.cpp:1108-1112,1271-1289`).
     pub(super) fn advance_kind(&mut self) -> Option<HeritageEvent> {
-        self.kind_index += 1;
+        self.kind_index = self
+            .first_wanted_kind(self.kind_index.saturating_add(1))
+            .unwrap_or(super::scripts::KINDS.len());
         self.retry_count = 0;
         self.group = super::transfer_group::TransferGroup::default();
         self.retry_at_ms = 0;

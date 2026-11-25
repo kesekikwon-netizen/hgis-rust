@@ -65,6 +65,7 @@ pub(crate) enum Refused {
 /// The look of a user layer: black outlines of 0.2 mm, no fill (`applySimpleVectorStyle`, :2969).
 fn user_look(kind: ShapeKind) -> Look {
     match kind {
+        ShapeKind::Points => Look::Points { fill: [0, 0, 0, 255], stroke: [0, 0, 0, 255], size_mm: 2.0 },
         ShapeKind::Lines => Look::Lines { stroke: [0, 0, 0, 255], width_mm: 0.2 },
         ShapeKind::Polygons => Look::Polygons { stroke: [0, 0, 0, 255], width_mm: 0.2, fill: PolygonFill::None },
     }

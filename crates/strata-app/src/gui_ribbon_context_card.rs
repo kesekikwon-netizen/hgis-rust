@@ -2,6 +2,8 @@
 use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 pub(super) const CONTROL_HEIGHT: f32 = 34.0;
+/// Uniform width for every draw sub-toolbar text button so all controls align cleanly.
+pub(super) const DRAW_BUTTON_WIDTH: f32 = 94.0;
 
 pub(super) fn context_card(ui: &mut egui::Ui, origin: Rect, desired_width: f32, add_controls: impl FnOnce(&mut egui::Ui)) {
     // The owner requests connected cards; keep the C++ toolbar's reserved map space.
@@ -53,19 +55,63 @@ pub(crate) fn context_tool_id(icon: &str) -> egui::Id {
     egui::Id::new(("ka-context-tool", icon))
 }
 
-pub(super) fn icon_button(ui: &mut egui::Ui, icon: &str, chosen: bool, enabled: bool, tip: &str) -> egui::Response {
-    // target/cpp-ref/src/app/MainWindowRibbon.cpp:856-910: each action keeps its identity when laid out again.
-    let (rect, response) = ui
-        .add_enabled_ui(enabled, |ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(CONTROL_HEIGHT), egui::Sense::hover());
-            (rect, ui.interact(rect, context_tool_id(icon), egui::Sense::click()))
-        })
-        .inner;
-    let response = if enabled { response.on_hover_text(tip) } else { response.on_disabled_hover_text(tip) };
+/// Uniform-size text button for the draw sub-toolbar, keeping `context_tool_id` stable.
+pub(super) fn draw_text_button(
+    ui: &mut egui::Ui,
+    id_key: &str,
+    label: &str,
+    chosen: bool,
+    enabled: bool,
+    tip: &str,
+) -> egui::Response {
+    // Allocate directly on `ui` (never inside a child `add_enabled_ui`) so `horizontal_wrapped`
+    // packs buttons side by side across rows instead of forcing one button per line.
+    let (_, rect) = ui.allocate_space(Vec2::new(DRAW_BUTTON_WIDTH, CONTROL_HEIGHT));
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let response = ui.interact(rect, context_tool_id(id_key), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let response = response.on_hover_text(tip);
     let visuals = ui.style().interact_selectable(&response, chosen);
-    let ink = if enabled { visuals.fg_stroke.color } else { ui.visuals().weak_text_color() };
-    ui.painter().rect_filled(rect, 8, visuals.weak_bg_fill);
-    ui.painter().rect_stroke(rect, 8, visuals.bg_stroke, egui::StrokeKind::Inside);
-    crate::svg_path_paint::paint_svg_icon(ui.painter(), rect.shrink(7.0), icon, ink);
+    let hovered = enabled && response.hovered();
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let fill = if !enabled {
+        egui::Color32::from_rgb(0xF6, 0xF5, 0xF0)
+    } else if chosen {
+        ui.visuals().selection.bg_fill
+    } else if pressed {
+        egui::Color32::from_rgb(0xE3, 0xDF, 0xD4)
+    } else if hovered {
+        egui::Color32::from_rgb(0xEE, 0xEC, 0xE3)
+    } else {
+        egui::Color32::WHITE
+    };
+    let border = if !enabled {
+        Stroke::new(1.0, egui::Color32::from_rgb(0xD8, 0xD5, 0xCC))
+    } else if chosen {
+        Stroke::new(1.2, egui::Color32::from_rgb(0xB5, 0x57, 0x3A))
+    } else if hovered || pressed {
+        Stroke::new(1.0, egui::Color32::from_rgb(0x9C, 0x98, 0x8C))
+    } else {
+        Stroke::new(1.0, egui::Color32::from_rgb(0xC6, 0xC3, 0xB8))
+    };
+    let ink = if enabled {
+        visuals.fg_stroke.color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    ui.painter()
+        .rect_stroke(rect, 8.0, border, egui::StrokeKind::Inside);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(13.0),
+        ink,
+    );
     response
 }

@@ -103,6 +103,7 @@ impl Runner {
             // The fixture is on this PC, so the switch stays off as in `strata-ngii-run`.
             network_allowed: Arc::new(|| false),
             download_root: download_root.clone(),
+            skip_kinds: Vec::new(),
         };
         let profile_parent = options.data_parent.clone();
         let run = start_run(frame, options).map_err(|e| e.to_string())?;

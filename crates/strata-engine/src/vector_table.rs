@@ -38,16 +38,18 @@ pub enum Cell {
     Integer(i64),
 }
 
-/// The shapes of one row: the parts of a multi-part line or polygon, in the table's CRS.
+/// The shapes of one row: the parts of a multi-part point, line or polygon, in the table's CRS.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shapes {
+    Points(Vec<[f64; 2]>),
     Lines(Vec<Vec<[f64; 2]>>),
     Polygons(Vec<PolygonRings>),
 }
 
-/// What kind of shapes a table holds (stored as MULTILINESTRING or MULTIPOLYGON).
+/// What kind of shapes a table holds (stored as MULTIPOINT, MULTILINESTRING or MULTIPOLYGON).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
+    Points,
     Lines,
     Polygons,
 }
@@ -101,6 +103,7 @@ impl ColumnKind {
 impl ShapeKind {
     fn ogr(self) -> OGRwkbGeometryType::Type {
         match self {
+            Self::Points => OGRwkbGeometryType::wkbMultiPoint,
             Self::Lines => OGRwkbGeometryType::wkbMultiLineString,
             Self::Polygons => OGRwkbGeometryType::wkbMultiPolygon,
         }
@@ -135,6 +138,11 @@ fn points(of: &[[f64; 2]], kind: OGRwkbGeometryType::Type) -> Result<Geometry, E
 fn to_ogr(shapes: &Shapes, kind: ShapeKind) -> Result<Geometry, EngineError> {
     let mut multi = Geometry::empty(kind.ogr())?;
     match (shapes, kind) {
+        (Shapes::Points(pts), ShapeKind::Points) => {
+            for pt in pts {
+                multi.add_geometry(points(&[*pt], OGRwkbGeometryType::wkbPoint)?)?;
+            }
+        }
         (Shapes::Lines(lines), ShapeKind::Lines) => {
             for line in lines {
                 multi.add_geometry(points(line, OGRwkbGeometryType::wkbLineString)?)?;

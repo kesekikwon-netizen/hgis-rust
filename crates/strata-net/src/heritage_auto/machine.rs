@@ -43,6 +43,8 @@ pub struct HeritageAutomation {
     pub(super) phase_since_ms: u64,
     pub(super) baseline: Option<super::readiness::Baseline>,
     pub(super) queued_events: Vec<HeritageEvent>,
+    /// Korean kind names already reused from local cache and therefore skipped (`KaHeritageBrowserPlan.cpp:66-96`).
+    pub(super) skip_kinds: Vec<String>,
 }
 
 impl HeritageAutomation {
@@ -92,7 +94,22 @@ impl HeritageAutomation {
             phase_since_ms: 0,
             baseline: None,
             queued_events: Vec::new(),
+            skip_kinds: Vec::new(),
         }
+    }
+
+    /// Skips kinds already reused from local cache (`KaHeritageBrowserPlan.cpp:66-96`).
+    #[must_use]
+    pub fn with_skip_kinds(mut self, skip_kinds: Vec<String>) -> Self {
+        self.skip_kinds = skip_kinds;
+        self.kind_index = self.first_wanted_kind(0).unwrap_or(super::scripts::KINDS.len());
+        self
+    }
+
+    /// First index in [`super::scripts::KINDS`] at or after `from` not listed in `skip_kinds`.
+    pub(super) fn first_wanted_kind(&self, from: usize) -> Option<usize> {
+        (from..super::scripts::KINDS.len())
+            .find(|&idx| !self.skip_kinds.iter().any(|s| s == super::scripts::KINDS[idx].1))
     }
 
     /// Where the run stands now.

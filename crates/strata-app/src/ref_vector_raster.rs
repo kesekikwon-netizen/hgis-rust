@@ -169,7 +169,7 @@ impl<'a> Frame<'a> {
         for item in &data.items {
             let (a, z) = (map.px([item.bbox[0], item.bbox[3]]), map.px([item.bbox[2], item.bbox[1]]));
             let apart = z[0] < guard[0] || a[0] > guard[2] || z[1] < guard[1] || a[1] > guard[3];
-            if !apart && (z[0] - a[0] >= SPECK || z[1] - a[1] >= SPECK) {
+            if !apart && (data.points || z[0] - a[0] >= SPECK || z[1] - a[1] >= SPECK) {
                 shown.push((item, a[0] < guard[0] || z[0] > guard[2] || a[1] < guard[1] || z[1] > guard[3]));
             }
         }
@@ -210,6 +210,29 @@ pub(crate) fn render(data: &RefVectorData, view: RasterView) -> Option<Raster> {
     }
     let mut pixmap = Pixmap::new(view.width, view.height)?;
     let frame = Frame::new(data, &view);
+
+    if data.points {
+        // HeritageStyle.cpp:66-73 — circle marker of `size_mm` (2.0 mm).
+        for (item, _) in &frame.shown {
+            let of = data.paints[item.paint as usize];
+            if of.fill[3] == 0 {
+                continue;
+            }
+            let radius = (of.width_mm * view.pixels_per_mm * 0.5).max(2.0);
+            let mut paint = Paint::default();
+            paint.set_color_rgba8(of.fill[0], of.fill[1], of.fill[2], of.fill[3]);
+            paint.anti_alias = true;
+            for run in runs_of(item) {
+                for p in frame.points_of(run) {
+                    #[allow(clippy::cast_possible_truncation)]
+                    if let Some(circle) = PathBuilder::from_circle(p[0] as f32, p[1] as f32, radius) {
+                        pixmap.fill_path(&circle, &paint, FillRule::Winding, Transform::identity(), None);
+                    }
+                }
+            }
+        }
+        return Some(Raster { view, rgba: pixmap.take() });
+    }
 
     // Fills first, each polygon on its own: two polygons of one colour that overlap must both be filled.
     if data.closed {

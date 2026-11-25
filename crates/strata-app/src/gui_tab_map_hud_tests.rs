@@ -198,8 +198,13 @@ fn guide_band_paints_em_dash_hint_label_at_12_12_height_36() {
     let glyph_box = Rect::from_min_size(Pos2::new(pill.left() + 10.0, pill.center().y - 10.0), Vec2::splat(20.0));
     assert!(!glyph_signature_in_hud(&shapes, glyph_box).is_empty(), "tool glyph painted");
 
-    let undo_rect = find_rect_of_width(&shapes, 68.0).expect("undo/redo pair");
-    assert!((undo_rect.left() - (pill.right() + 8.0)).abs() < 0.5);
+    // Idle undo/redo arrows are borderless floating icons sitting 8 px to the right of the pill.
+    let undo_slot = Rect::from_min_size(Pos2::new(pill.right() + 8.0, pill.top()), Vec2::new(68.0, 34.0));
+    let arrow_segments = shapes
+        .iter()
+        .filter(|s| matches!(s, Shape::LineSegment { points, .. } if undo_slot.contains(points[0]) && undo_slot.contains(points[1])))
+        .count();
+    assert!(arrow_segments >= 12, "floating undo/redo arrows must be painted in slot {undo_slot:?}, got {arrow_segments}");
     let rail_rect = find_rect_of_width(&shapes, 260.0).expect("opacity rail");
     assert_eq!(rail_rect.min - canvas.min, Vec2::new(12.0, 510.0));
     assert!(!pill.intersects(rail_rect), "opacity rail sits below the band");

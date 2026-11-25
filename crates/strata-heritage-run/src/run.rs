@@ -30,6 +30,8 @@ pub struct RunOptions {
     /// Where received files go: `<this>/주변유적/<시도> <시군>/원본/…`. The app's own data
     /// folder, never the survey folder (`MainWindow.cpp:3168-3170`).
     pub download_root: PathBuf,
+    /// Korean kind names already reused from cache and therefore skipped (`KaHeritageBrowserPlan.cpp:66-96`).
+    pub skip_kinds: Vec<String>,
 }
 
 impl std::fmt::Debug for RunOptions {

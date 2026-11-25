@@ -1,5 +1,6 @@
 //! Flowing draw tools, target/cpp-ref/src/app/MainWindowRibbon.cpp:841-952.
-use super::gui_ribbon_context_card::{icon_button, tool_button};
+//! Uniform-size Korean text buttons keep every draw action readable and visually aligned.
+use super::gui_ribbon_context_card::draw_text_button;
 use crate::app_state::{MainTab, StrataAppState};
 use eframe::egui;
 use strata_canvas2d::map_tools::MapToolKind;
@@ -20,27 +21,28 @@ impl StrataAppState {
         ui.label(egui::RichText::new("그리기 ›").strong());
         let active = self.draw_row_active();
         let select_tip = "도형을 클릭하면 수정점이 나옵니다.\n점을 끌면 그 점만 옮겨집니다.\n점 위에서 우클릭하면 그 점을 지우고, 선 위에서 우클릭하면 점을 넣습니다.\nCtrl을 누른 채 끌면 다른 도형의 점·선에 붙습니다. 점을 클릭해 고른 뒤 Delete로 지웁니다.\n겹친 도형은 같은 자리를 다시 누르면 다음 도형이 골라집니다. 단축키 A. 면 안쪽 도형은 클릭 후 Delete.";
-        if icon_button(ui, "select", active == "select", true, select_tip).clicked() {
+        if draw_text_button(ui, "select", "도형 선택", active == "select", true, select_tip).clicked() {
             self.draw_sketch = crate::draw_sketch::DrawSketch::default();
             self.active_tab = MainTab::Map;
             self.active_tool = MapToolKind::Select;
         }
         self.paint_snap_settings(ctx, ui);
-        let tools: [(&str, &str, &str); 5] = [
+        let tools: [(&str, &str, &str, &str); 5] = [
             (
                 "easy",
                 "easy_draw",
+                "쉽게그리기",
                 "쉽게그리기 — 이미 찍은 점 가까이에 마우스를 가져가면 그 점에 딱 붙어 자동으로 찍힙니다.\n잘못 찍었으면 Ctrl+Z를 누르세요. 바로 앞 점으로 되돌아갑니다.",
             ),
-            ("area", "draw_area", "조사구역(발굴 범위) 면을 그립니다. 점을 차례로 찍고 Enter로 닫습니다.\nCtrl+Z는 마지막 점을 되돌립니다."),
-            ("poly", "draw_poly", "유구의 면(수혈·주거지 등)을 그립니다. 점을 차례로 찍고 Enter로 닫습니다.\nCtrl+Z는 마지막 점을 되돌립니다."),
-            ("line", "draw_line", "유구의 선(석렬·구 등)을 그립니다. 점을 차례로 찍고 Enter로 끝냅니다."),
-            ("artifact", "artifact", "유물이 나온 자리를 점으로 찍어 표시합니다. 한 번 클릭에 한 점입니다."),
+            ("area", "draw_area", "조사구역", "조사구역(발굴 범위) 면을 그립니다. 점을 차례로 찍고 Enter로 닫습니다.\nCtrl+Z는 마지막 점을 되돌립니다."),
+            ("poly", "draw_poly", "유구 면", "유구의 면(수혈·주거지 등)을 그립니다. 점을 차례로 찍고 Enter로 닫습니다.\nCtrl+Z는 마지막 점을 되돌립니다."),
+            ("line", "draw_line", "유구 선", "유구의 선(석렬·구 등)을 그립니다. 점을 차례로 찍고 Enter로 끝냅니다."),
+            ("artifact", "artifact", "유물 점", "유물이 나온 자리를 점으로 찍어 표시합니다. 한 번 클릭에 한 점입니다."),
         ];
-        for (id, icon, tip) in tools {
+        for (id, icon, label, tip) in tools {
             let enabled = id != "easy";
             let tip = if enabled { tip } else { "아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)" };
-            if icon_button(ui, icon, active == id, enabled, tip).clicked() {
+            if draw_text_button(ui, icon, label, active == id, enabled, tip).clicked() {
                 match id {
                     "area" => self.start_edit_survey_area(),
                     "poly" => self.start_edit_feature_poly(),
@@ -52,12 +54,12 @@ impl StrataAppState {
         }
         // target/cpp-ref/src/app/KaDrawSketchTools.cpp:144-145: visible only during capture.
         if self.capture_active() && !self.draw_sketch.points.is_empty() {
-            for (icon, tip) in [
-                ("check", "그리던 도형을 마칩니다. 우클릭·Enter·더블클릭과 같습니다."),
-                ("undo", "마지막 점 하나를 지웁니다. Ctrl+Z·Backspace와 같습니다."),
-                ("stop", "그리던 도형을 지웁니다. Esc와 같습니다. 이미 넣은 도형은 그대로입니다."),
+            for (icon, label, tip) in [
+                ("check", "완료", "그리던 도형을 마칩니다. 우클릭·Enter·더블클릭과 같습니다."),
+                ("undo", "점 취소", "마지막 점 하나를 지웁니다. Ctrl+Z·Backspace와 같습니다."),
+                ("stop", "취소", "그리던 도형을 지웁니다. Esc와 같습니다. 이미 넣은 도형은 그대로입니다."),
             ] {
-                if icon_button(ui, icon, false, true, tip).clicked() {
+                if draw_text_button(ui, icon, label, false, true, tip).clicked() {
                     match icon {
                         "check" => self.sketch_finish(),
                         "undo" => {
@@ -69,11 +71,16 @@ impl StrataAppState {
             }
         }
         let continuous_tip = "켜면 도형을 마칠 때마다 이름·번호 창을 띄우지 않고 바로 다음 도형을 그립니다.\n이름·번호는 나중에 도형을 우클릭해 「이 도형 기록 입력」으로 넣습니다.\n끄면 도형을 마친 뒤 창이 뜨고, Esc로 건너뛸 수 있습니다.";
-        let mut continuous_button = tool_button("연속 그리기");
-        if self.ribbon.continuous_draw {
-            continuous_button = continuous_button.fill(ui.visuals().selection.bg_fill);
-        }
-        if ui.add(continuous_button).on_hover_text(continuous_tip).clicked() {
+        if draw_text_button(
+            ui,
+            "연속 그리기",
+            "연속 그리기",
+            self.ribbon.continuous_draw,
+            true,
+            continuous_tip,
+        )
+        .clicked()
+        {
             self.ribbon.continuous_draw = !self.ribbon.continuous_draw;
             self.show_status_message(if self.ribbon.continuous_draw {
                 "연속 그리기 — 이름·번호 창 없이 이어서 그립니다."
@@ -93,13 +100,12 @@ impl StrataAppState {
         ];
         for (label, tip) in edits {
             let enabled = label != "구간 분리";
-            let response = ui.add_enabled(enabled, tool_button(label));
-            let clicked = if enabled {
-                response.on_hover_text(tip)
+            let tip = if enabled {
+                tip
             } else {
-                response.on_disabled_hover_text("아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)")
-            }
-            .clicked();
+                "아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)"
+            };
+            let clicked = draw_text_button(ui, label, label, false, enabled, tip).clicked();
             match label {
                 "폴리곤 묶기" if clicked => self.merge_selected_polygons(),
                 "폴리곤 나누기" if clicked => self.start_split_polygon_tool(),
@@ -107,7 +113,16 @@ impl StrataAppState {
                 _ => {}
             }
         }
-        if ui.add(tool_button("닫기")).on_hover_text("그리기 도구 모음을 닫고 지도 이동으로 돌아갑니다").clicked() {
+        if draw_text_button(
+            ui,
+            "닫기",
+            "닫기",
+            false,
+            true,
+            "그리기 도구 모음을 닫고 지도 이동으로 돌아갑니다",
+        )
+        .clicked()
+        {
             self.hide_sub_tools();
         }
     }

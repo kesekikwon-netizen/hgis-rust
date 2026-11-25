@@ -13,9 +13,9 @@ use crate::download_jobs::{DownloadJobHandle, DownloadJobId, StopCode};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Group {
-    pub(super) job: DownloadJobId,
-    pub(super) dataset: &'static HeritageDataset,
-    pub(super) files: Vec<PathBuf>,
+    pub(crate) job: DownloadJobId,
+    pub(crate) dataset: &'static HeritageDataset,
+    pub(crate) files: Vec<PathBuf>,
 }
 
 pub(crate) struct ImportFailure {
@@ -94,7 +94,7 @@ impl Worker {
                             received,
                             &unpack,
                             Some((&scope, context.work_epsg)),
-                            "",
+                            &context.region_label,
                             &work
                                 .join(dataset.key)
                                 .join(uuid::Uuid::new_v4().to_string()),

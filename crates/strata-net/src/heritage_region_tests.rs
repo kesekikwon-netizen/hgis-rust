@@ -63,3 +63,71 @@ fn an_answer_that_is_not_ok_says_why() {
         assert_eq!(parse_address(other.as_bytes()), Err("VWorld에서 조사구역의 주소를 받지 못했습니다. 잠시 뒤 다시 시도하세요.".to_owned()), "{other}");
     }
 }
+
+/// `HeritageNearbyRegions::districtsUrl` (`HeritageNearbyRegions.cpp:65-87`).
+#[test]
+fn districts_url_names_the_layer_and_wgs84_box() {
+    let url = districts_url("KEY", [128.85, 35.15, 128.95, 35.25]);
+    assert!(url.starts_with("https://api.vworld.kr/req/data?service=data&version=2.0&request=GetFeature&format=json&data=LT_C_ADSIGG_INFO&size=100&page=1&crs=EPSG:4326&geometry=true&attribute=true&geomFilter=BOX(128.85000000,35.15000000,128.95000000,35.25000000)&key=KEY"), "{url}");
+}
+
+/// `HeritageNearbyRegions::parseDistricts` (`HeritageNearbyRegions.cpp:89-132`): Polygon,
+/// MultiPolygon, NOT_FOUND (open sea), and pagination flag.
+#[test]
+fn parse_districts_reads_polygons_not_found_and_more_flag() {
+    let body = r#"{
+        "response": {
+            "status": "OK",
+            "page": {"total": "2", "current": "1"},
+            "result": {
+                "featureCollection": {
+                    "features": [
+                        {
+                            "properties": {"full_nm": "부산광역시 강서구"},
+                            "geometry": {"type": "Polygon", "coordinates": [[[128.8,35.1],[128.9,35.1],[128.9,35.2],[128.8,35.2],[128.8,35.1]]]}
+                        },
+                        {
+                            "properties": {"full_nm": "경상남도 김해시"},
+                            "geometry": {"type": "MultiPolygon", "coordinates": [[[[128.7,35.2],[128.8,35.2],[128.8,35.3],[128.7,35.3],[128.7,35.2]]]]}
+                        }
+                    ]
+                }
+            }
+        }
+    }"#;
+    let reply = parse_districts(body.as_bytes()).expect("valid districts reply");
+    assert!(reply.more, "page.total > 1 sets more flag");
+    assert_eq!(reply.features.len(), 2);
+    assert_eq!(reply.features[0].region, region("부산광역시", "강서구").unwrap());
+    assert_eq!(reply.features[0].polygons.len(), 1);
+    assert_eq!(reply.features[1].region, region("경상남도", "김해시").unwrap());
+    assert_eq!(reply.features[1].polygons.len(), 1);
+
+    let sea = parse_districts(br#"{"response":{"status":"NOT_FOUND"}}"#).expect("NOT_FOUND is valid");
+    assert!(sea.features.is_empty());
+    assert!(!sea.more);
+    assert!(parse_districts(br#"{"response":{"status":"ERROR"}}"#).is_none());
+}
+
+/// `HeritageFetchPlanning::normalizedFollowUps` (`HeritageFetchPlan.cpp:20-32`):
+/// excludes primary city, canonicalizes sido, removes duplicates, preserves order.
+#[test]
+fn normalized_follow_ups_excludes_primary_and_deduplicates() {
+    let primary = region("부산광역시", "강서구").unwrap();
+    let picked = vec![
+        region("부산", "강서구").unwrap(),
+        region("경남", "김해시").unwrap(),
+        region("부산광역시", "사하구").unwrap(),
+        region("경상남도", "김해시").unwrap(),
+        region("부산광역시", "북구").unwrap(),
+    ];
+    let follow = normalized_follow_ups(&primary, &picked);
+    assert_eq!(
+        follow,
+        vec![
+            region("경상남도", "김해시").unwrap(),
+            region("부산광역시", "사하구").unwrap(),
+            region("부산광역시", "북구").unwrap(),
+        ]
+    );
+}

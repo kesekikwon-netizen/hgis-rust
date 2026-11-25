@@ -79,47 +79,64 @@ impl StrataAppState {
             ]);
             {
                 let rp = ui.painter_at(reg_rect);
+                let pressed = reg_resp.is_pointer_button_down_on();
                 let active_or_hover = reg_resp.hovered()
+                    || pressed
                     || self.ribbon.app_bar.region_popup_open
                     || self.ribbon.app_bar.address_popup_open;
-                let bg = if active_or_hover {
-                    Color32::from_rgb(240, 238, 230)
+                let lift_dy = if active_or_hover && !pressed {
+                    -1.2
+                } else if pressed {
+                    0.5
                 } else {
-                    Color32::WHITE
+                    -0.3
                 };
-                let border_col = if active_or_hover {
-                    Color32::from_rgb(181, 87, 58)
-                } else {
-                    Color32::from_rgb(194, 192, 182)
+                if active_or_hover {
+                    let bg = if pressed {
+                        Color32::from_rgb(232, 229, 220)
+                    } else {
+                        Color32::from_rgb(240, 238, 230)
+                    };
+                    let border_col = Color32::from_rgb(181, 87, 58);
+                    rp.rect_filled(
+                        reg_rect.translate(Vec2::new(0.0, 1.5)),
+                        8.0,
+                        Color32::from_black_alpha(18),
+                    );
+                    rp.rect_filled(reg_rect, 8.0, bg);
+                    rp.rect_stroke(
+                        reg_rect,
+                        8.0,
+                        Stroke::new(1.0, border_col),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                // 지도 핀 아이콘 (KaIcons "gps", 16px, KaAppBar.cpp:32) — 부드러운 그림자로 떠있는 느낌
+                let draw_pin = |c: Pos2, col: Color32, w: f32| {
+                    rp.circle_stroke(c, 4.5, Stroke::new(w, col));
+                    rp.circle_filled(c, 1.6, col);
+                    rp.line_segment(
+                        [Pos2::new(c.x - 3.2, c.y + 3.2), Pos2::new(c.x, c.y + 8.0)],
+                        Stroke::new(w, col),
+                    );
+                    rp.line_segment(
+                        [Pos2::new(c.x + 3.2, c.y + 3.2), Pos2::new(c.x, c.y + 8.0)],
+                        Stroke::new(w, col),
+                    );
                 };
-                rp.rect_filled(reg_rect, 8.0, bg);
-                rp.rect_stroke(
-                    reg_rect,
-                    8.0,
-                    Stroke::new(1.0, border_col),
-                    egui::StrokeKind::Inside,
+                let pin_base = Pos2::new(reg_rect.left() + 19.0, reg_rect.center().y - 2.0);
+                draw_pin(
+                    pin_base + Vec2::new(0.0, 1.4),
+                    Color32::from_rgba_unmultiplied(32, 30, 26, 32),
+                    1.8,
                 );
-                // 지도 핀 아이콘 (KaIcons "gps", 16px, KaAppBar.cpp:32)
-                let pin_c = Pos2::new(reg_rect.left() + 19.0, reg_rect.center().y - 2.0);
-                let pin_ink = Color32::from_rgb(94, 93, 89);
-                rp.circle_stroke(pin_c, 4.5, Stroke::new(1.5, pin_ink));
-                rp.circle_filled(pin_c, 1.6, pin_ink);
-                rp.line_segment(
-                    [
-                        Pos2::new(pin_c.x - 3.2, pin_c.y + 3.2),
-                        Pos2::new(pin_c.x, pin_c.y + 8.0),
-                    ],
-                    Stroke::new(1.5, pin_ink),
-                );
-                rp.line_segment(
-                    [
-                        Pos2::new(pin_c.x + 3.2, pin_c.y + 3.2),
-                        Pos2::new(pin_c.x, pin_c.y + 8.0),
-                    ],
-                    Stroke::new(1.5, pin_ink),
+                draw_pin(
+                    pin_base + Vec2::new(0.0, lift_dy),
+                    Color32::from_rgb(80, 79, 75),
+                    1.5,
                 );
                 rp.text(
-                    Pos2::new(reg_rect.left() + 31.0, reg_rect.center().y),
+                    Pos2::new(reg_rect.left() + 31.0, reg_rect.center().y + lift_dy * 0.4),
                     egui::Align2::LEFT_CENTER,
                     "지역",
                     egui::FontId::proportional(13.0),

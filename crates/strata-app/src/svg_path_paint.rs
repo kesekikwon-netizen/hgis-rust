@@ -17,6 +17,58 @@ pub const GLYPH_RATIO: f32 = 18.0 / 32.0;
 
 /// 아이콘 id 로 글리프를 그린다. 모르는 id 면 `false` 를 돌려준다.
 pub fn paint_svg_icon(painter: &egui::Painter, rect: egui::Rect, id: &str, ink: Color32) -> bool {
+    paint_svg_icon_styled(painter, rect, id, ink, 0.0)
+}
+
+/// 화면에 살짝 떠있는 느낌의 아이콘을 그린다: 부드러운 2단 그림자 + 살짝 올라온 전경 글리프.
+pub fn paint_floating_svg_icon(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    id: &str,
+    ink: Color32,
+    lifted: bool,
+) -> bool {
+    let (ambient_dy, crisp_dy, lift_dy) = if lifted {
+        (2.8_f32, 1.6_f32, -1.4_f32)
+    } else {
+        (2.0_f32, 1.0_f32, -0.4_f32)
+    };
+    let (ambient_alpha, crisp_alpha) = if lifted { (26, 42) } else { (18, 30) };
+    let ambient = Color32::from_rgba_unmultiplied(32, 30, 26, ambient_alpha);
+    let crisp = Color32::from_rgba_unmultiplied(32, 30, 26, crisp_alpha);
+    let ok = paint_svg_icon_styled(
+        painter,
+        rect.translate(Vec2::new(0.0, ambient_dy)),
+        id,
+        ambient,
+        1.1,
+    );
+    if !ok {
+        return false;
+    }
+    let _ = paint_svg_icon_styled(
+        painter,
+        rect.translate(Vec2::new(0.0, crisp_dy)),
+        id,
+        crisp,
+        0.3,
+    );
+    paint_svg_icon_styled(
+        painter,
+        rect.translate(Vec2::new(0.0, lift_dy)),
+        id,
+        ink,
+        0.0,
+    )
+}
+
+fn paint_svg_icon_styled(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    id: &str,
+    ink: Color32,
+    stroke_boost: f32,
+) -> bool {
     let Some(parts) = svg_parts(id) else {
         return false;
     };
@@ -26,7 +78,7 @@ pub fn paint_svg_icon(painter: &egui::Painter, rect: egui::Rect, id: &str, ink: 
     let to_pt = |x: f32, y: f32| Pos2::new(origin.x + x * scale, origin.y + y * scale);
 
     // Lucide 기본 stroke-width="2" — 24 viewBox 기준
-    let stroke = Stroke::new((2.0 * scale).max(1.0), ink);
+    let stroke = Stroke::new((2.0 * scale).max(1.0) + stroke_boost, ink);
 
     for part in parts {
         match part {

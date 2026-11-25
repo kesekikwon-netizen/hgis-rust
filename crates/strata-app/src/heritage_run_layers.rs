@@ -20,6 +20,11 @@ impl StrataAppState {
         let stroke = [red, green, blue, 255];
         for layer in layers {
             let look = match layer.kind {
+                ShapeKind::Points => Look::Points {
+                    fill: stroke,
+                    stroke,
+                    size_mm: 2.0,
+                },
                 ShapeKind::Polygons => Look::Polygons {
                     stroke,
                     width_mm: 0.35,
@@ -94,11 +99,38 @@ impl StrataAppState {
                 false
             }
             Step::Kind(_, Err(failure)) => {
+                self.heritage.plan = None;
                 self.show_status_message(failure.reason.clone());
                 job.report_stopped(StopCode::Data1, failure.reason);
                 true
             }
             Step::End { missing } => {
+                if let Some(plan) = self.heritage.plan.clone() {
+                    if !missing.is_empty() && self.accounts.heritage_configured {
+                        // Incomplete local cache: fetch ONLY the missing kinds from the intranet
+                        // without wiping the already-loaded layers (`KaHeritageBrowserPlan.cpp:66-96`).
+                        if let Some(region) = plan.active_target().cloned() {
+                            let skip_kinds: Vec<String> = strata_refmap::heritage::DATASETS
+                                .iter()
+                                .filter(|d| !missing.contains(&d.name))
+                                .map(|d| d.name.to_owned())
+                                .collect();
+                            self.start_heritage_download_for_target(
+                                &region,
+                                plan.region_label(),
+                                plan.prefix(),
+                                skip_kinds,
+                                plan.job,
+                            );
+                            return true;
+                        }
+                    }
+                    if missing.is_empty() {
+                        self.advance_or_finish_heritage_plan();
+                        return true;
+                    }
+                    self.heritage.plan = None;
+                }
                 let said = if missing.is_empty() {
                     DONE.to_owned()
                 } else {

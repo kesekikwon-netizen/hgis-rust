@@ -34,6 +34,10 @@ impl HeritageAutomation {
 
     pub(super) fn on_terms_ready(&mut self, value: &str) -> Option<HeritageEvent> {
         if value == "codedeta" {
+            if self.kind_index >= super::scripts::KINDS.len() {
+                self.go(HeritageStage::Done);
+                return Some(HeritageEvent::Done);
+            }
             self.go(HeritageStage::Kind);
         }
         None

@@ -20,6 +20,7 @@ impl StrataAppState {
         }
     }
     pub(crate) fn cancel_heritage_download(&mut self) {
+        self.heritage.plan = None;
         if let Some(download) = self.heritage.download.as_mut() {
             if download.phase != Phase::Settled {
                 self.download_jobs.request_cancel(download.job.id());
@@ -48,6 +49,7 @@ impl StrataAppState {
     }
 
     pub(crate) fn stop_heritage_download(&mut self, code: StopCode, reason: String) {
+        self.heritage.plan = None;
         if let Some(download) = self.heritage.download.as_mut() {
             download.job.report_stopped(code, reason.clone());
             self.download_jobs.request_cancel(download.job.id());
@@ -93,12 +95,22 @@ impl StrataAppState {
             .as_ref()
             .is_some_and(Download::complete)
         {
+            let has_more = self
+                .heritage
+                .plan
+                .as_ref()
+                .is_some_and(super::super::plan::HeritagePlan::has_more);
             if let Some(download) = self.heritage.download.as_mut() {
-                download.job.report_done(super::super::DONE);
+                if !has_more {
+                    download.job.report_done(super::super::DONE);
+                }
                 download.phase = Phase::Settled;
                 download.worker.send = None;
             }
-            self.show_status_message(super::super::DONE);
+            if !has_more {
+                self.heritage.plan = None;
+                self.show_status_message(super::super::DONE);
+            }
         }
         if !self.heritage.browser_busy()
             && self
@@ -108,6 +120,14 @@ impl StrataAppState {
                 .is_some_and(|d| d.phase == Phase::Settled)
         {
             self.heritage.download = None;
+            if self
+                .heritage
+                .plan
+                .as_ref()
+                .is_some_and(super::super::plan::HeritagePlan::has_more)
+            {
+                self.advance_or_finish_heritage_plan();
+            }
         }
         // Hidden browser timers and asynchronous cleanup need frames even when the gauge is
         // settled (`target/cpp-ref/src/app/KaHeritageBrowser.cpp:479-488`, HER-API1).

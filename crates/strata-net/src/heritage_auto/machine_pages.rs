@@ -86,6 +86,10 @@ impl HeritageAutomation {
     /// `{status, text}` where `text` is the pledge the page showed.
     fn on_terms(&mut self, value: &str) -> Option<HeritageEvent> {
         if value == "already-open" {
+            if self.kind_index >= super::scripts::KINDS.len() {
+                self.go(HeritageStage::Done);
+                return Some(HeritageEvent::Done);
+            }
             self.go(HeritageStage::Kind);
             return None;
         }

@@ -95,7 +95,7 @@ fn units_are_cut_to_the_scope_around_the_survey() {
     let rows = stored(&prepared.gpkg, &[SYMBOL_COLUMN]);
     let area = |shapes: &Shapes| match shapes {
         Shapes::Polygons(polygons) => polygons_area(polygons).expect("area"),
-        Shapes::Lines(_) => panic!("polygons"),
+        Shapes::Lines(_) | Shapes::Points(_) => panic!("polygons"),
     };
     assert_eq!(rows[0].1, [Cell::Text("Kgr".to_owned())]);
     assert!((area(&rows[0].0) / scope.area().expect("area") - 1.0).abs() < 1e-9, "the huge unit is the scope's shape now");

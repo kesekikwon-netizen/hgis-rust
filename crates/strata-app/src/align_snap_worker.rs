@@ -139,6 +139,7 @@ mod tests {
                 items: vec![],
                 paints: vec![],
                 closed: false,
+                points: false,
                 rows: 0,
             }),
         }];

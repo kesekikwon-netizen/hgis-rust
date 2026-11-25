@@ -8,53 +8,34 @@
 
 use crate::app_state::StrataAppState;
 
-/// Starts a heritage run for the city chosen in the modal.
+/// Starts a single- or multi-city heritage plan (reuse and/or intranet fetch).
+pub(crate) fn start_heritage_plan(
+    app: &mut StrataAppState,
+    targets: Vec<strata_net::heritage_region::HeritageRegion>,
+    reuse_recent: bool,
+) {
+    app.begin_heritage_plan(targets, reuse_recent);
+}
+
+/// Starts a heritage run for the city (and any checked adjacent cities) chosen in the modal.
 ///
 /// The browser session needs the app's window, which is only available inside `eframe`'s
 /// update; the handle is kept on the state and driven from there
 /// (`app_state_heritage_run.rs`).
 pub(crate) fn start_heritage_fetch(app: &mut StrataAppState) {
-    if app.heritage.is_busy() {
-        return;
-    }
-    let (ready, why) = crate::dlg_heritage_browser::dlg_heritage_browser_footer::fetch_state(app);
-    if !ready {
-        if let Some(why) = why {
-            app.status_bar_hint = why.to_owned();
+    let mut targets = vec![strata_net::heritage_region::HeritageRegion {
+        sido: app.modals.heritage_sido.clone(),
+        city: app.modals.heritage_city.clone(),
+    }];
+    for choice in &app.modals.heritage_nearby {
+        if choice.checked {
+            targets.push(strata_net::heritage_region::HeritageRegion {
+                sido: choice.sido.clone(),
+                city: choice.city.clone(),
+            });
         }
-        return;
     }
-    let scope = match app.heritage_scope() {
-        Ok(scope) => scope,
-        Err((code, reason)) => {
-            app.show_status_message(reason.clone());
-            app.heritage.refused = Some((code, reason));
-            return;
-        }
-    };
-    let stage = format!(
-        "{} {} — 인트라넷에서 자료를 받습니다.",
-        app.modals.heritage_sido, app.modals.heritage_city
-    );
-    let initial = crate::download_jobs::DownloadJobState::Running {
-        fraction: None,
-        stage: Some(stage.clone()),
-    };
-    let now = app.download_jobs.current_time();
-    let (_, job) = app
-        .download_jobs
-        .add_job(crate::heritage_run::HERITAGE_JOB_TITLE, initial, now);
-    app.heritage.download = Some(crate::heritage_run::download::Download::new(
-        app,
-        scope,
-        job,
-        stage.clone(),
-    ));
-    app.remove_heritage_rows();
-    app.show_status_message(stage.clone());
-    app.status_bar_hint = stage;
-    app.modals.active = None;
-    app.heritage_run_requested = true;
+    start_heritage_plan(app, targets, false);
 }
 
 /// The account state for the receipt, from what this PC has stored.
