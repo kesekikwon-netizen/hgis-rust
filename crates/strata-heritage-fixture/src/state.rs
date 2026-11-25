@@ -11,6 +11,7 @@ pub enum Presentation {
     Frames,
     NestedLogin,
     Popup,
+    PopupDownload,
 }
 
 /// The account the fixture accepts, and the city it knows.

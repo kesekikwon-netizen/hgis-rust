@@ -119,8 +119,13 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<FixtureState>>) {
     } else {
         ""
     };
+    let disposition = if content_type == crate::routes::CT_ZIP {
+        "\r\nContent-Disposition: attachment; filename=\"heritage.zip\""
+    } else {
+        ""
+    };
     let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}{location}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}{location}{disposition}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(response.as_bytes());

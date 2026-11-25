@@ -1,6 +1,7 @@
 //! The run: a hidden browser session and the stage logic, driven one frame at a time.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use raw_window_handle::HasWindowHandle;
 
 use strata_net::heritage_auto::{HeritageAutomation, HeritageConfig, HeritageEvent, PageId};
 
-use strata_webview::{BrowserEvent, HiddenBrowser};
+use strata_webview::{BrowserEvent, HiddenBrowser, ViewId};
 
 use crate::host::{QueuedHost, Wanted};
 #[path = "run_session.rs"]
@@ -60,6 +61,9 @@ pub struct HeritageRunHandle {
     /// The data folder of a closed session that the engine has not let go of yet.
     leftover: Option<PathBuf>,
     pending_events: Vec<HeritageEvent>,
+    /// Views that initiated `downloadFilesAll.do` (`KaHeritageBrowser.cpp:1449-1452`), so a 302
+    /// redirect to a login/error page still triggers retry recovery.
+    file_response_views: HashSet<ViewId>,
     options: RunOptions,
 }
 
@@ -156,6 +160,25 @@ impl HeritageRunHandle {
                 BrowserEvent::DownloadRefused { .. } => {
                     events_extra.extend(machine.transfer_failed("파일을 저장하지 못했습니다", now));
                 }
+                // C++ KaHeritageBrowser.cpp:1449-1452, 1477-1481: track views that opened or
+                // started `downloadFilesAll.do` so direct HTML or 302 redirects trigger retry.
+                BrowserEvent::PopupOpened { view, url, .. }
+                | BrowserEvent::PageLoadStarted { view, url }
+                    if is_download_files_all_url(&url) =>
+                {
+                    self.file_response_views.insert(view);
+                }
+                BrowserEvent::ViewClosed { view } => {
+                    self.file_response_views.remove(&view);
+                }
+                BrowserEvent::PageLoaded { view, url }
+                    if is_non_blank_url(&url)
+                        && (is_download_files_all_url(&url)
+                            || self.file_response_views.remove(&view)) =>
+                {
+                    self.file_response_views.remove(&view);
+                    events_extra.extend(machine.response_page_loaded(now));
+                }
                 // The stage machine reads the page through scripts, not through load events.
                 _ => {}
             }
@@ -216,6 +239,15 @@ impl HeritageRunHandle {
     }
 }
 
+fn is_download_files_all_url(url: &str) -> bool {
+    let without_query = url.split(['?', '#']).next().unwrap_or("");
+    without_query.ends_with(strata_net::heritage_auto::scripts::DOWNLOAD_FILES_ALL_PATH)
+}
+
+fn is_non_blank_url(url: &str) -> bool {
+    !url.is_empty() && !url.starts_with("about:")
+}
+
 fn pages(browser: &HiddenBrowser) -> Vec<strata_net::heritage_auto::PageRef> {
     browser
         .views()
@@ -226,4 +258,24 @@ fn pages(browser: &HiddenBrowser) -> Vec<strata_net::heritage_auto::PageRef> {
             opener: v.opener.map(|o| PageId(o.0)),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_download_files_all_url, is_non_blank_url};
+
+    #[test]
+    fn download_url_and_non_blank_checks_match_cpp_file_response_guard() {
+        assert!(is_download_files_all_url(
+            "https://intranet.gis-heritage.go.kr/user/data/heritageDownload/downloadFilesAll.do?mode=S"
+        ));
+        assert!(!is_download_files_all_url(
+            "https://intranet.gis-heritage.go.kr/user/checkNet.do"
+        ));
+        assert!(!is_non_blank_url(""));
+        assert!(!is_non_blank_url("about:blank"));
+        assert!(is_non_blank_url(
+            "https://intranet.gis-heritage.go.kr/user/checkNet.do"
+        ));
+    }
 }

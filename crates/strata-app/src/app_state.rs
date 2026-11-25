@@ -138,6 +138,8 @@ pub struct StrataAppState {
     pub map_menu_sub_open: bool,
     pub paper_look: bool,
     pub project_title: String,
+    /// Last title sent via `ViewportCommand::Title`, avoiding per-frame `SetWindowTextW`.
+    pub(crate) last_window_title: String,
     pub is_dirty: bool,
     /// 첫 프레임에 창 크기를 모니터 작업영역 안으로 맞췄는지.
     /// 200% 배율 화면에서 eframe 이 inner_size 를 물리 픽셀로 잡아 창이 화면을

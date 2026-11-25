@@ -67,3 +67,21 @@ fn six_quiet_polls_publish_one_ordered_group_and_wait_for_import() {
     assert!(run.timers(1_000_000).is_empty());
     assert_eq!(run.current_kind(), "지정유산");
 }
+
+/// C++ `KaHeritageBrowser.cpp:1477-1481`: when the download endpoint returns an HTML page
+/// instead of a file and no transfer was offered yet, schedule a fresh-session retry.
+/// If a file transfer was already offered, ignore the stray page load.
+#[test]
+fn download_page_response_instead_of_file_schedules_retry_only_without_offers() {
+    let mut run = waiting();
+    assert!(matches!(
+        run.response_page_loaded(1_000),
+        Some(HeritageEvent::Note(note)) if note.contains("파일 대신 웹페이지가 돌아왔습니다")
+    ));
+    assert_eq!(run.stage(), &HeritageStage::RetryWait);
+
+    let mut active = waiting();
+    active.file_offered("first.zip".into());
+    assert!(active.response_page_loaded(1_000).is_none());
+    assert_eq!(active.stage(), &HeritageStage::Waiting);
+}

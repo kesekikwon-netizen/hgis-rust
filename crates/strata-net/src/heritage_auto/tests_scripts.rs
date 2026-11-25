@@ -64,3 +64,24 @@ fn the_login_script_leaves_the_submit_to_the_page() {
     assert!(s.contains("goLogin()"), "does not call the page's own submit:\n{s}");
     assert!(!s.contains("j_spring_security_check"), "posts the form itself:\n{s}");
 }
+
+/// C++ `HeritageIntranetFlow.cpp:67` and `:187` — live intranet button is 「튜토리얼 나가기」
+/// (not 「튜토리얼 끄기」) and frame picker checks 「시/도」 or 「시도」 (not 「전체」).
+#[test]
+fn dismiss_tutorial_and_frame_picker_match_cpp_intranet_flow() {
+    let tutorial = super::dismiss_tutorial_script();
+    assert!(
+        tutorial.contains("findInner('튜토리얼나가기')"),
+        "expected C++ exit label '튜토리얼나가기' in:\n{tutorial}"
+    );
+    assert!(
+        !tutorial.contains("튜토리얼끄기"),
+        "stale typo '튜토리얼끄기' remains in:\n{tutorial}"
+    );
+
+    let probe = super::login_probe_script();
+    assert!(
+        probe.contains("t.indexOf('시/도')>=0||t.indexOf('시도')>=0"),
+        "expected C++ frame picker '시/도' check in:\n{probe}"
+    );
+}

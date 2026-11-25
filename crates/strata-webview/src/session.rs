@@ -43,6 +43,7 @@ pub(crate) struct OpenView {
 
 pub(crate) struct Transfer {
     pub(crate) id: DownloadId,
+    pub(crate) view: ViewId,
     pub(crate) url: String,
     pub(crate) plan: PlannedFile,
     pub(crate) reported: u64,
@@ -52,6 +53,9 @@ pub(crate) struct Transfer {
 /// data folder to remove.
 pub struct HiddenBrowser {
     pub(crate) views: Vec<OpenView>,
+    /// Closed popup views kept alive until their active downloads finish so `controller.Close()`
+    /// does not cancel in-flight transfers (`target/cpp-ref/src/app/KaHeritageBrowser.cpp:523-531`).
+    pub(crate) draining_views: Vec<OpenView>,
     pub(crate) shared: Rc<Shared>,
     pub(crate) tx: Sender<Signal>,
     rx: Receiver<Signal>,
@@ -69,7 +73,11 @@ pub struct HiddenBrowser {
 
 impl std::fmt::Debug for HiddenBrowser {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HiddenBrowser").field("views", &self.views.len()).field("transfers", &self.transfers.len()).finish_non_exhaustive()
+        f.debug_struct("HiddenBrowser")
+            .field("views", &self.views.len())
+            .field("draining_views", &self.draining_views.len())
+            .field("transfers", &self.transfers.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -101,6 +109,7 @@ impl HiddenBrowser {
         let first = build_hidden_view(parent, ViewId(1), Engine::Fresh { context: &mut context, arguments }, &shared, &tx)?;
         let mut session = Self {
             views: vec![OpenView { id: ViewId(1), opener: None, view: first }],
+            draining_views: Vec::new(),
             shared,
             tx,
             rx,
@@ -204,7 +213,7 @@ impl HiddenBrowser {
                 Signal::PopupOpened { opener, view, url } => events.push(BrowserEvent::PopupOpened { opener, view, url }),
                 Signal::PopupRefused { opener, url } => events.push(BrowserEvent::PopupRefused { opener, url }),
                 Signal::DownloadStarted { id, view, url, plan, file_name } => {
-                    self.transfers.push(Transfer { id, url: url.clone(), plan, reported: 0 });
+                    self.transfers.push(Transfer { id, view, url: url.clone(), plan, reported: 0 });
                     events.push(BrowserEvent::DownloadStarted { id, view, url, file_name });
                 }
                 Signal::DownloadRefused { view, url, why } => {
@@ -227,12 +236,24 @@ impl HiddenBrowser {
             }
         }
         // When a page closes its window, wry destroys the view's container window on the engine's close
-        // request (wry 0.57.1 webview2/mod.rs:694-697) and leaves the page itself alive. A view whose
-        // container is gone cannot say where it is; dropping it here closes the page too.
+        // request (third-party/wry-0.57.1/src/webview2/mod.rs, deferred while downloads run) and leaves
+        // the page itself alive. A view whose container is gone cannot say where it is; dropping it closes
+        // the controller, so keep any view with active downloads in `draining_views` as defense in depth.
         let main = self.main_view();
-        let gone: Vec<ViewId> = self.views.iter().filter(|v| v.id != main && v.view.bounds().is_err()).map(|v| v.id).collect();
-        self.views.retain(|v| !gone.contains(&v.id));
-        events.extend(gone.into_iter().map(|view| BrowserEvent::ViewClosed { view }));
+        let mut kept = Vec::with_capacity(self.views.len());
+        for open in self.views.drain(..) {
+            if open.id != main && open.view.bounds().is_err() {
+                let id = open.id;
+                events.push(BrowserEvent::ViewClosed { view: id });
+                if self.transfers.iter().any(|t| t.view == id) {
+                    self.draining_views.push(open);
+                }
+            } else {
+                kept.push(open);
+            }
+        }
+        self.views = kept;
+        self.draining_views.retain(|v| self.transfers.iter().any(|t| t.view == v.id));
         for transfer in &mut self.transfers {
             let bytes = received_bytes(&transfer.plan);
             if bytes != transfer.reported {

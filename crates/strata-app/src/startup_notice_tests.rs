@@ -140,3 +140,56 @@ fn a_frame_carries_the_clock_of_the_swing_unless_motion_is_off() {
     still.mark_ready(0.0);
     assert_eq!(still.frame(1.25).clock, None);
 }
+
+/// Regression: opening the root OpenGL window with `transparent(true)` enables Windows DWM
+/// BlurBehind permanently on the decorated maximized main window and causes severe flicker
+/// (`eframe-0.31.1/src/native/glow_integration.rs:939`, `winit-0.30.13/.../window.rs:1232`).
+/// The main window must stay opaque and decorated from frame 0, with no window-style mutation
+/// burst when the 5-second notice finishes.
+#[test]
+fn first_window_is_opaque_and_closing_notice_emits_no_window_mutation_storm() {
+    let main_window = egui::ViewportBuilder::default()
+        .with_title("Strata")
+        .with_inner_size([1280.0, 900.0])
+        .with_maximized(true);
+    let (viewport, _centered) = first_window(true, main_window);
+    assert_ne!(
+        viewport.transparent,
+        Some(true),
+        "root OpenGL window must never be transparent on Windows"
+    );
+    assert_ne!(
+        viewport.decorations,
+        Some(false),
+        "root window keeps native decorations to avoid SWP_FRAMECHANGED flash at 5s"
+    );
+
+    let mut app = crate::app_state::StrataAppState::new_startup();
+    app.startup_notice = Some(StartupNotice::new(false));
+    let clear = eframe::App::clear_color(&app, &egui::Visuals::light());
+    assert!(
+        (clear[3] - 1.0).abs() < 1e-6,
+        "clear_color must stay opaque during startup notice, got {clear:?}"
+    );
+
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput { time: Some(0.0), ..Default::default() }, |ctx| {
+        assert!(app.show_startup_notice(ctx));
+    });
+    let out = ctx.run(egui::RawInput { time: Some(5.5), ..Default::default() }, |ctx| {
+        assert!(!app.show_startup_notice(ctx));
+    });
+    let mutated = out.viewport_output.values().flat_map(|v| v.commands.iter()).any(|cmd| {
+        matches!(
+            cmd,
+            egui::ViewportCommand::Decorations(_)
+                | egui::ViewportCommand::Resizable(_)
+                | egui::ViewportCommand::MinInnerSize(_)
+                | egui::ViewportCommand::InnerSize(_)
+                | egui::ViewportCommand::OuterPosition(_)
+                | egui::ViewportCommand::Maximized(_)
+                | egui::ViewportCommand::Transparent(_)
+        )
+    });
+    assert!(!mutated, "finishing startup notice must not emit window-mutation viewport commands");
+}

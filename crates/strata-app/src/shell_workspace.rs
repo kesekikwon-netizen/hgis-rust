@@ -28,8 +28,13 @@ impl StrataAppState {
         self.resync_card_on_tool_change();
         self.home_facts_on_visit(Some(ctx));
 
-        // C++ refreshWindowTitle(`MainWindowSession.cpp:1327-1335`) — 탭과 관계없이 조사 파일 이름.
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+        // C++ refreshWindowTitle(`MainWindowSession.cpp:1327-1335`) — send only when title changes
+        // so Windows does not call SetWindowTextW / WM_NCPAINT on every repaint.
+        let title = self.window_title();
+        if title != self.last_window_title {
+            self.last_window_title.clone_from(&title);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
 
         if !self.right_inspector.map_focused {
             egui::TopBottomPanel::top("ka_cpp_top_chrome").frame(egui::Frame::NONE).show_separator_line(false).show(ctx, |ui| {
@@ -273,6 +278,10 @@ impl StrataAppState {
 pub(crate) fn submit_chip_tooltip(upload_crs: &str) -> String {
     format!("제출용 파일은 작업 좌표계와 상관없이 항상 {upload_crs}로 변환되어 나갑니다. 누르면 「검수·제출」을 엽니다.")
 }
+
+#[cfg(test)]
+#[path = "window_title_tests.rs"]
+mod window_title_tests;
 
 #[cfg(test)]
 mod tests {

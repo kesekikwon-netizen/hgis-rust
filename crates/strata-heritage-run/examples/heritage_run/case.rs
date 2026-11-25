@@ -12,6 +12,7 @@ pub enum Scenario {
     Delayed,
     Absent,
     Popup,
+    PopupDownload,
     NestedLogin,
     StorageFailure,
     RetryOnce,
@@ -80,6 +81,11 @@ pub fn cases() -> Vec<Case> {
             "popup document owns the pledge and download form",
             HeritageStage::Done,
             Scenario::Popup,
+        ),
+        case(
+            "popup download survives popup window close",
+            HeritageStage::Done,
+            Scenario::PopupDownload,
         ),
         case(
             "nested login uses its frame own goLogin",

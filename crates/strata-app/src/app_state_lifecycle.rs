@@ -65,6 +65,7 @@ impl StrataAppState {
             map_menu_sub_open: false,
             paper_look: true,
             project_title: "새 고고학 지표·시굴조사".to_owned(),
+            last_window_title: String::new(),
             is_dirty: false,
             startup_window_fitted: false,
             snap: None,

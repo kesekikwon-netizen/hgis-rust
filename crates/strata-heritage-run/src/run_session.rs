@@ -30,6 +30,7 @@ pub fn start_run<W: HasWindowHandle>(
         options,
         leftover: None,
         pending_events: Vec::new(),
+        file_response_views: std::collections::HashSet::new(),
     })
 }
 
@@ -81,6 +82,7 @@ fn open_browser<W: HasWindowHandle>(
 
 impl HeritageRunHandle {
     pub(super) fn close_session(&mut self) {
+        self.file_response_views.clear();
         if let Some(browser) = self.browser.take() {
             self.core.borrow_mut().host.reset_documents();
             self.leftover = Some(browser.shut_down());

@@ -129,20 +129,30 @@ pub(crate) fn reduced_motion_requested() -> bool {
     std::env::var("KA_HGIS_REDUCED_MOTION").is_ok_and(|value| value == "1")
 }
 
-/// The first window of the app: the card of the notice, without a frame and see-through around the card,
-/// in the middle of the screen; or, without a notice, the main window as `main_window` builds it.
-pub(crate) fn first_window(notice: bool, main_window: egui::ViewportBuilder) -> (egui::ViewportBuilder, bool) {
-    if !notice {
-        return (main_window, false);
-    }
-    let size = [CARD[0] + 2.0 * MARGIN[0], CARD[1] + MARGIN[1] + MARGIN[2]];
-    let card = egui::ViewportBuilder { min_inner_size: None, maximized: None, position: None, ..main_window };
-    (card.with_inner_size(size).with_decorations(false).with_transparent(true).with_resizable(false), true)
+/// The first window of the app: always an opaque, decorated main window so Windows never
+/// creates a transparent OpenGL swapchain or enables `DwmEnableBlurBehindWindow` for the
+/// lifetime of the app (`eframe-0.31.1/src/native/glow_integration.rs:939`,
+/// `winit-0.30.13/src/platform_impl/windows/window.rs:1232`).
+/// When `notice` is true, the 5-second strata card paints centered on the opaque backdrop and
+/// transitions straight to the home screen without mutating window styles.
+pub(crate) fn first_window(_notice: bool, main_window: egui::ViewportBuilder) -> (egui::ViewportBuilder, bool) {
+    (main_window.with_transparent(false), false)
+}
+
+/// Centers the 700 x 400 notice card inside `window`, scaling down evenly on small windows
+/// (`target/cpp-ref/src/app/KaStartupSplash.cpp:120-127`).
+pub(crate) fn centered_card_rect(window: egui::Rect) -> egui::Rect {
+    let total_w = CARD[0] + 2.0 * MARGIN[0];
+    let total_h = CARD[1] + MARGIN[1] + MARGIN[2];
+    let scale = 1.0_f32
+        .min((window.width() - 24.0).max(200.0) / total_w)
+        .min((window.height() - 24.0).max(120.0) / total_h);
+    let size = egui::vec2(CARD[0] * scale, CARD[1] * scale);
+    egui::Rect::from_center_size(window.center(), size)
 }
 
 impl StrataAppState {
-    /// Paints the notice in place of the app while it is read. `false` once it is over: the window then
-    /// becomes the main window (C++ `MainWindow.cpp:243, 277`: 1280 x 900, shown maximized).
+    /// Paints the notice in place of the app while it is read. `false` once it is over.
     pub(crate) fn show_startup_notice(&mut self, ctx: &egui::Context) -> bool {
         let Some(notice) = self.startup_notice.as_mut() else { return false };
         let clock = ctx.input(|i| i.time);
@@ -152,21 +162,22 @@ impl StrataAppState {
         if notice.done(now) {
             self.startup_notice = None;
             ctx.set_fonts(crate::gui_theme_fonts::font_definitions());
-            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(960.0, 600.0)));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 900.0)));
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(16.0, 16.0)));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(std::env::var("KA_HGIS_WINDOWED").is_err()));
             return false;
         }
         let frame = notice.frame(now);
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-            let window = ui.max_rect();
-            let card = egui::Rect::from_min_max(window.min + egui::vec2(MARGIN[0], MARGIN[1]), window.max - egui::vec2(MARGIN[0], MARGIN[2]));
+        let backdrop = ctx.style().visuals.panel_fill;
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(backdrop)).show(ctx, |ui| {
+            let card = centered_card_rect(ui.max_rect());
             paint::paint_card(ui.painter(), card, paint::icon(ctx).as_ref(), &frame);
         });
-        ctx.request_repaint();
+        // Match C++ `KaStartupSplash.cpp:110` 16 ms animation timer; reduced motion wakes at completion.
+        let delay = if notice.reduced_motion {
+            let left = notice.done_at().map_or(0.1, |done| (done - now).max(0.05));
+            std::time::Duration::from_secs_f64(left)
+        } else {
+            std::time::Duration::from_millis(16)
+        };
+        ctx.request_repaint_after(delay);
         true
     }
 }

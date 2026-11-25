@@ -57,6 +57,7 @@ impl HiddenBrowser {
     /// and removes what unfinished transfers left.
     pub(crate) fn close_everything(&mut self) {
         self.views.clear();
+        self.draining_views.clear();
         if let Ok(mut spare) = self.shared.spare.try_borrow_mut() {
             spare.clear();
         }

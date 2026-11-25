@@ -97,3 +97,6 @@ opt-level = 2
 # only. The copy in third-party/ is rusqlite 0.41.1 with that one requirement relaxed (see its Cargo.toml).
 [patch.crates-io]
 rusqlite = { path = "third-party/rusqlite-0.41.1" }
+# wry 0.57.1 destroys the popup HWND immediately on WindowCloseRequested, dropping WebView2
+# DownloadOperation::StateChanged on popup downloads (see third-party/wry-0.57.1/STRATA-CHANGES.md).
+wry = { path = "third-party/wry-0.57.1" }

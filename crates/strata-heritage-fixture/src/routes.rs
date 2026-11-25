@@ -64,7 +64,12 @@ pub(crate) fn respond(
             html(&with_state(state, |s| pages::agreement(s.page_delay_ms)))
         }
         "/user/data/heritageDownload.do" => html(&with_state(state, |s| {
-            crate::download_page::download_page(&s.city, s.page_delay_ms, s.empty_results)
+            crate::download_page::download_page(
+                &s.city,
+                s.page_delay_ms,
+                s.empty_results,
+                s.presentation == Presentation::PopupDownload,
+            )
         })),
         "/user/data/heritageDownloadList.do" => html(&pages::search_result(&city(state))),
         "/user/data/heritageDownload/downloadFilesAll.do" => {

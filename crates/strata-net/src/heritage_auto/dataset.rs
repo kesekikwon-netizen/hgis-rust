@@ -57,6 +57,15 @@ impl HeritageAutomation {
         self.schedule_retry(reason, now_ms)
     }
 
+    /// A non-download page loaded at `downloadFilesAll.do` while no file offer arrived
+    /// (`target/cpp-ref/src/app/KaHeritageBrowser.cpp:1477-1481`).
+    pub fn response_page_loaded(&mut self, now_ms: u64) -> Option<HeritageEvent> {
+        if !self.accepts_files() || !self.group.is_empty() {
+            return None;
+        }
+        self.schedule_retry("파일 대신 웹페이지가 돌아왔습니다", now_ms)
+    }
+
     fn schedule_retry(&mut self, reason: &str, now_ms: u64) -> Option<HeritageEvent> {
         self.observe_time(now_ms);
         self.retry_count = self.retry_count.saturating_add(1);

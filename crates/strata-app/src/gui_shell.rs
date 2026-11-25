@@ -135,13 +135,9 @@ impl eframe::App for StrataAppState {
         self.drop_heritage_run();
     }
 
-    /// See-through around the card of the startup notice.
+    /// Always opaque so the OpenGL surface never composites transparently with Windows DWM.
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        if self.startup_notice.is_some() {
-            [0.0; 4]
-        } else {
-            visuals.panel_fill.to_normalized_gamma_f32()
-        }
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {

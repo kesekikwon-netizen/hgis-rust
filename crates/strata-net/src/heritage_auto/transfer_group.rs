@@ -15,6 +15,10 @@ pub(super) struct TransferGroup {
 }
 
 impl TransferGroup {
+    pub(super) fn is_empty(&self) -> bool {
+        self.offers.is_empty()
+    }
+
     pub(super) fn offer(&mut self, path: PathBuf) {
         if self.offers.iter().any(|offer| offer.path == path) {
             return;

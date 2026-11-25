@@ -75,6 +75,10 @@ impl Runner {
             Scenario::Delayed => fixture.set_page_delay(900),
             Scenario::Absent => fixture.set_empty_results(),
             Scenario::Popup => fixture.set_presentation(Presentation::Popup),
+            Scenario::PopupDownload => {
+                fixture.set_presentation(Presentation::PopupDownload);
+                fixture.set_download_delay(600);
+            }
             Scenario::NestedLogin => fixture.set_presentation(Presentation::NestedLogin),
             _ => {}
         }

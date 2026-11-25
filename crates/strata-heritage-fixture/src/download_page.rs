@@ -2,7 +2,12 @@
 
 use crate::pages::{DOWNLOAD_FILES_ALL, KIND_TABS};
 
-pub(crate) fn download_page(city: &(String, String), delay: u64, empty: bool) -> String {
+pub(crate) fn download_page(
+    city: &(String, String),
+    delay: u64,
+    empty: bool,
+    popup_download: bool,
+) -> String {
     let (sido, sgg) = city;
     let tabs: String = KIND_TABS
         .iter()
@@ -66,6 +71,7 @@ function downloadAll(){{
   if(!fixtureReady){{mark('unfiltered-download');return;}}
   if(!confirm('EPSG:5179'))return;
   mark('confirm-accepted');
+  if({popup_download}){{window.open('{files_all}','_blank');return;}}
   var a=document.createElement('a');a.href='{files_all}';a.download='';
   document.body.appendChild(a);a.click();a.remove();
 }}

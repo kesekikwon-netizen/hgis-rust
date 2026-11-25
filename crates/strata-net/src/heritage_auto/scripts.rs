@@ -62,7 +62,7 @@ fn wrap(body: &str) -> String {
          for(var i=0;i<c.length;i++){\
          try{var t=(c[i].document.body&&c[i].document.body.innerText)||'';\
          if(t.indexOf('지정유산')>=0&&t.indexOf('발굴조사구역')>=0&&\
-         (t.indexOf('전체')>=0||t.indexOf('시도')>=0))return c[i];}catch(e){}}\
+         (t.indexOf('시/도')>=0||t.indexOf('시도')>=0))return c[i];}catch(e){}}\
          for(var i=0;i<c.length;i++){\
          try{var t=((c[i].document.body&&c[i].document.body.innerText)||'').replace(/\\s+/g,'');\
          if(t.indexOf('서약서에동의')>=0)return c[i];}catch(e){}}\
@@ -169,7 +169,7 @@ pub fn dismiss_tutorial_script() -> String {
           if(vis(kids[k])&&squash(kids[k].innerText).indexOf(mark)>=0){inner=true;break;}}\
           if(!inner){hit=all[i];}}\
           return hit;}\
-          var exit=findInner('튜토리얼끄기');\
+          var exit=findInner('튜토리얼나가기');\
           var again=findInner('다시보지않기');\
           if(!exit&&!again)return 'none';\
           if(again){\
