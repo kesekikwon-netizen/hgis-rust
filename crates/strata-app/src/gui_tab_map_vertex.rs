@@ -36,19 +36,27 @@ impl StrataAppState {
     /// The pointer on the handles while 「도형선택」 is on. `true` while a handle is held and in the frame it
     /// is let go: the map does not pan then, and the click is not a new selection.
     pub(crate) fn handle_vertex_handles(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) -> bool {
-        if self.active_tool != MapToolKind::Select || self.modal_window_open() || self.vertex_target().is_none() {
+        if self.active_tool != MapToolKind::Select || self.modal_window_open() || self.modals.active.is_some() || self.vertex_target().is_none() {
             (self.home_map.held_vertex, self.home_map.active_vertex) = (None, None);
             return false;
         }
-        let (pressed, down, at) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos()));
+        let (pressed, down, at, focused, escape) = ui.input(|i| {
+            (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.focused, i.key_pressed(egui::Key::Escape))
+        });
         let on_map = |at: Pos2| s2w(rect, &self.home_map.viewport, at);
-        if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
-            if let Some(index) = self.vertex_at(on_map(at), GRAB_PX) {
-                self.home_map.held_vertex = Some(HeldVertex { index, pressed_at: [at.x, at.y], to: None });
-                self.home_map.active_vertex = Some(index);
+        if focused && !escape {
+            if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
+                if let Some(index) = self.vertex_at(on_map(at), GRAB_PX) {
+                    self.home_map.held_vertex = Some(HeldVertex { index, pressed_at: [at.x, at.y], to: None });
+                    self.home_map.active_vertex = Some(index);
+                }
             }
         }
         let Some(mut held) = self.home_map.held_vertex.take() else { return false };
+        // PERF-15(1): cancel in-flight vertex drag on focus loss (Alt+Tab) or Escape without committing.
+        if !focused || escape {
+            return true;
+        }
         if let Some(at) = at {
             let far = (at.x - held.pressed_at[0]).abs() + (at.y - held.pressed_at[1]).abs() > CLICK_SLOP_PX;
             if far || held.to.is_some() {
@@ -83,7 +91,12 @@ impl StrataAppState {
     pub(crate) fn render_vertex_menu(&mut self, ctx: &egui::Context) {
         let Some(menu) = self.home_map.vertex_menu else { return };
         let label = if menu.vertex.is_some() { "점삭제" } else { "점추가" };
-        let area = egui::Area::new(egui::Id::new("ka_vertex_menu")).order(egui::Order::Foreground).fixed_pos(Pos2::new(menu.at[0], menu.at[1]));
+        let screen = ctx.screen_rect();
+        let bounds = if screen.width() > 8.0 && screen.height() > 8.0 { screen.shrink(4.0) } else { screen };
+        let area = egui::Area::new(egui::Id::new("ka_vertex_menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(menu.at[0], menu.at[1]))
+            .constrain_to(bounds);
         let shown = area.show(ctx, |ui| egui::Frame::popup(ui.style()).show(ui, |ui| ui.button(label).clicked()).inner);
         if shown.inner {
             self.home_map.vertex_menu = None;

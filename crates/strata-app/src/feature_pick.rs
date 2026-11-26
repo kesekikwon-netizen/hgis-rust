@@ -29,7 +29,18 @@ fn ranked_hits<'a>(layers: impl Iterator<Item = (&'a PickLayer, [f64; 2], f64)>)
             continue;
         }
         let tier = u8::from(!layer.survey);
+        let (qmin, qmax) = crate::app_state::feature_bbox::point_tol_bounds(xy, tol);
         for (fid, wkt) in &layer.features {
+            match crate::app_state::feature_bbox::wkt_bbox(wkt) {
+                crate::app_state::feature_bbox::FeatureBbox::Empty => continue,
+                crate::app_state::feature_bbox::FeatureBbox::Bounds(b)
+                    if !crate::app_state::feature_bbox::bbox_intersects(b, qmin, qmax) =>
+                {
+                    continue;
+                }
+                crate::app_state::feature_bbox::FeatureBbox::Bounds(_)
+                | crate::app_state::feature_bbox::FeatureBbox::Unknown => {}
+            }
             let Ok((contains, distance)) = strata_engine::wkt_point_relation(wkt, xy) else { continue };
             let rank = if layer.polygons && contains {
                 (tier, 1, strata_engine::wkt_area(wkt).unwrap_or(0.0).abs() / (tol * tol), order)
@@ -138,7 +149,18 @@ impl StrataAppState {
                     let (Ok(p), Ok(edge)) = (tr.transform(xy), tr.transform([xy[0] + tol, xy[1]])) else { continue };
                     (p, (edge[0] - p[0]).hypot(edge[1] - p[1]))
                 };
-                let features = t.layer.features.iter().filter(|f| !f.wkt_geom.trim().is_empty()).map(|f| (f.fid, f.wkt_geom.clone())).collect();
+                let (qmin, qmax) = crate::app_state::feature_bbox::point_tol_bounds(p, t_tol);
+                let features: Vec<(i64, String)> = self
+                    .feature_bbox_cache
+                    .candidate_indices(t, qmin, qmax)
+                    .into_iter()
+                    .filter_map(|i| t.layer.features.get(i))
+                    .filter(|f| !f.wkt_geom.trim().is_empty())
+                    .map(|f| (f.fid, f.wkt_geom.clone()))
+                    .collect();
+                if features.is_empty() {
+                    continue;
+                }
                 let polygons = t.geometry_type.to_ascii_uppercase().contains("POLYGON");
                 let survey = e.group != strata_types::schema::LegendGroup::Cadastral;
                 layers.push((PickLayer { key: t.table.clone(), survey, polygons, features }, p, t_tol));

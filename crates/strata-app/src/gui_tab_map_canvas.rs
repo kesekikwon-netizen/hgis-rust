@@ -75,7 +75,8 @@ impl StrataAppState {
         let hover_world = response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp));
         let mut flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: hover_world };
         let rail_guide = self.map_guide_band_spec(flags).is_some();
-        let rail_pointer = self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
+        let dragging_select = self.home_map.held_vertex.is_some() || self.home_map.select_box.is_some();
+        let rail_pointer = !dragging_select && self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
         if !rail_pointer && response.is_pointer_button_down_on() {
             self.home_map.legend_focus = false;
@@ -90,6 +91,10 @@ impl StrataAppState {
         self.update_map_snap_hover(effective_tool, (!rail_pointer).then_some(hover_world).flatten());
         flags.cursor_world = hover_world.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         let paused = !self.map_rendering_enabled;
+        if paused {
+            self.home_map.held_vertex = None;
+            self.home_map.select_box = None;
+        }
         let capture = rail_pointer || paused || self.handle_align_map_input(ui, &response, rect);
         let capture = capture || self.handle_polygon_capture_input(ui, &response, rect);
         // A held handle of the selected shape: the map does not pan and the click selects nothing new.
@@ -105,7 +110,7 @@ impl StrataAppState {
                 &mut self.home_map.viewport,
             );
         }
-        let capture_owns_drag = (capture || self.modal_window_open())
+        let capture_owns_drag = (capture || effective_tool == MapToolKind::Select || self.modal_window_open())
             && response.dragged_by(egui::PointerButton::Primary);
         if response.dragged() && !capture_owns_drag && !rail_pointer && !paused {
             let d = response.drag_delta();

@@ -7,6 +7,7 @@ use strata_canvas2d::map_tools::MapToolKind;
 enum EscapeAction {
     AlignPoint,
     Capture,
+    DragCancel,
     Vertex,
     Tool,
 }
@@ -143,6 +144,8 @@ impl StrataAppState {
             Some(EscapeAction::AlignPoint)
         } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && self.capture_active() {
             Some(EscapeAction::Capture)
+        } else if self.home_map.held_vertex.is_some() || self.home_map.select_box.is_some() {
+            Some(EscapeAction::DragCancel)
         } else if self.home_map.active_vertex.is_some() {
             Some(EscapeAction::Vertex)
         } else if self.home_map.inline_rename.is_none() {
@@ -226,6 +229,10 @@ impl PendingCanvasInput {
                         app.status_bar_hint = app.align.status_text();
                     }
                     EscapeAction::Capture => app.sketch_cancel(),
+                    EscapeAction::DragCancel => {
+                        app.home_map.held_vertex = None;
+                        app.home_map.select_box = None;
+                    }
                     EscapeAction::Vertex => {
                         // target/cpp-ref/src/app/KaFeatureSelectTool.cpp:164-170 keeps the tool when releasing a picked vertex.
                         app.home_map.active_vertex = None;

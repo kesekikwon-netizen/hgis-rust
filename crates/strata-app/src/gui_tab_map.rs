@@ -76,3 +76,7 @@ mod status_bar_snap_render_tests;
 #[cfg(test)]
 #[path = "parcel_copy_tests.rs"]
 mod parcel_copy_tests;
+
+#[cfg(test)]
+#[path = "map_ux_perf_tests.rs"]
+mod map_ux_perf_tests;
