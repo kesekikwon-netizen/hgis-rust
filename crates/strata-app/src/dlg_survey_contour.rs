@@ -189,7 +189,7 @@ pub(crate) fn render_survey_contour(
                     app.modals.contour_exclude_suspicious,
                 ) {
                     survey_contour_sheet::PreviewPoll::Pending => {
-                        ctx.request_repaint();
+                        ctx.request_repaint_after(std::time::Duration::from_millis(33));
                         survey_contour_sheet::READING.to_owned()
                     }
                     survey_contour_sheet::PreviewPoll::Ready(text) => text,
@@ -230,7 +230,7 @@ pub(crate) fn render_survey_contour(
                 // only after the worker has finished reading it.
                 let busy = preview_pending || survey_contour_job::running_for(&path_for_job);
                 if busy {
-                    ctx.request_repaint();
+                    ctx.request_repaint_after(std::time::Duration::from_millis(33));
                 }
                 let make = ui.add_enabled(path_empty || !busy, make_btn);
                 if make.clicked() {

@@ -130,6 +130,11 @@ pub struct ModalDialogController {
     pub topo_browser_purpose: String,
     pub topo_browser_auto_stopped: bool,
     pub topo_browser_log: Vec<String>,
+    /// Cached checklist evaluation for `ExportSubmitPackage` (`PERF-08`).
+    pub(crate) checklist_cache: Option<crate::modal_export::ChecklistCache>,
+    pub(crate) checklist_recheck_nonce: u64,
+    /// Last submit package outcome shown inside `ExportSubmitPackage` (`C-01`).
+    pub(crate) submit_result_banner: Option<Result<String, String>>,
 }
 
 impl Default for ModalDialogController {
@@ -233,6 +238,16 @@ impl Default for ModalDialogController {
             topo_browser_log: vec![
                 "도엽 확인 — 현재 조사 주변 1:25,000 DXF 도엽을 고릅니다.".to_owned(),
             ],
+            checklist_cache: None,
+            checklist_recheck_nonce: 0,
+            submit_result_banner: None,
         }
+    }
+}
+
+#[cfg(test)]
+impl ModalDialogController {
+    pub(crate) fn checklist_eval_count(&self) -> usize {
+        self.checklist_cache.as_ref().map_or(0, |c| c.eval_count)
     }
 }

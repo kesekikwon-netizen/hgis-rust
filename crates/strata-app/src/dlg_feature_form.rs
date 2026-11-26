@@ -13,13 +13,15 @@ const EDGE: Color32 = Color32::from_rgb(135, 134, 127);
 
 /// 테두리 있는 한 줄 글칸(QLineEdit) — 지금 테마의 egui 글칸은 테두리가 보이지 않는다.
 fn boxed(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
-    egui::Frame::NONE
+    let resp = egui::Frame::NONE
         .stroke(egui::Stroke::new(1.0, EDGE))
         .corner_radius(4.0)
         .inner_margin(egui::Margin::symmetric(6, 3))
         .fill(Color32::WHITE)
         .show(ui, |ui| ui.add(edit.frame(false)))
-        .inner
+        .inner;
+    crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
+    resp
 }
 
 fn word(ui: &mut egui::Ui, text: &str) {
@@ -64,12 +66,11 @@ impl StrataAppState {
     /// 열려 있으면 그린다.
     pub(crate) fn render_feature_form(&mut self, ctx: &egui::Context) {
         let Some(mut form) = self.home_map.feature_form.clone() else { return };
-        let (mut save, mut skip) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         // 연 프레임의 키는 그리기의 것(Enter 로 마침), 목록(▾)이 열려 있으면 Esc 는 목록만 닫는다.
         let list_open = ctx.memory(|m| m.any_popup_open());
-        save &= form.keys_armed && !list_open;
-        skip &= form.keys_armed && !list_open;
+        let was_armed = form.keys_armed;
         form.keys_armed = true;
+        let (mut save, mut skip) = (false, false);
         egui::Window::new("이름·번호")
             .collapsible(false)
             .resizable(false)
@@ -130,6 +131,10 @@ impl StrataAppState {
                     }
                 });
             });
+        if was_armed && !list_open {
+            save |= crate::ime_guard::enter_confirmed(ctx);
+            skip |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
         self.home_map.feature_form = Some(form);
         if skip {
             self.skip_feature_form();

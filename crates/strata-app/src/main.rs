@@ -48,8 +48,8 @@ pub mod verify_harness;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     strata_net::network::apply_startup_args(&args);
-    let app = app_state::StrataAppState::new_startup();
     if args.iter().any(|a| a == "--smoke-quit" || a == "--smoke") {
+        let app = app_state::StrataAppState::new_startup();
         println!("{}", app.smoke_summary());
         let (ok, report) = verify_harness::run_cpp_smoke_suite_report();
         println!("{report}");
@@ -151,7 +151,6 @@ fn main() {
 #[cfg(test)]
 #[path = "tabs_paleo_3d_tests.rs"]
 mod tabs_paleo_3d_tests;
-
 #[cfg(test)]
 #[path = "svg_path_paint_tests.rs"]
 mod svg_path_paint_tests;
@@ -160,6 +159,7 @@ mod basemap_cadastral;
 mod extent_history;
 mod home_connection_model;
 mod home_text;
+mod ime_guard;
 mod map_context_menu_model;
 mod map_wheel_zoom;
 mod status_bar_text;

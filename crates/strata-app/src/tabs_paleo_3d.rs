@@ -1,3 +1,4 @@
+use eframe::egui;
 use strata_paleo::borehole_strata::{decluster_boreholes_by_grid, BoreholeRawInput, StratumLayer};
 use strata_paleo::pipeline::{run_paleo_pipeline, PaleoAnalysisResult};
 use strata_paleo::section_renderer::render_cross_section_rgba;
@@ -6,6 +7,18 @@ use strata_paleo::terrain_edt_tpi::{
 };
 use strata_terrain3d::quadtree_lod::{build_quadtree_patches, QuadPatch};
 use strata_terrain3d::viewport3d_renderer::OrbitCamera3D;
+
+#[derive(Clone, Default)]
+pub(crate) struct PaleoMapTextureCache {
+    pub(crate) key: Option<(u64, bool, [usize; 2])>,
+    pub(crate) handle: Option<egui::TextureHandle>,
+}
+
+impl std::fmt::Debug for PaleoMapTextureCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaleoMapTextureCache").field("key", &self.key).finish_non_exhaustive()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct PaleoTerrain3dTabState {
@@ -18,7 +31,10 @@ pub struct PaleoTerrain3dTabState {
     pub declustered_borehole_count: usize,
     pub geology_feature_count: usize,
     pub camera_3d: OrbitCamera3D,
-    pub last_paleo_output: Option<PaleoAnalysisResult>,
+    last_paleo_output: Option<PaleoAnalysisResult>,
+    pub sample_initialized: bool,
+    pub(crate) paleo_preview_revision: u64,
+    pub(crate) map_preview_texture: PaleoMapTextureCache,
     pub terrain_patches: Vec<QuadPatch>,
     pub cross_section_rgba: Vec<u8>,
     pub imhof_slope_rgba: Vec<u8>,
@@ -32,7 +48,7 @@ pub struct PaleoTerrain3dTabState {
 
 impl Default for PaleoTerrain3dTabState {
     fn default() -> Self {
-        let mut s = Self {
+        Self {
             radius_km: 10.0,
             source_dl_radius_km: 5.0,
             z_exaggeration: 2.0,
@@ -42,19 +58,36 @@ impl Default for PaleoTerrain3dTabState {
             geology_feature_count: 4,
             camera_3d: OrbitCamera3D::default(),
             last_paleo_output: None,
+            sample_initialized: false,
+            paleo_preview_revision: 0,
+            map_preview_texture: PaleoMapTextureCache::default(),
             terrain_patches: Vec::new(),
             cross_section_rgba: Vec::new(),
             imhof_slope_rgba: Vec::new(),
             terrain3d_rgba: Vec::new(),
             last_borehole_maps: None,
             shown_borehole_map_idx: None,
-        };
-        s.run_sample_10km_analysis();
-        s
+        }
     }
 }
 
 impl PaleoTerrain3dTabState {
+    /// Lazily runs the 10km sample analysis once on first Paleo tab visit (PERF-14).
+    pub fn ensure_sample_initialized(&mut self) {
+        if !self.sample_initialized && self.last_paleo_output.is_none() {
+            self.run_sample_10km_analysis();
+        }
+    }
+
+    pub fn last_paleo_output(&self) -> Option<&PaleoAnalysisResult> {
+        self.last_paleo_output.as_ref()
+    }
+
+    pub fn set_paleo_output(&mut self, out: PaleoAnalysisResult) {
+        self.last_paleo_output = Some(out);
+        self.sample_initialized = true;
+        self.paleo_preview_revision = self.paleo_preview_revision.wrapping_add(1);
+    }
     pub fn run_sample_10km_analysis(&mut self) {
         let width = 120usize;
         let height = 84usize;
@@ -243,7 +276,7 @@ impl PaleoTerrain3dTabState {
         self.cross_section_rgba = render_cross_section_rgba(&out.center_cross_section, 320, 120);
         self.terrain_patches =
             build_quadtree_patches([center_xy.0, center_xy.1], width as f64 * cell_size, 2);
-        self.last_paleo_output = Some(out);
+        self.set_paleo_output(out);
         self.rebuild_3d_preview();
     }
 }

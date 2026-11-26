@@ -28,6 +28,42 @@ fn secondary_btn(label: &str) -> egui::Button<'_> {
 
 pub(crate) fn paint_submit_phase(app: &mut StrataAppState, ui: &mut egui::Ui) {
     let Some(phase) = app.submit_phase.clone() else {
+        if let Some(banner) = app.modals.submit_result_banner.clone() {
+            let (bg, border, text) = match &banner {
+                Ok(msg) => (
+                    Color32::from_rgb(240, 253, 244),
+                    Color32::from_rgb(21, 128, 61),
+                    msg.as_str(),
+                ),
+                Err(err) => (
+                    Color32::from_rgb(254, 242, 242),
+                    Color32::from_rgb(185, 28, 28),
+                    err.as_str(),
+                ),
+            };
+            ui.add_space(4.0);
+            egui::Frame::NONE
+                .fill(bg)
+                .stroke(Stroke::new(1.0, border))
+                .corner_radius(5.0)
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(secondary_btn("확인")).clicked() {
+                            app.modals.submit_result_banner = None;
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(text).size(12.0).color(PAPER_INK),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    });
+                });
+            ui.add_space(4.0);
+        }
         return;
     };
     let (bg, border) = match &phase {
@@ -96,10 +132,18 @@ pub(crate) fn paint_submit_phase(app: &mut StrataAppState, ui: &mut egui::Ui) {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui.add(primary_btn("UTF-8")).clicked() {
-                        let _ = app.choose_submit_encoding(SubmitEncoding::Utf8);
+                        if let Err(err) = app.choose_submit_encoding(SubmitEncoding::Utf8) {
+                            if !err.is_empty() && app.modals.submit_result_banner.is_none() {
+                                app.modals.submit_result_banner = Some(Err(err));
+                            }
+                        }
                     }
                     if ui.add(secondary_btn("EUC-KR")).clicked() {
-                        let _ = app.choose_submit_encoding(SubmitEncoding::EucKr);
+                        if let Err(err) = app.choose_submit_encoding(SubmitEncoding::EucKr) {
+                            if !err.is_empty() && app.modals.submit_result_banner.is_none() {
+                                app.modals.submit_result_banner = Some(Err(err));
+                            }
+                        }
                     }
                     if ui.add(secondary_btn("취소")).clicked() {
                         app.cancel_submit_package();

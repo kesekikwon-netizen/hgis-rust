@@ -9,7 +9,7 @@ use crate::tabs_paleo_3d::PaleoTerrain3dTabState;
 impl PaleoTerrain3dTabState {
     pub fn rebuild_3d_preview(&mut self) {
         self.camera_3d.z_exaggeration = self.z_exaggeration;
-        if let Some(ref out) = self.last_paleo_output {
+        if let Some(out) = self.last_paleo_output() {
             self.terrain3d_rgba = render_terrain3d_rgba(
                 &out.z_paleo,
                 out.transform.width,

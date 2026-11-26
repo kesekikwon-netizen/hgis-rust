@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 
-use strata_check_export::checklist_engine::ChecklistEngine;
 use strata_engine::SubmitEncoding;
 
 use crate::app_state::StrataAppState;
@@ -71,23 +70,16 @@ pub(crate) fn package_folder_name(
     name
 }
 
-fn checklist(app: &StrataAppState) -> (usize, String) {
-    let engine = ChecklistEngine::with_default_rules();
-    let results = engine.evaluate(&app.checklist_state());
-    (
-        ChecklistEngine::failed_count(&results, "error"),
-        ChecklistEngine::summary_text(&results),
-    )
-}
-
 impl StrataAppState {
     /// `KaSubmitFlow.cpp:81` — open the review and ask before any folder dialog.
     pub(crate) fn begin_submit_package(&mut self) {
         if self.submit_phase.is_some() {
             return;
         }
+        self.modals.submit_result_banner = None;
         self.modals.active = Some(crate::dialogs_modal::ActiveModalDialog::ExportSubmitPackage);
-        let (errors, summary) = checklist(self);
+        let snap = crate::modal_export::cached_checklist_snapshot(self);
+        let (errors, summary) = (snap.err_cnt, snap.summary_txt.clone());
         self.submit_phase = Some(if errors > 0 {
             SubmitPhase::Errors { errors, summary }
         } else if self.is_dirty {
@@ -138,6 +130,7 @@ impl StrataAppState {
         };
         if save_first && (!self.save_survey_project() || self.is_dirty) {
             self.submit_phase = None;
+            self.modals.submit_result_banner = Some(Err(SAVE_FAILED.to_owned()));
             self.show_status_message(SAVE_FAILED);
             return;
         }

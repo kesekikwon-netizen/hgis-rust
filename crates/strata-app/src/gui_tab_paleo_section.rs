@@ -45,7 +45,7 @@ impl StrataAppState {
                 egui::StrokeKind::Middle,
             );
 
-            if let Some(ref out) = self.paleo_3d.last_paleo_output {
+            if let Some(out) = self.paleo_3d.last_paleo_output() {
                 let cs = &out.center_cross_section;
                 let n = cs.dist_m.len();
                 if n >= 2 && plot.width() > 40.0 && plot.height() > 30.0 {

@@ -36,6 +36,38 @@ pub enum ActiveModalDialog {
     About,
 }
 
+impl ActiveModalDialog {
+    /// True for C++ `QDialog::exec()` / `QMessageBox` blocking dialogs; false for the 9 modeless windows.
+    #[must_use]
+    pub(crate) const fn is_blocking_modal(self) -> bool {
+        match self {
+            Self::NewSurvey
+            | Self::SurveyContour
+            | Self::AccountSettings
+            | Self::ExportSubmitPackage
+            | Self::PaperSetup
+            | Self::HeritageRegionSelect
+            | Self::PaleoSourceDownload
+            | Self::PdfPreparing
+            | Self::ControlPoint
+            | Self::SurveyArea
+            | Self::LineColor
+            | Self::VectorStyle
+            | Self::CadastralStyle
+            | Self::About => true,
+            Self::NgiiTopoDownload
+            | Self::HeritageBrowser
+            | Self::CadastralDownload
+            | Self::DemDownload
+            | Self::DemClass
+            | Self::ReferenceStatus
+            | Self::TrenchGenerator
+            | Self::TopographicImport
+            | Self::CadImportNotice => false,
+        }
+    }
+}
+
 pub use crate::modal_types::{topo_crs_label_ko, topo_default_crs_idx, topo_record_key, TOPO_CRS_CANDIDATES, TOPO_CRS_UNKNOWN};
 pub use crate::modal_types::{ModalDialogController, TopoTableRow};
 
@@ -93,6 +125,7 @@ pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context
     if !open {
         if matches!(kind, ActiveModalDialog::ExportSubmitPackage) {
             app.submit_phase = None;
+            app.modals.submit_result_banner = None;
         }
         app.modals.active = None;
     }

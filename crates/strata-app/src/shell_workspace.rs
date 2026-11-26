@@ -13,6 +13,7 @@ impl StrataAppState {
         let _perf_frame = crate::perf_recorder::begin_frame();
         self.poll_debug_remote_commands(ctx);
         self.prepare_close_prompt(ctx);
+        crate::ime_guard::sync(ctx);
         let pending_input = self.handle_cpp_keyboard_shortcuts(ctx);
         self.remember_map_opacity_focus(ctx);
         self.advance_sheet_pdf(ctx);
@@ -57,7 +58,8 @@ impl StrataAppState {
             let _perf_sb = crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::StatusBar);
             if self.active_tab == MainTab::Home {
                 ui.horizontal_centered(|ui| {
-                    ui.label(egui::RichText::new("먼저 「새 조사」로 오늘 현장을 만드세요.").size(11.5).color(Color32::from_rgb(75, 74, 70)));
+                    let msg = self.home_status_text().to_owned();
+                    ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(Color32::from_rgb(75, 74, 70))).truncate()).on_hover_text(msg);
                     let budget = crate::download_gauge::gauge_title_budget(ui.available_width());
                     self.render_download_gauge(ctx, ui, now, budget);
                 });
@@ -156,10 +158,8 @@ impl StrataAppState {
             .corner_radius(4.0)
             .min_size(Vec2::new(124.0, 22.0));
         if ui.add(crs_btn).clicked() {
-            self.work_crs = match self.work_crs {
-                WorkCrs::Epsg5187 => WorkCrs::Epsg5186,
-                WorkCrs::Epsg5186 => WorkCrs::Epsg5187,
-            };
+            let next = match self.work_crs { WorkCrs::Epsg5187 => WorkCrs::Epsg5186, WorkCrs::Epsg5186 => WorkCrs::Epsg5187 };
+            self.switch_work_crs(next);
         }
         ui.separator();
         let live_scale = if self.active_tab == MainTab::Drawing {

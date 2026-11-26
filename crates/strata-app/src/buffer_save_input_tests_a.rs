@@ -110,7 +110,9 @@ fn buffer_save_input_work_crs_switch_preserves_creation_crs_and_projects_reopen(
         .iter()
         .find(|t| t.layer.features.iter().any(|f| f.attributes.get("note").map(String::as_str) == Some("주변 500m")))
         .expect("saved boundary");
-    assert_eq!(own.srs_id, 5187, "view toggle relabeled saved coordinates without a conversion");
+    // M-01: switching work CRS reprojects in-memory distance_rings through PROJ before saving,
+    // so the saved table uses 5186 with genuinely transformed coordinates (never relabeled raw 5187).
+    assert_eq!(own.srs_id, 5186, "M-01 CRS switch reprojects distance_rings to 5186 via PROJ");
     let tr = strata_engine::Transformer::new(5187, 5186).expect("explicit known CRS route");
     let expected_lines: Vec<_> = ring.lines.iter().map(|line| tr.transform_all(line).expect("known local route")).collect();
     let expected_labels = tr.transform_all(&ring.labels).expect("known local labels");

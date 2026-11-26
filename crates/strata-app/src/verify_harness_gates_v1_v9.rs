@@ -109,12 +109,13 @@ pub(crate) fn push_v1_to_v9_gates(gates: &mut Vec<GateResult>) {
     });
 
     // V6: 반경 10km 4단계 고지형 엔진 및 2D 지층 단면도 RGBA 렌더링
-    let app = StrataAppState::new_startup();
+    let mut app = StrataAppState::new_startup();
+    app.paleo_3d.ensure_sample_initialized();
     let _ = render_cross_section_rgba;
     gates.push(GateResult {
         gate_id: "V6",
         title_ko: "반경 10km 4단계 고지형 분류 및 2D 지층 단면도 렌더링",
-        passed: app.paleo_3d.last_paleo_output.is_some()
+        passed: app.paleo_3d.last_paleo_output().is_some()
             && app.paleo_3d.cross_section_rgba.len() == 320 * 120 * 4,
         detail: format!("section_rgba={}", app.paleo_3d.cross_section_rgba.len()),
     });

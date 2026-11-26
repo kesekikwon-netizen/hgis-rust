@@ -13,10 +13,14 @@ use super::gui_ribbon_consts::{
 impl StrataAppState {
     /// 검색 결과 선택과 실패 안내 모달.
     pub(crate) fn render_region_locator_popup_b(&mut self, ctx: &egui::Context) {
+        let can_esc = !self.close_prompt_open && self.field_error.is_none() && self.save_before.is_none();
         if !self.ribbon.app_bar.search_results_modal.is_empty() {
             let mut close_results = false;
             let mut confirm_idx: Option<usize> = None;
             let hits = self.ribbon.app_bar.search_results_modal.clone();
+            if self.ribbon.app_bar.selected_hit_idx >= hits.len() {
+                self.ribbon.app_bar.selected_hit_idx = 0;
+            }
             egui::Window::new("위치 선택")
                 .collapsible(false)
                 .resizable(false)
@@ -61,6 +65,9 @@ impl StrataAppState {
                         }
                     });
                 });
+            if can_esc && self.ribbon.app_bar.search_error_modal.is_none() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                close_results = true;
+            }
             if let Some(idx) = confirm_idx {
                 if let Some(hit) = hits.get(idx) {
                     self.zoom_to_location_hit(hit);
@@ -93,6 +100,9 @@ impl StrataAppState {
                         }
                     });
                 });
+            if can_esc && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                close_err = true;
+            }
             if close_err {
                 self.ribbon.app_bar.search_error_modal = None;
             }

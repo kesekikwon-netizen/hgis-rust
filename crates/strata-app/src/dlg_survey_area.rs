@@ -23,7 +23,7 @@ impl StrataAppState {
     /// 열려 있으면 그린다.
     pub(crate) fn render_survey_area_setup(&mut self, ctx: &egui::Context) {
         let Some(mut setup) = self.home_map.survey_area_setup.clone() else { return };
-        let (mut start, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        let (mut start, mut cancel) = (false, false);
         egui::Window::new("조사구역 그리기 설정")
             .collapsible(false)
             .resizable(false)
@@ -34,7 +34,8 @@ impl StrataAppState {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.horizontal(|ui| {
                     word(ui, "이름");
-                    ui.add(egui::TextEdit::singleline(&mut setup.name).desired_width(280.0));
+                    let edit = ui.add(egui::TextEdit::singleline(&mut setup.name).desired_width(280.0));
+                    crate::ime_guard::refocus_if_ime_blocked(ctx, &edit);
                 });
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -95,6 +96,8 @@ impl StrataAppState {
                     }
                 });
             });
+        start |= crate::ime_guard::enter_confirmed(ctx);
+        cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
         self.home_map.survey_area_setup = Some(setup);
         if cancel {
             self.home_map.survey_area_setup = None;
