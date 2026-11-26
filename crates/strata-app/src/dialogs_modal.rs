@@ -85,7 +85,36 @@ pub(crate) use crate::modal_style::render_line_color;
 pub(crate) use crate::modal_style_demclass::render_dem_class;
 pub(crate) use crate::modal_survey::render_survey_area;
 
+pub(crate) fn cancel_topo_import_modal_jobs(app: &mut StrataAppState) {
+    app.modals.topo_scan_async.cancel_active();
+    crate::dlg_topographic_import::topo_import_load::cancel_topo_import_job(app);
+}
+
+fn poll_background_jobs(app: &mut StrataAppState, ctx: &egui::Context) {
+    if app.modals.strata3d.poll_for_survey(app.survey_path.as_deref()) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+    }
+    if app.modals.active != Some(ActiveModalDialog::TopographicImport)
+        && crate::dlg_topographic_import::topo_import_load::poll_topo_import_job(app)
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    if app.modals.active != Some(ActiveModalDialog::GeoTiffExporting)
+        && app.modals.geotiff_export.running
+        && app.poll_geotiff_export_job()
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    if app.modals.active != Some(ActiveModalDialog::DemHillshade)
+        && app.modals.dem_hillshade.running
+        && app.poll_dem_hillshade_job()
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+}
+
 pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context) {
+    poll_background_jobs(app, ctx);
     let Some(kind) = app.modals.active else {
         return;
     };
@@ -119,6 +148,9 @@ pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context
         if matches!(kind, ActiveModalDialog::DemHillshade) && app.modals.dem_hillshade.running {
             app.modals.dem_hillshade.cancel.store(true, std::sync::atomic::Ordering::Release);
             return;
+        }
+        if matches!(kind, ActiveModalDialog::TopographicImport) {
+            cancel_topo_import_modal_jobs(app);
         }
         app.modals.active = None;
     }

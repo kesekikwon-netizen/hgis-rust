@@ -50,13 +50,21 @@ pub fn picture_info(path: &Path) -> Result<PictureInfo, EngineError> {
         .as_ref()
         .and_then(crate::spatial_ref_epsg);
     // Retain the persisted work CRS on reload; C++ writes this PRJ (GeorefService.cpp:252-265,304).
+    // A corrupt or unreadable sidecar `.prj` falls back to `epsg: None` instead of failing the raster.
     if epsg.is_none() && path.with_extension("prj").is_file() {
-        let wkt = std::fs::read_to_string(path.with_extension("prj")).map_err(|e| named(path, &e))?;
-        let trimmed = wkt.trim();
-        let parsed = gdal::spatial_ref::SpatialRef::from_esri(trimmed)
-            .or_else(|_| gdal::spatial_ref::SpatialRef::from_wkt(trimmed))
-            .map_err(|e| named(path, &e))?;
-        epsg = crate::spatial_ref_epsg(&parsed);
+        epsg = std::fs::read_to_string(path.with_extension("prj"))
+            .ok()
+            .and_then(|wkt| {
+                let trimmed = wkt.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                gdal::spatial_ref::SpatialRef::from_esri(trimmed)
+                    .or_else(|_| gdal::spatial_ref::SpatialRef::from_wkt(trimmed))
+                    .ok()
+            })
+            .as_ref()
+            .and_then(crate::spatial_ref_epsg);
     }
     Ok(PictureInfo { width, height, bands, transform: dataset.geo_transform().ok(), epsg })
 }

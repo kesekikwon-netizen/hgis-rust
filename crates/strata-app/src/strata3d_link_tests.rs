@@ -11,13 +11,25 @@ use serde_json::{json, Value};
 
 use super::{
     connect_pipe_with_retry, fetch_sheet_with, open_and_evaluate_with, survey_gpkg_from_path,
-    BridgeTransport, Strata3dUiState, NO_SURVEY_MSG,
+    BridgeTransport, LaunchedProcess, Strata3dUiState, TransportError, NO_SURVEY_MSG,
 };
+
+struct DummyProcess;
+impl LaunchedProcess for DummyProcess {
+    fn try_wait_exited(&mut self) -> Result<Option<i32>, String> {
+        Ok(None)
+    }
+    fn kill_and_wait(&mut self) {}
+}
 
 struct MockTransport {
     cmds: Mutex<Vec<String>>,
+    reqs: Mutex<Vec<Value>>,
+    timeouts: Mutex<Vec<(String, Duration)>>,
+    launch_args: Mutex<Vec<Vec<String>>>,
     launches: AtomicUsize,
     hello_ok: bool,
+    hello_after_launch: bool,
     open_ok: bool,
     eval_ok: bool,
     write_png: bool,
@@ -28,8 +40,12 @@ impl Default for MockTransport {
     fn default() -> Self {
         Self {
             cmds: Mutex::new(Vec::new()),
+            reqs: Mutex::new(Vec::new()),
+            timeouts: Mutex::new(Vec::new()),
+            launch_args: Mutex::new(Vec::new()),
             launches: AtomicUsize::new(0),
             hello_ok: true,
+            hello_after_launch: false,
             open_ok: true,
             eval_ok: true,
             write_png: true,
@@ -39,18 +55,20 @@ impl Default for MockTransport {
 }
 
 impl BridgeTransport for MockTransport {
-    fn request(&self, _pipe: &str, req: &Value, _timeout: Duration) -> Result<Value, String> {
+    fn request(&self, _pipe: &str, req: &Value, timeout: Duration) -> Result<Value, TransportError> {
         if !self.delay.is_zero() {
             std::thread::sleep(self.delay);
         }
         let cmd = req.get("cmd").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.cmds.lock().unwrap().push(cmd.clone());
+        self.reqs.lock().unwrap().push(req.clone());
+        self.timeouts.lock().unwrap().push((cmd.clone(), timeout));
         match cmd.as_str() {
             "hello" => {
-                if self.hello_ok {
+                if self.hello_ok || (self.hello_after_launch && self.launches.load(Ordering::Acquire) > 0) {
                     Ok(json!({"ok": true, "protocol": 1}))
                 } else {
-                    Err("strata-3d 에 연결하지 못했습니다".to_owned())
+                    Err(TransportError::Disconnected("strata-3d 에 연결하지 못했습니다".to_owned()))
                 }
             }
             "openSurvey" => {
@@ -82,9 +100,10 @@ impl BridgeTransport for MockTransport {
         }
     }
 
-    fn launch(&self, _exe: &Path, _args: &[String]) -> Result<(), String> {
+    fn launch(&self, _exe: &Path, args: &[String]) -> Result<Box<dyn LaunchedProcess>, TransportError> {
         self.launches.fetch_add(1, Ordering::AcqRel);
-        Ok(())
+        self.launch_args.lock().unwrap().push(args.to_vec());
+        Ok(Box::new(DummyProcess))
     }
 }
 
@@ -204,5 +223,48 @@ fn pipe_busy_231_retries_until_success_and_respects_timeout() {
         Err(std::io::Error::from_raw_os_error(231))
     })
     .unwrap_err();
-    assert!(err.contains("연결하지 못했습니다"), "{err}");
+    assert!(matches!(err, TransportError::PipeBusy(_)), "{err:?}");
+    assert!(err.to_string().contains("연결하지 못했습니다"), "{err}");
+}
+
+#[test]
+fn protocol_payloads_cli_args_precheck_and_cpp_timeouts_match_cpp_ref() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.gpkg");
+    let fake_exe = dir.path().join("strata-3d.exe");
+    std::fs::write(&fake_exe, b"").unwrap();
+
+    // Missing gpkg must fail before launching or calling hello (Strata3dLink.cpp:124).
+    let pre_t = MockTransport { hello_ok: false, hello_after_launch: true, ..Default::default() };
+    let r_miss = open_and_evaluate_with(&pre_t, "custom-pipe", Some(&fake_exe), &missing);
+    assert!(!r_miss.ok);
+    assert_eq!(pre_t.launches.load(Ordering::Acquire), 0, "must not launch when gpkg missing");
+    assert!(pre_t.cmds.lock().unwrap().is_empty(), "must not send hello when gpkg missing");
+
+    let gpkg = dir.path().join("survey.gpkg");
+    std::fs::write(&gpkg, b"gpkg").unwrap();
+    let t = MockTransport { hello_ok: false, hello_after_launch: true, ..Default::default() };
+    let r = open_and_evaluate_with(&t, "custom-pipe", Some(&fake_exe), &gpkg);
+    assert!(r.ok, "{}", r.error);
+    let launched = t.launch_args.lock().unwrap().clone();
+    assert_eq!(
+        launched,
+        vec![vec!["--no-initial-scene".to_owned(), "--bridge-pipe".to_owned(), "custom-pipe".to_owned()]],
+        "must pass --no-initial-scene and separate --bridge-pipe <pipe>"
+    );
+    let reqs = t.reqs.lock().unwrap().clone();
+    let open_req = reqs.iter().find(|v| v.get("cmd") == Some(&json!("openSurvey"))).unwrap();
+    assert_eq!(open_req.get("gpkg").and_then(Value::as_str), Some(gpkg.to_string_lossy().as_ref()));
+    assert!(open_req.get("path").is_none(), "must use 'gpkg' key, not 'path'");
+    let eval_req = reqs.iter().find(|v| v.get("cmd") == Some(&json!("evaluate"))).unwrap();
+    assert_eq!(eval_req.get("target").and_then(Value::as_str), Some("survey"));
+
+    let timeouts = t.timeouts.lock().unwrap().clone();
+    assert!(timeouts.iter().any(|(c, d)| c == "openSurvey" && *d == Duration::from_secs(300)));
+    assert!(timeouts.iter().any(|(c, d)| c == "evaluate" && *d == Duration::from_secs(120)));
+
+    let png = dir.path().join("s.png");
+    let rs = fetch_sheet_with(&t, "custom-pipe", &png, None);
+    assert!(rs.ok, "{}", rs.error);
+    assert!(t.timeouts.lock().unwrap().iter().any(|(c, d)| c == "renderSheet" && *d == Duration::from_secs(180)));
 }

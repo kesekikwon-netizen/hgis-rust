@@ -81,6 +81,9 @@ fn target_cell_side(
     down: usize,
     carried: [f64; 4],
 ) -> Result<f64, EngineError> {
+    if across == 0 || down == 0 {
+        return Err(EngineError("empty elevation raster".to_owned()));
+    }
     if crs.is_projected() && target.is_projected() {
         let mut side = gt[1].min(-gt[5]);
         let (src_u, dst_u) = (crs.linear_units(), target.linear_units());
@@ -105,9 +108,6 @@ fn target_cell_side(
         if side.is_finite() && side > 0.0 {
             return Ok(side);
         }
-    }
-    if across == 0 || down == 0 {
-        return Err(EngineError("empty elevation raster".to_owned()));
     }
     let fallback = ((carried[2] - carried[0]) / across as f64)
         .min((carried[3] - carried[1]) / down as f64);
@@ -149,6 +149,9 @@ pub fn check_elevation_file(file: &Path) -> Result<(), EngineError> {
 /// larger than any DEM of a survey's surroundings.
 pub fn read_elevation_grid(files: &[PathBuf], target_epsg: u32, z_factor: f64) -> Result<ElevationGrid, EngineError> {
     let mut target = SpatialRef::from_epsg(target_epsg)?;
+    if !target.is_projected() {
+        return Err(EngineError(format!("target CRS EPSG:{target_epsg} is not projected")));
+    }
     target.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
     let mut sources = Vec::with_capacity(files.len());
     let (mut bounds, mut cell) = ([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], f64::INFINITY);

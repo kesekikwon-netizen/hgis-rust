@@ -41,7 +41,9 @@ pub(crate) fn render_topographic_import(
         ((vis_w - modal_w) * 0.5).max(16.0),
         ((vis_h - modal_h) * 0.5).max(16.0),
     );
-    if app.modals.poll_topo_scan() {
+    let scan_busy = app.modals.poll_topo_scan();
+    let import_busy = topo_import_load::poll_topo_import_job(app);
+    if scan_busy || import_busy {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
     // Cached rows rebuilt only when topo_records changes (PERF-16(2)).

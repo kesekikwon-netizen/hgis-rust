@@ -141,3 +141,50 @@ fn hillshade_output_path_avoids_overwrites_and_cancel_leaves_no_file() {
     let second = hillshade_output_path(&dem, Some(&survey));
     assert_eq!(second, dir.path().join("조사").join("지형분석").join("site_hillshade_2.tif"));
 }
+
+/// P2-4: missing geotransform, non-finite options/geotransform, and exhausted output limit fail closed.
+#[test]
+fn missing_geotransform_and_invalid_options_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let no_gt = dir.path().join("no_gt.tif");
+    let drv = DriverManager::get_driver_by_name("GTiff").expect("GTiff");
+    {
+        let ds = drv.create_with_band_type::<f32, _>(&no_gt, 8, 8, 1).unwrap();
+        let mut band = ds.rasterband(1).unwrap();
+        band.write((0, 0), (8, 8), &mut Buffer::new((8, 8), vec![10.0_f32; 64])).unwrap();
+    }
+    let out = dir.path().join("out_no_gt.tif");
+    let cancel = AtomicBool::new(false);
+    assert!(
+        run_hillshade_file(&no_gt, &out, &HillshadeOptions::default(), None, &cancel).is_err(),
+        "missing geo_transform must fail instead of falling back to 1m"
+    );
+
+    let dem = dir.path().join("valid.tif");
+    write_dem_tif(&dem, 8, 8, 5187, [200_000.0, 1.0, 0.0, 500_000.0, 0.0, -1.0], |x, _| x as f32);
+    let bad_opt = HillshadeOptions { z_factor: f64::NAN, ..HillshadeOptions::default() };
+    assert!(
+        run_hillshade_file(&dem, &dir.path().join("nan.tif"), &bad_opt, None, &cancel).is_err(),
+        "NaN z_factor must fail closed"
+    );
+    let neg_z = HillshadeOptions { z_factor: 0.0, ..HillshadeOptions::default() };
+    assert!(
+        run_hillshade_file(&dem, &dir.path().join("zero_z.tif"), &neg_z, None, &cancel).is_err(),
+        "non-positive z_factor must fail closed"
+    );
+    // Rotated geotransform and non-finite geotransform fail closed.
+    assert!(super::validate::validate_geo_transform([0.0, 1.0, 0.2, 0.0, 0.0, -1.0]).is_err());
+    assert!(super::validate::validate_geo_transform([f64::NAN, 1.0, 0.0, 0.0, 0.0, -1.0]).is_err());
+
+    // Exhausted output suffix limit returns Err instead of colliding with an existing file.
+    let survey = dir.path().join("survey").join("s.gpkg");
+    let out_dir = dir.path().join("survey").join("지형분석");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    std::fs::write(out_dir.join("valid_hillshade.tif"), b"1").unwrap();
+    std::fs::write(out_dir.join("valid_hillshade_2.tif"), b"2").unwrap();
+    std::fs::write(out_dir.join("valid_hillshade_3.tif"), b"3").unwrap();
+    assert!(
+        super::validate::hillshade_output_path_bounded(&dem, Some(&survey), 3).is_err(),
+        "exceeding output suffix cap must return Err"
+    );
+}

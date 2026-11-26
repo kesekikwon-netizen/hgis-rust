@@ -90,11 +90,14 @@ pub(crate) fn build_map_export_snapshot(
     }
     let vp = app.home_map.viewport;
     let [sw, sh] = vp.screen_size_px;
+    if !sw.is_finite() || !sh.is_finite() || sw <= 0.0 || sh <= 0.0 {
+        return Err("현재 지도 화면 크기가 올바르지 않아 GeoTIFF를 내보낼 수 없습니다.".to_owned());
+    }
     let scale = f64::from(dpi) / 96.0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let width = (sw.max(1.0) * scale).round() as usize;
+    let width = (sw * scale).round() as usize;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let height = (sh.max(1.0) * scale).round() as usize;
+    let height = (sh * scale).round() as usize;
     if width == 0
         || height == 0
         || width > MAX_GEOTIFF_SIDE

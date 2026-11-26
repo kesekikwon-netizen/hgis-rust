@@ -1,4 +1,4 @@
-//! D3-12 DEM hillshade file dialog and background runner
+//! D3-12 DEM hillshade file dialog state and background runner
 //! (`target/cpp-ref/src/app/MainWindow.cpp:1707-1774`, `src/core/DemHillshadeFile.cpp:51-138`).
 
 use std::path::{Path, PathBuf};
@@ -6,13 +6,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
-use strata_engine::{hillshade_output_path, run_hillshade_file, HillshadeMode, HillshadeOptions};
+use strata_engine::{run_hillshade_file, try_hillshade_output_path, HillshadeMode, HillshadeOptions};
 use strata_types::crs::CrsCode;
 
 use crate::app_state::picture_layers::{picture_layer_of, PICTURE_PREFIX};
+use crate::app_state::user_error::FieldError;
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::{render_strata_modal_header, ActiveModalDialog};
+use crate::dialogs_modal::ActiveModalDialog;
+
+#[path = "dlg_dem_hillshade_ui.rs"]
+mod ui;
+
+pub(crate) use ui::render_dem_hillshade;
 
 const HILLSHADE_TITLE: &str = "음영기복";
 const HILLSHADE_LOADED_MSG: &str = "음영기복을 참조 지도에 올렸습니다.";
@@ -29,6 +34,7 @@ pub struct DemHillshadeState {
     pub cancel: Arc<AtomicBool>,
     pub pick_path_override: Option<PathBuf>,
     pub save_path_override: Option<PathBuf>,
+    started_survey: Option<PathBuf>,
     rx: Option<Receiver<Result<PathBuf, String>>>,
 }
 
@@ -45,6 +51,7 @@ impl Default for DemHillshadeState {
             cancel: Arc::new(AtomicBool::new(false)),
             pick_path_override: None,
             save_path_override: None,
+            started_survey: None,
             rx: None,
         }
     }
@@ -73,6 +80,7 @@ impl Clone for DemHillshadeState {
             cancel: Arc::new(AtomicBool::new(false)),
             pick_path_override: self.pick_path_override.clone(),
             save_path_override: self.save_path_override.clone(),
+            started_survey: None,
             rx: None,
         }
     }
@@ -109,6 +117,7 @@ impl StrataAppState {
         hs.z_factor = 1.0;
         hs.running = false;
         hs.status.clear();
+        hs.started_survey = None;
         hs.rx = None;
         self.modals.active = Some(ActiveModalDialog::DemHillshade);
     }
@@ -126,7 +135,40 @@ impl StrataAppState {
         let out_path = if let Some(custom) = self.modals.dem_hillshade.save_path_override.take() {
             custom
         } else {
-            hillshade_output_path(&dem_path, self.survey_path.as_deref())
+            let default_out = match try_hillshade_output_path(&dem_path, self.survey_path.as_deref()) {
+                Ok(p) => p,
+                Err(err) => {
+                    self.modals.dem_hillshade.status = err.0.clone();
+                    self.warn_field(FieldError::warn(
+                        "지형분석",
+                        "음영기복 저장 경로를 만들지 못했습니다.",
+                        &err.0,
+                        "기존 음영기복 출력 파일을 정리하거나 다른 이름으로 저장하세요.",
+                    ));
+                    return;
+                }
+            };
+            // MainWindow.cpp:1748-1753 — with no open survey, let the user confirm where to save.
+            if self.survey_path.is_none() {
+                let mut picker = rfd::FileDialog::new()
+                    .set_title("음영기복 저장")
+                    .add_filter("GeoTIFF (*.tif)", &["tif", "tiff"]);
+                if let Some(dir) = default_out.parent().filter(|d| d.is_dir()) {
+                    picker = picker.set_directory(dir);
+                }
+                if let Some(name) = default_out.file_name().and_then(|n| n.to_str()) {
+                    picker = picker.set_file_name(name);
+                }
+                let Some(mut chosen) = picker.save_file() else {
+                    return;
+                };
+                if chosen.extension().is_none() {
+                    chosen.set_extension("tif");
+                }
+                chosen
+            } else {
+                default_out
+            }
         };
         let opts = HillshadeOptions {
             mode: self.modals.dem_hillshade.mode,
@@ -147,12 +189,25 @@ impl StrataAppState {
         let hs = &mut self.modals.dem_hillshade;
         hs.running = true;
         hs.cancel = cancel;
+        hs.started_survey = self.survey_path.clone();
         hs.rx = Some(rx);
         hs.status = "음영기복 GeoTIFF를 생성하는 중…".to_owned();
     }
 
     /// Polls the hillshade worker; returns `true` while still running.
     pub(crate) fn poll_dem_hillshade_job(&mut self) -> bool {
+        if self.modals.dem_hillshade.running
+            && self.modals.dem_hillshade.started_survey != self.survey_path
+        {
+            self.modals.dem_hillshade.cancel.store(true, Ordering::Release);
+            self.modals.dem_hillshade.running = false;
+            self.modals.dem_hillshade.rx = None;
+            self.modals.dem_hillshade.started_survey = None;
+            if self.modals.active == Some(ActiveModalDialog::DemHillshade) {
+                self.modals.active = None;
+            }
+            return false;
+        }
         let Some(rx) = self.modals.dem_hillshade.rx.as_ref() else {
             return false;
         };
@@ -160,6 +215,7 @@ impl StrataAppState {
             Ok(Ok(out_path)) => {
                 self.modals.dem_hillshade.running = false;
                 self.modals.dem_hillshade.rx = None;
+                self.modals.dem_hillshade.started_survey = None;
                 let work_epsg = CrsCode::from(self.work_crs).epsg_number();
                 let key = format!("{PICTURE_PREFIX}{HILLSHADE_TITLE}");
                 if let Some((layer, _)) = picture_layer_of(&out_path, key, work_epsg) {
@@ -180,6 +236,7 @@ impl StrataAppState {
             Ok(Err(err)) => {
                 self.modals.dem_hillshade.running = false;
                 self.modals.dem_hillshade.rx = None;
+                self.modals.dem_hillshade.started_survey = None;
                 self.modals.dem_hillshade.status = err.clone();
                 self.show_status_message(err);
                 false
@@ -188,94 +245,11 @@ impl StrataAppState {
             Err(TryRecvError::Disconnected) => {
                 self.modals.dem_hillshade.running = false;
                 self.modals.dem_hillshade.rx = None;
+                self.modals.dem_hillshade.started_survey = None;
                 self.modals.dem_hillshade.status = "음영기복 생성 작업이 중단되었습니다.".to_owned();
                 false
             }
         }
-    }
-}
-
-pub(crate) fn render_dem_hillshade(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
-    let running = app.poll_dem_hillshade_job();
-    if app.modals.active != Some(ActiveModalDialog::DemHillshade) {
-        *open = false;
-        return;
-    }
-    let mut start_clicked = false;
-    let mut cancel_clicked = false;
-    let size = [460.0_f32.min(ctx.screen_rect().width() - 32.0), 270.0];
-    egui::Modal::new(egui::Id::new("ka_modal_dem_hillshade"))
-        .backdrop_color(Color32::from_black_alpha(70))
-        .frame(egui::Frame::window(&ctx.style()))
-        .show(ctx, |ui| {
-            ui.set_width(size[0]);
-            render_strata_modal_header(ui, "지형분석 — DEM 음영기복 만들기", open);
-            ui.label(
-                egui::RichText::new(format!("DEM: {}", app.modals.dem_hillshade.dem_path.display()))
-                    .size(11.5)
-                    .color(Color32::from_rgb(90, 88, 82)),
-            );
-            ui.add_space(6.0);
-            ui.add_enabled_ui(!running, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("방식:");
-                    ui.radio_value(&mut app.modals.dem_hillshade.mode, HillshadeMode::Multi, "다중광원");
-                    ui.radio_value(&mut app.modals.dem_hillshade.mode, HillshadeMode::Single, "단방향");
-                });
-                let single = app.modals.dem_hillshade.mode == HillshadeMode::Single;
-                ui.add_enabled_ui(single, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("방위각 (0~360°):");
-                        ui.add(egui::DragValue::new(&mut app.modals.dem_hillshade.azimuth_deg).range(0.0..=360.0).speed(1.0));
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.label("고도각 (1~90°):");
-                    ui.add(egui::DragValue::new(&mut app.modals.dem_hillshade.altitude_deg).range(1.0..=90.0).speed(1.0));
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Z 계수 (0.01~50):");
-                    ui.add(egui::DragValue::new(&mut app.modals.dem_hillshade.z_factor).range(0.01..=50.0).speed(0.1));
-                });
-            });
-            if !app.modals.dem_hillshade.status.is_empty() {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(&app.modals.dem_hillshade.status)
-                        .size(11.5)
-                        .color(Color32::from_rgb(70, 68, 62)),
-                );
-            }
-            ui.add_space(10.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let close_lbl = if running { "취소" } else { "닫기" };
-                let close_btn = egui::Button::new(close_lbl)
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142)))
-                    .corner_radius(5.0)
-                    .min_size(Vec2::new(64.0, 28.0));
-                cancel_clicked = ui.add(close_btn).clicked();
-                let run_btn = egui::Button::new(egui::RichText::new("음영 만들기").color(Color32::WHITE).strong())
-                    .fill(Color32::from_rgb(181, 87, 58))
-                    .corner_radius(5.0)
-                    .min_size(Vec2::new(110.0, 28.0));
-                start_clicked = ui.add_enabled(!running, run_btn).clicked();
-            });
-        });
-    if start_clicked {
-        app.start_dem_hillshade_job();
-    }
-    if cancel_clicked || !*open {
-        if app.modals.dem_hillshade.running {
-            *open = true;
-            app.modals.dem_hillshade.cancel.store(true, Ordering::Release);
-            app.modals.dem_hillshade.status = "음영기복 생성을 취소하는 중…".to_owned();
-        } else {
-            *open = false;
-        }
-    }
-    if app.modals.dem_hillshade.running {
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 

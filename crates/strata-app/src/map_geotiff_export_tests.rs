@@ -112,3 +112,65 @@ fn cancel_leaves_no_output_or_temp_files() {
     let leftovers: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
     assert!(leftovers.is_empty(), "temp files must be cleaned up");
 }
+
+#[test]
+fn zero_or_non_finite_viewport_fails_closed() {
+    for bad_size in [[0.0, 64.0], [64.0, 0.0], [-10.0, 64.0], [f64::NAN, 64.0], [64.0, f64::INFINITY]] {
+        let mut app = sample_app_with_survey_polygon();
+        app.home_map.viewport.screen_size_px = bad_size;
+        let err = build_map_export_snapshot(&app, 96.0).unwrap_err();
+        assert!(
+            err.contains("화면 크기"),
+            "viewport {bad_size:?} must fail closed on screen size before clamping, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn survey_switch_during_geotiff_export_discards_stale_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = sample_app_with_survey_polygon();
+    app.survey_path = Some(dir.path().join("survey_a.gpkg"));
+    app.start_geotiff_export_job(dir.path().join("no_such_dir").join("a.tif"), 96.0);
+    app.survey_path = Some(dir.path().join("survey_b.gpkg"));
+    for _ in 0..100 {
+        if !app.poll_geotiff_export_job() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.field_error.is_none(), "stale failure from survey A must not warn in survey B");
+    assert!(!app.modals.geotiff_export.running);
+}
+
+#[test]
+fn export_failure_shows_warn_field_while_cancel_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = sample_app_with_survey_polygon();
+    // Snapshot failure (invalid DPI) triggers 3-part warn_field.
+    app.start_geotiff_export_job(dir.path().join("bad_dpi.tif"), 0.0);
+    assert!(app.field_error.is_some(), "snapshot failure must call warn_field");
+
+    // Worker failure (missing parent dir) triggers 3-part warn_field.
+    app.field_error = None;
+    app.start_geotiff_export_job(dir.path().join("no_such_dir").join("fail.tif"), 96.0);
+    for _ in 0..200 {
+        if !app.poll_geotiff_export_job() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.field_error.is_some(), "worker export failure must call warn_field");
+
+    // User cancellation must NOT trigger warn_field.
+    app.field_error = None;
+    app.start_geotiff_export_job(dir.path().join("cancel_ok.tif"), 96.0);
+    app.modals.geotiff_export.cancel.store(true, std::sync::atomic::Ordering::Release);
+    for _ in 0..200 {
+        if !app.poll_geotiff_export_job() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.field_error.is_none(), "user cancellation must not trigger warn_field: {:?}", app.field_error);
+}

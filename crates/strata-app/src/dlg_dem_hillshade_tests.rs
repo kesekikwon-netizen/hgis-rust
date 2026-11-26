@@ -80,3 +80,64 @@ fn hillshade_generates_file_and_loads_reference_layer_named_hillshade() {
         Some("음영기복을 참조 지도에 올렸습니다.")
     );
 }
+
+#[test]
+fn survey_switch_during_hillshade_discards_stale_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let survey_a = dir.path().join("조사A").join("a.gpkg");
+    let survey_b = dir.path().join("조사B").join("b.gpkg");
+    std::fs::create_dir_all(survey_a.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(survey_b.parent().unwrap()).unwrap();
+    std::fs::write(&survey_a, b"").unwrap();
+    std::fs::write(&survey_b, b"").unwrap();
+    let dem = dir.path().join("dem_5187.tif");
+    write_fixture_dem(&dem, 5187, [200_000.0, 1.0, 0.0, 500_000.0, 0.0, -1.0]);
+
+    let mut app = StrataAppState::new_startup();
+    app.survey_path = Some(survey_a);
+    app.open_dem_hillshade_for_file(dem);
+    app.start_dem_hillshade_job();
+    // Switch active survey while worker is in flight.
+    app.survey_path = Some(survey_b);
+    for _ in 0..200 {
+        if !app.poll_dem_hillshade_job() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        !app.left_layers.entries.iter().any(|e| e.label_ko == "음영기복"),
+        "stale hillshade from survey A must not pollute survey B"
+    );
+    assert!(app.pictures.layers.is_empty());
+}
+
+#[test]
+fn escape_key_closes_idle_hillshade_modal() {
+    let dir = tempfile::tempdir().unwrap();
+    let dem = dir.path().join("dem_esc.tif");
+    write_fixture_dem(&dem, 5187, [200_000.0, 1.0, 0.0, 500_000.0, 0.0, -1.0]);
+
+    let mut app = StrataAppState::new_startup();
+    app.open_dem_hillshade_for_file(dem);
+    let ctx = eframe::egui::Context::default();
+    let mut raw = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(1000.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    raw.events.push(eframe::egui::Event::Key {
+        key: eframe::egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    let mut open = true;
+    let _ = ctx.run(raw, |ctx| {
+        crate::dialogs_modal::dlg_dem_hillshade::render_dem_hillshade(&mut app, ctx, &mut open);
+    });
+    assert!(!open, "Escape key must close idle hillshade modal");
+}

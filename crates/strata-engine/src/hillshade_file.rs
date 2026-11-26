@@ -7,20 +7,23 @@
 //! match bit-for-bit.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gdal::raster::{Buffer, RasterCreationOptions};
 use gdal::{Dataset, DriverManager};
 
 use crate::EngineError;
 
+#[path = "hillshade_validate.rs"]
+mod validate;
+
+pub use validate::try_hillshade_output_path;
+
 /// Target cell budget per strip (`DemHillshadeFile.cpp:14`).
 const STRIP_CELLS: usize = 4 * 1024 * 1024;
 /// Mean metres per degree of latitude (WGS84 / GDAL `gdaldem -s 111120`..`111320` convention).
 const METRES_PER_DEGREE: f64 = 111_320.0;
 const MULTI_AZIMUTHS: [f64; 4] = [225.0, 270.0, 315.0, 360.0];
-
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Hillshade lighting mode (`DemAnalyzer.h:10`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,25 +49,11 @@ impl Default for HillshadeOptions {
 }
 
 /// Computes a non-overwriting output path (`DemHillshadeFile.cpp:128-138`).
+/// Prefer `try_hillshade_output_path` when failing closed above 9999 is required.
 #[must_use]
 pub fn hillshade_output_path(dem_path: &Path, survey_path: Option<&Path>) -> PathBuf {
-    let stem = dem_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("DEM");
-    let dir = match survey_path.and_then(Path::parent) {
-        Some(survey_dir) if !survey_dir.as_os_str().is_empty() => survey_dir.join("지형분석"),
-        _ => dem_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf(),
-    };
-    let mut candidate = dir.join(format!("{stem}_hillshade.tif"));
-    for n in 2..10_000_u32 {
-        if !candidate.exists() {
-            break;
-        }
-        candidate = dir.join(format!("{stem}_hillshade_{n}.tif"));
-    }
-    candidate
+    try_hillshade_output_path(dem_path, survey_path)
+        .unwrap_or_else(|_| validate::fallback_unique_path(dem_path, survey_path))
 }
 
 #[allow(clippy::float_cmp)]
@@ -155,16 +144,6 @@ fn shade_strip(
     strip
 }
 
-fn temp_sibling_path(out_path: &Path) -> PathBuf {
-    let parent = out_path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let pid = std::process::id();
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    parent.join(format!(".ka-hillshade-{pid}-{seq}.tif"))
-}
-
 fn build_hillshade_temp(
     dem_path: &Path,
     temp_path: &Path,
@@ -178,7 +157,10 @@ fn build_hillshade_temp(
     if source.raster_count() == 0 || w < 3 || h < 3 {
         return Err(EngineError("DEM에 음영을 계산할 칸이 부족합니다.".to_owned()));
     }
-    let gt = source.geo_transform().unwrap_or([0.0, 1.0, 0.0, 0.0, 0.0, -1.0]);
+    let gt = source
+        .geo_transform()
+        .map_err(|_| EngineError("DEM 좌표 변환(GeoTransform) 정보가 없어 음영을 계산할 수 없습니다.".to_owned()))?;
+    let gt = validate::validate_geo_transform(gt)?;
     let wkt = source.projection();
     let is_geographic = source.spatial_ref().ok().is_some_and(|srs| srs.is_geographic());
     let src_band = source
@@ -266,6 +248,7 @@ pub fn run_hillshade_file(
     if cancel.load(Ordering::Acquire) {
         return Err(EngineError("음영기복 생성을 취소했습니다.".to_owned()));
     }
+    validate::validate_options(opt)?;
     if std::fs::canonicalize(dem_path).ok().is_some_and(|src| std::fs::canonicalize(out_path).ok().as_ref() == Some(&src)) {
         return Err(EngineError("원본 DEM 파일에는 음영기복을 덮어쓸 수 없습니다.".to_owned()));
     }
@@ -274,7 +257,7 @@ pub fn run_hillshade_file(
             EngineError("음영 GeoTIFF 저장 폴더를 만들지 못했습니다.".to_owned())
         })?;
     }
-    let temp_path = temp_sibling_path(out_path);
+    let temp_path = validate::temp_sibling_path(out_path);
     let built = build_hillshade_temp(dem_path, &temp_path, opt, strip_rows, cancel);
     if let Err(err) = built {
         let _ = std::fs::remove_file(&temp_path);

@@ -45,9 +45,12 @@ ui.horizontal(|ui| {
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if ui.button("닫기").clicked() {
+            app.modals.topo_scan_async.cancel_active();
+            super::topo_import_load::cancel_topo_import_job(app);
             app.modals.active = None;
         }
         if ui.button("색인 취소").clicked() {
+            super::topo_import_load::cancel_topo_import_job(app);
             app.modals.cancel_topo_scan();
             app.modals.active = None;
         }
@@ -61,10 +64,11 @@ ui.horizontal(|ui| {
         .fill(Color32::from_rgb(181, 87, 58))
         .corner_radius(6.0)
         .min_size(Vec2::new(210.0, 32.0));
-        let can_add = !rows.is_empty() && !app.modals.topo_scan_running();
+        let busy = app.modals.topo_scan_running() || app.modals.topo_scan_async.import_job.running;
+        let can_add = !rows.is_empty() && !busy;
         if ui.add_enabled(can_add, add_btn).clicked() {
-            // KaTopographicImportDialog.cpp:524-610 — 실제 SHP/DXF/GPKG 좌표 변환·적재.
-            super::topo_import_load::import_selected_topo_records(app);
+            // KaTopographicImportDialog.cpp:524-610 — 비동기 SHP/DXF/GPKG 좌표 변환·적재.
+            super::topo_import_load::start_topo_import_async(app);
         }
     });
 });

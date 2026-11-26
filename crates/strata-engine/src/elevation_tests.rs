@@ -258,3 +258,20 @@ fn epsg4326_dem_opens_into_projected_work_crs() {
     assert!(grid.height >= 16 && grid.height <= 60, "reasonable projected height: {}", grid.height);
     assert!(grid.heights.iter().any(|z| z.is_finite() && *z > 100.0));
 }
+
+/// P2-3: geographic target CRS is rejected and zero-size rasters fail before `transform_coords`.
+#[test]
+fn geographic_target_crs_and_zero_dimension_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("dem_5179.img");
+    write_dem(&file, ORIGIN, |_, _| 100.0);
+    let err = read_elevation_grid(&[file], 4326, 1.0).unwrap_err();
+    assert!(err.0.contains("projected"), "expected projected CRS error, got: {}", err.0);
+
+    let src = SpatialRef::from_epsg(5179).unwrap();
+    let dst = SpatialRef::from_epsg(5187).unwrap();
+    let to = gdal::spatial_ref::CoordTransform::new(&src, &dst).unwrap();
+    let gt = [ORIGIN[0], CELL, 0.0, ORIGIN[1], 0.0, -CELL];
+    let zero_err = super::target_cell_side(&src, &dst, &to, gt, 0, 10, [0.0, 0.0, 100.0, 100.0]).unwrap_err();
+    assert!(zero_err.0.contains("empty"), "expected empty raster error, got: {}", zero_err.0);
+}

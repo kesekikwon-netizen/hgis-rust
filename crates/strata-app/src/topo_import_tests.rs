@@ -156,3 +156,69 @@ fn real_shp_and_dxf_import_loads_layers_into_dynamic_work_crs() {
     assert!(has_ref_file, "imported GPKG files must exist on disk");
     let _ = AtomicBool::new(false);
 }
+
+#[test]
+fn reimporting_same_record_and_after_crs_change_succeeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let shp = dir.path().join("A0010000.shp");
+    write_test_shp(&shp, 5187);
+
+    let mut app = StrataAppState::new_startup();
+    app.work_crs = WorkCrs::Epsg5187;
+    app.survey_path = Some(dir.path().join("survey.gpkg"));
+    app.modals.rescan_topo_folder(dir.path());
+    app.modals.topo_row_checks.fill(true);
+
+    import_selected_topo_records(&mut app);
+    assert_eq!(app.modals.topo_imported_count, 1);
+
+    // Re-import the exact same item with the same CRS.
+    import_selected_topo_records(&mut app);
+    assert_eq!(app.modals.topo_imported_count, 1, "re-import failed: {}", app.modals.topo_status_text);
+
+    // Change source CRS in combo and re-import again.
+    let choices = app.modals.cached_topo_table_rows()[0].choices.len();
+    let other_idx = (1..choices)
+        .find(|&i| i != app.modals.topo_row_crs_idx[0])
+        .expect("alternate CRS choice");
+    app.modals.topo_row_crs_idx[0] = other_idx;
+    import_selected_topo_records(&mut app);
+    assert_eq!(app.modals.topo_imported_count, 1, "re-import after CRS change failed: {}", app.modals.topo_status_text);
+}
+
+#[test]
+fn partial_failure_preserves_individual_error_reasons_in_warn_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let shp = dir.path().join("A0010000.shp");
+    write_test_shp(&shp, 5187);
+
+    let mut app = StrataAppState::new_startup();
+    app.work_crs = WorkCrs::Epsg5187;
+    app.survey_path = Some(dir.path().join("survey.gpkg"));
+    app.modals.rescan_topo_folder(dir.path());
+    // Inject a second broken NGI record to trigger partial failure.
+    app.modals.topo_records.push(Record {
+        source: dir.path().join("broken.ngi").to_string_lossy().into_owned(),
+        layer_name: "BROKEN".to_owned(),
+        cad_layer: String::new(),
+        display_name: "손상도엽".to_owned(),
+        crs_auth_id: "EPSG:5187".to_owned(),
+        extent: Some(Extent { min_x: 0.0, min_y: 0.0, max_x: 10.0, max_y: 10.0 }),
+        category: strata_net::topographic_catalog::Category::Road,
+        review_reason: None,
+        missing_prj: false,
+    });
+    app.modals.topo_row_checks.push(true);
+    app.modals.topo_row_crs_idx.push(1);
+    app.modals.topo_row_already_loaded.push(false);
+    app.modals.topo_scan_async.mark_records_changed();
+    app.modals.topo_row_checks.fill(true);
+
+    import_selected_topo_records(&mut app);
+    assert_eq!(app.modals.topo_imported_count, 1);
+    let err_text = app.field_error_text();
+    assert!(
+        err_text.contains("NGI"),
+        "partial failure must preserve specific error reason in warn_field, got: {err_text:?}"
+    );
+}

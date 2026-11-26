@@ -103,3 +103,16 @@ fn esri_prj_sidecar_without_epsg_authority_is_identified() {
     let info = picture_info(&jpg).expect("picture info");
     assert_eq!(info.epsg, Some(5187), "ESRI .prj sidecar without AUTHORITY must resolve to EPSG:5187");
 }
+
+/// P2-2: a corrupt `.prj` sidecar must not fail `picture_info`; it falls back to `epsg: None`.
+#[test]
+fn corrupt_prj_sidecar_falls_back_to_none_epsg() {
+    let dir = tempfile::tempdir().unwrap();
+    let jpg = copy_as(&memory_picture(None, None), "JPEG", &dir.path().join("bad_prj.jpg"));
+    std::fs::write(dir.path().join("bad_prj.jgw"), "1.0\n0.0\n0.0\n-1.0\n200000.5\n599999.5\n").unwrap();
+    std::fs::write(dir.path().join("bad_prj.prj"), "NOT VALID WKT {{{{").unwrap();
+
+    let info = picture_info(&jpg).expect("corrupt .prj must fall back cleanly");
+    assert_eq!(info.epsg, None);
+    assert!(info.transform.is_some());
+}

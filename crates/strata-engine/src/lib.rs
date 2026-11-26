@@ -49,7 +49,10 @@ pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent,
 #[cfg(feature = "gdal")]
 pub use elevation::{check_elevation_file, read_elevation_grid, ElevationGrid};
 #[cfg(feature = "gdal")]
-pub use hillshade_file::{hillshade_output_path, run_hillshade_file, HillshadeMode, HillshadeOptions};
+pub use hillshade_file::{
+    hillshade_output_path, run_hillshade_file, try_hillshade_output_path, HillshadeMode,
+    HillshadeOptions,
+};
 #[cfg(feature = "gdal")]
 pub use map_geotiff::{write_map_geotiff, MapGeoTiffSpec, MAX_GEOTIFF_PIXELS, MAX_GEOTIFF_SIDE};
 #[cfg(feature = "gdal")]
@@ -90,12 +93,55 @@ impl From<geos::Error> for EngineError {
 }
 
 #[cfg(feature = "gdal")]
+fn towgs84_params(srs: &gdal::spatial_ref::SpatialRef) -> Option<[f64; 7]> {
+    let mut vals = [0.0_f64; 7];
+    let mut found = false;
+    for (i, slot) in vals.iter_mut().enumerate() {
+        if let Ok(Some(raw)) = srs.get_attr_value("TOWGS84", i) {
+            if let Ok(parsed) = raw.parse::<f64>() {
+                *slot = parsed;
+                found = true;
+            }
+        }
+    }
+    found.then_some(vals)
+}
+
+#[cfg(feature = "gdal")]
 fn same_tm_params(a: &gdal::spatial_ref::SpatialRef, b: &gdal::spatial_ref::SpatialRef) -> bool {
     let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(y.abs()).max(1.0);
-    let Ok(a_sm) = a.semi_major() else { return false };
-    let Ok(b_sm) = b.semi_major() else { return false };
+    if a.is_projected() != b.is_projected() || a.is_geographic() != b.is_geographic() {
+        return false;
+    }
+    let (Ok(a_sm), Ok(b_sm)) = (a.semi_major(), b.semi_major()) else { return false };
+    let (Ok(a_smin), Ok(b_smin)) = (a.semi_minor(), b.semi_minor()) else { return false };
     if !close(a_sm, b_sm) {
         return false;
+    }
+    let inv_flat = |sm: f64, smin: f64| {
+        if (sm - smin).abs() <= 1e-12 { 0.0 } else { sm / (sm - smin) }
+    };
+    if !close(inv_flat(a_sm, a_smin), inv_flat(b_sm, b_smin)) {
+        return false;
+    }
+    let (a_u, b_u) = (a.linear_units(), b.linear_units());
+    if !(a_u.is_finite() && b_u.is_finite() && a_u > 0.0 && b_u > 0.0 && close(a_u, b_u)) {
+        return false;
+    }
+    let pm = |s: &gdal::spatial_ref::SpatialRef| {
+        s.get_attr_value("PRIMEM", 1)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    if !close(pm(a), pm(b)) {
+        return false;
+    }
+    match (towgs84_params(a), towgs84_params(b)) {
+        (Some(av), Some(bv)) if !av.iter().zip(bv).all(|(&x, y)| close(x, y)) => return false,
+        (Some(v), None) | (None, Some(v)) if v.iter().any(|&x| x.abs() > 1e-6) => return false,
+        _ => {}
     }
     for param in [
         "central_meridian",
@@ -128,6 +174,7 @@ pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u3
             .then(|| s.auth_code().ok())
             .flatten()
             .and_then(|code| u32::try_from(code).ok())
+            .filter(|&code| code > 0)
     };
     if let Some(code) = read(srs) {
         return Some(code);
@@ -154,10 +201,9 @@ pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u3
         let probe_name = probe.name();
         for code in KNOWN_EPSG {
             if let Ok(cand) = SpatialRef::from_epsg(code) {
-                let same_named = probe_name.is_some()
-                    && probe_name == cand.name()
-                    && same_tm_params(probe, &cand);
-                if *probe == cand || same_named {
+                let params_match = same_tm_params(probe, &cand);
+                let same_named = probe_name.is_some() && probe_name == cand.name() && params_match;
+                if (*probe == cand && params_match) || same_named {
                     return Some(code);
                 }
             }
@@ -165,3 +211,7 @@ pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u3
     }
     None
 }
+
+#[cfg(all(test, feature = "gdal"))]
+#[path = "spatial_ref_epsg_tests.rs"]
+mod spatial_ref_epsg_tests;

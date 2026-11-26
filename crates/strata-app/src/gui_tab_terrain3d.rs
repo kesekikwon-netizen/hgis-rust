@@ -19,7 +19,7 @@ impl StrataAppState {
     /// Left `terrain3dPanel` (`target/cpp-ref/src/app/KaTerrain3dStudio.cpp:84-126`) and right
     /// `KaTerrain3dView` (`target/cpp-ref/src/app/KaTerrain3dStudio.cpp:127-136`) without a scene.
     pub(crate) fn render_terrain3d_tab_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        if self.modals.strata3d.poll() {
+        if self.modals.strata3d.poll_for_survey(self.survey_path.as_deref()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
         egui::SidePanel::left("ka_terrain3d_left_panel")
@@ -151,7 +151,13 @@ impl StrataAppState {
                         let pdf = png.with_extension("pdf");
                         let pipe = strata3d_link::pipe_name();
                         let transport = std::sync::Arc::new(strata3d_link::WindowsPipeTransport);
-                        self.modals.strata3d.start_sheet_with(pipe, png, pdf, transport);
+                        self.modals.strata3d.start_sheet_for_survey(
+                            self.survey_path.as_deref(),
+                            pipe,
+                            png,
+                            pdf,
+                            transport,
+                        );
                     }
                 }
                 if !self.modals.strata3d.status.is_empty() {

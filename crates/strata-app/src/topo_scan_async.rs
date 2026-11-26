@@ -22,6 +22,7 @@ pub(crate) struct TopoScanAsyncState {
     records_rev: u64,
     cache_rev: u64,
     rebuild_count: usize,
+    pub(crate) import_job: crate::dlg_topographic_import::topo_import_load::TopoImportAsyncState,
 }
 
 impl Default for TopoScanAsyncState {
@@ -37,6 +38,7 @@ impl Default for TopoScanAsyncState {
             records_rev: 1,
             cache_rev: 0,
             rebuild_count: 0,
+            import_job: crate::dlg_topographic_import::topo_import_load::TopoImportAsyncState::default(),
         }
     }
 }
@@ -64,6 +66,7 @@ impl Clone for TopoScanAsyncState {
             records_rev: self.records_rev,
             cache_rev: self.cache_rev,
             rebuild_count: self.rebuild_count,
+            import_job: crate::dlg_topographic_import::topo_import_load::TopoImportAsyncState::default(),
         }
     }
 }

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,10 +14,12 @@ use serde_json::Value;
 mod pipe;
 
 #[cfg(test)]
-pub use pipe::connect_pipe_with_retry;
 pub use pipe::{
-    fetch_sheet_with, find_executable, open_and_evaluate_with, pipe_name, survey_gpkg_from_path,
-    WindowsPipeTransport,
+    build_launch_command, connect_pipe_with_retry, fetch_sheet_with, open_and_evaluate_with,
+};
+pub use pipe::{
+    fetch_sheet_with_timeouts, find_executable, open_and_evaluate_with_timeouts, pipe_name,
+    survey_gpkg_from_path, BridgeTimeouts, LaunchedProcess, TransportError, WindowsPipeTransport,
 };
 
 /// Default Windows Named Pipe name (`Strata3dLink.cpp:20`).
@@ -51,16 +54,41 @@ pub enum BridgeAction {
 
 /// Injectable transport for deterministic unit tests without spawning external processes.
 pub trait BridgeTransport: Send + Sync {
-    fn request(&self, pipe: &str, req: &Value, timeout: Duration) -> Result<Value, String>;
-    fn launch(&self, exe: &Path, args: &[String]) -> Result<(), String>;
+    fn request(&self, pipe: &str, req: &Value, timeout: Duration) -> Result<Value, TransportError>;
+    fn request_with_cancel(
+        &self,
+        pipe: &str,
+        req: &Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, TransportError> {
+        if cancel.load(Ordering::Acquire) {
+            return Err(TransportError::Disconnected("strata-3d 연동을 취소했습니다.".to_owned()));
+        }
+        self.request(pipe, req, timeout)
+    }
+    fn launch(&self, exe: &Path, args: &[String]) -> Result<Box<dyn LaunchedProcess>, TransportError>;
 }
 
 /// UI bridge state stored in `ModalDialogController` (avoids editing `tabs_paleo_3d.rs` / `app_state.rs`).
-#[derive(Default)]
 pub struct Strata3dUiState {
     pub busy: bool,
     pub status: String,
+    cancel: Arc<AtomicBool>,
+    started_survey: Option<PathBuf>,
     rx: Option<(BridgeAction, Receiver<Outcome>)>,
+}
+
+impl Default for Strata3dUiState {
+    fn default() -> Self {
+        Self {
+            busy: false,
+            status: String::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            started_survey: None,
+            rx: None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Strata3dUiState {
@@ -74,11 +102,18 @@ impl std::fmt::Debug for Strata3dUiState {
 
 impl Clone for Strata3dUiState {
     fn clone(&self) -> Self {
-        Self { busy: false, status: self.status.clone(), rx: None }
+        Self {
+            busy: false,
+            status: self.status.clone(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            started_survey: None,
+            rx: None,
+        }
     }
 }
 
 impl Strata3dUiState {
+    /// Polls without survey-change isolation (kept for standalone unit tests).
     pub fn poll(&mut self) -> bool {
         let Some((action, rx)) = self.rx.as_ref() else {
             return false;
@@ -88,6 +123,7 @@ impl Strata3dUiState {
             Ok(outcome) => {
                 self.rx = None;
                 self.busy = false;
+                self.started_survey = None;
                 self.status = format_outcome(action, &outcome);
                 false
             }
@@ -95,10 +131,23 @@ impl Strata3dUiState {
             Err(TryRecvError::Disconnected) => {
                 self.rx = None;
                 self.busy = false;
+                self.started_survey = None;
                 self.status = "strata-3d 연동 실패: 작업 스레드가 종료되었습니다.".to_owned();
                 false
             }
         }
+    }
+
+    /// Polls with survey-change isolation: discards stale results if `current_survey` changed.
+    pub fn poll_for_survey(&mut self, current_survey: Option<&Path>) -> bool {
+        if self.busy && self.started_survey.as_deref() != current_survey {
+            self.cancel.store(true, Ordering::Release);
+            self.rx = None;
+            self.busy = false;
+            self.started_survey = None;
+            return false;
+        }
+        self.poll()
     }
 
     /// Starts `openAndEvaluate` off the UI thread (`KaStrata3dLink.cpp:45-64`).
@@ -116,11 +165,22 @@ impl Strata3dUiState {
             self.status = NO_SURVEY_MSG.to_owned();
             return false;
         };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
         self.busy = true;
+        self.cancel = cancel;
+        self.started_survey = survey_path.map(Path::to_path_buf);
         self.status = "strata-3d 연결 중…".to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let outcome = open_and_evaluate_with(transport.as_ref(), &pipe, exe.as_deref(), &gpkg);
+            let outcome = open_and_evaluate_with_timeouts(
+                transport.as_ref(),
+                &pipe,
+                exe.as_deref(),
+                &gpkg,
+                BridgeTimeouts::default(),
+                &cancel_bg,
+            );
             let _ = tx.send(outcome);
         });
         self.rx = Some((BridgeAction::Open, rx));
@@ -128,8 +188,21 @@ impl Strata3dUiState {
     }
 
     /// Starts `fetchSheet` off the UI thread (`KaStrata3dLink.cpp:66-82`).
+    #[cfg(test)]
     pub fn start_sheet_with(
         &mut self,
+        pipe: String,
+        png: PathBuf,
+        pdf: PathBuf,
+        transport: Arc<dyn BridgeTransport>,
+    ) -> bool {
+        self.start_sheet_for_survey(None, pipe, png, pdf, transport)
+    }
+
+    /// Starts `fetchSheet` off the UI thread tagged with the current `survey_path`.
+    pub fn start_sheet_for_survey(
+        &mut self,
+        survey_path: Option<&Path>,
         pipe: String,
         png: PathBuf,
         pdf: PathBuf,
@@ -138,11 +211,22 @@ impl Strata3dUiState {
         if self.busy {
             return false;
         }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
         self.busy = true;
+        self.cancel = cancel;
+        self.started_survey = survey_path.map(Path::to_path_buf);
         self.status = "strata-3d 도면 생성 중…".to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let outcome = fetch_sheet_with(transport.as_ref(), &pipe, &png, Some(&pdf));
+            let outcome = fetch_sheet_with_timeouts(
+                transport.as_ref(),
+                &pipe,
+                &png,
+                Some(&pdf),
+                BridgeTimeouts::default(),
+                &cancel_bg,
+            );
             let _ = tx.send(outcome);
         });
         self.rx = Some((BridgeAction::Sheet, rx));
@@ -181,3 +265,7 @@ pub fn format_outcome(action: BridgeAction, r: &Outcome) -> String {
 #[cfg(test)]
 #[path = "strata3d_link_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "strata3d_resolve_tests.rs"]
+mod resolve_tests;
