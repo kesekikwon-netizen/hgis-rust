@@ -134,7 +134,8 @@ fn drawing_slider_changes_the_remembered_picture_and_redraws_its_cache() {
     assert!((app.rail_opacity(A) - row(&app, A)).abs() < 1e-6);
     assert_eq!(row(&app, B), 1.0);
     assert_eq!(row(&app, "조사구역"), 1.0);
-    assert!(picture(&app, "picture:field").cache_epoch >= 1, "picture cache was not dropped");
+    // PERF-10: opacity uses GPU vertex alpha only and must not drop the picture texture cache.
+    assert_eq!(picture(&app, "picture:field").cache_epoch, 0, "opacity change must not drop picture cache");
     assert_eq!(picture(&app, "picture:1970").cache_epoch, 0);
     assert!(app.drawing.map_cache_epoch >= 1, "layout cache was not dropped");
     assert_eq!(app.drawing.sheet_center, Some([250_000.0, 400_000.0]));
@@ -148,7 +149,8 @@ fn drawing_slider_changes_the_remembered_picture_and_redraws_its_cache() {
     paint(&mut app, &ctx, vec![Event::PointerMoved(to)]);
     paint(&mut app, &ctx, vec![press(to, false)]);
     assert_eq!(picture(&app, "picture:field").brightness, 153, "0.8 on −255..255 is 153");
-    assert!(picture(&app, "picture:field").cache_epoch > epoch, "brightness did not redraw the cache");
+    assert_eq!(picture(&app, "picture:field").cache_epoch, epoch, "brightness drag must keep existing texture while debouncing");
+    assert!(picture(&app, "picture:field").has_pending_brightness(), "brightness must schedule debounced worker refresh");
     assert_eq!(picture(&app, "picture:1970").brightness, 0);
     map_untouched(&app, opacity, bright, basemap_opacity, basemap_bright);
 }

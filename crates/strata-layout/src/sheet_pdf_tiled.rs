@@ -111,15 +111,20 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
         }
     }
     // Include '…' so TrueType metrics and glyph outline are always embedded for right-elided text.
-    let face = font::embed_face(
+    let Some(face) = font::embed_face(
         sheet_runs
             .iter()
             .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
             .flat_map(|r| r.text.chars())
             .chain(std::iter::once('…')),
-    );
+    )
+    .filter(|f| !f.ttf.is_empty()) else {
+        return Err(StrataError::Export(
+            "PDF 한글 글꼴을 불러오거나 포함하지 못했습니다.".to_owned(),
+        ));
+    };
     for (_, runs) in &mut page_parts {
-        marks::elide_runs(runs, face.as_ref());
+        marks::elide_runs(runs, Some(&face));
     }
     if is_cancelled(cancel) {
         return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
@@ -129,8 +134,7 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
         .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
         .map(|r| Run { size: r.size, x: r.x, y: r.y, max_width_pt: None, text: r.text.clone() })
         .collect();
-    let assigned = face.as_ref().map(|f| f.cid.clone()).unwrap_or_default();
-    let (cids, cmap) = encode::unicode_map(&all_runs, &assigned);
+    let (cids, cmap) = encode::unicode_map(&all_runs, &face.cid);
     append_runs(&mut sheet_body, &sheet_runs, &cids);
     let image = doc.map_jpeg.filter(|bytes| !bytes.is_empty());
     if image.is_some() {
@@ -143,10 +147,8 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
         );
         sheet_body = format!("q {x:.2} {y:.2} {w:.2} {h:.2} re W n q {w:.2} 0 0 {h:.2} {x:.2} {y:.2} cm /Im0 Do Q Q\n{sheet_body}");
     }
-    let (family, widths, ttf) = match &face {
-        Some(f) => (f.family.clone(), encode::width_array(&f.width), Some(f.ttf.clone())),
-        None => ("Malgun Gothic".to_owned(), String::new(), None),
-    };
+    let family = &face.family;
+    let widths = encode::width_array(&face.width);
     let base = family.replace(' ', "");
     // Object layout: 1=Catalog, 2=Pages, 3=Type0, 4=CIDFont, 5=FontDescriptor, 6=ToUnicode, 7=FontFile2.
     let mut objects = vec![
@@ -156,7 +158,7 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
         format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /CIDToGIDMap /Identity {widths} >>").into_bytes(),
         format!("<< /Type /FontDescriptor /FontName /{base} /FontFamily ({family}) /Flags 32 /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>").into_bytes(),
         encode::stream_obj(&cmap),
-        encode::stream_bytes(ttf.as_deref().unwrap_or(&[])),
+        encode::stream_bytes(&face.ttf),
     ];
     let form_xobj = if let Some(jpeg) = image {
         objects.push(encode::image_obj_bytes(jpeg, doc.map_jpeg_px));

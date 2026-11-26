@@ -8,14 +8,17 @@
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::Instant;
 
-use eframe::egui::{self, Color32, ColorImage, Rect, TextureOptions};
+use eframe::egui::{self, Rect};
 
-use crate::gui_tab_map::w2s;
+use crate::ref_vector::cache::{evict_hidden_over_budget, paint_slot, RefCachePolicy, RefSlot, SlotCache};
 use crate::ref_vector::data::{LoadSpec, Look};
-use crate::ref_vector::elevation::{load, render, Drawn};
+use crate::ref_vector::elevation::{load, Drawn};
 use crate::ref_vector::labels::Runner;
-use crate::ref_vector::raster::{Raster, RasterView};
+
+#[path = "ref_vector_cache.rs"]
+pub(crate) mod cache;
 
 #[path = "ref_vector_clip.rs"]
 pub(crate) mod clip;
@@ -62,31 +65,24 @@ enum Shapes {
     Failed,
 }
 
-struct Picture {
-    view: RasterView,
-    texture: egui::TextureHandle,
-    /// The look it was made in: once the layer has another, it serves only until the next one is there.
-    look: Look,
-}
-
-/// A picture being made: the view and the look it is made for, and where it arrives with the seconds it took.
-type Drawing = (RasterView, Look, Receiver<(Option<Raster>, f32)>);
-
 struct Layer {
     key: String,
     spec: LoadSpec,
     shapes: Shapes,
-    picture: Option<Picture>,
-    drawing: Option<Drawing>,
-    /// A view no picture could be made for: it is not asked for again in every frame.
-    failed: Option<RasterView>,
+    slots: [SlotCache; 2],
     /// Name-column text and the provider encoding it was read with (`setProviderEncoding`, LayerOps.cpp:480).
     label_names: Option<(String, Vec<String>)>,
 }
 
 impl Layer {
     fn new(key: String, spec: LoadSpec) -> Self {
-        Self { key, spec, shapes: Shapes::Wanted, picture: None, drawing: None, failed: None, label_names: None }
+        Self {
+            key,
+            spec,
+            shapes: Shapes::Wanted,
+            slots: [SlotCache::default(), SlotCache::default()],
+            label_names: None,
+        }
     }
 }
 
@@ -98,12 +94,13 @@ pub(crate) struct RefVectorLayers {
     labels: labels::Labels,
     /// The world box of the map as it was painted last (`[min x, min y, max x, max y]`, work CRS).
     pub(crate) map_box: Option<[f64; 4]>,
+    policy: RefCachePolicy,
 }
 
 impl Default for RefVectorLayers {
     fn default() -> Self {
         let runner: Runner = Arc::new(|work| drop(std::thread::spawn(work)));
-        Self { layers: Vec::new(), runner, pictures_made: 0, labels: labels::Labels::default(), map_box: None }
+        Self { layers: Vec::new(), runner, pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: RefCachePolicy::default() }
     }
 }
 
@@ -117,7 +114,7 @@ impl std::fmt::Debug for RefVectorLayers {
 impl Clone for RefVectorLayers {
     fn clone(&self) -> Self {
         let layers = self.layers.iter().map(|l| Layer::new(l.key.clone(), l.spec.clone())).collect();
-        Self { layers, runner: Arc::clone(&self.runner), pictures_made: 0, labels: labels::Labels::default(), map_box: None }
+        Self { layers, runner: Arc::clone(&self.runner), pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: self.policy.clone() }
     }
 }
 
@@ -140,7 +137,10 @@ impl RefVectorLayers {
 
     /// Whether a layer is still being read or drawn (the scripted screenshots wait for it).
     pub(crate) fn is_busy(&self) -> bool {
-        self.labels.is_busy() || self.layers.iter().any(|l| matches!(l.shapes, Shapes::Loading(_)) || l.drawing.is_some())
+        self.labels.is_busy()
+            || self.layers.iter().any(|l| {
+                matches!(l.shapes, Shapes::Loading(_)) || l.slots.iter().any(|s| s.drawing.is_some())
+            })
     }
 
     /// The box of what a layer draws in the work CRS, once it is read (「선택한 레이어로 이동」).
@@ -167,9 +167,11 @@ impl RefVectorLayers {
     /// relief is read again (its light is made when it is read).
     pub(crate) fn set_look(&mut self, key: &str, look: Look) {
         if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key && l.spec.look != look) {
-            // Only the colours of heights are made for every picture; all else is made when the file is read.
             if !matches!(look, Look::Heights { .. }) {
                 layer.shapes = Shapes::Wanted;
+            }
+            for slot in &mut layer.slots {
+                slot.failed = None;
             }
             layer.spec.look = look;
         }
@@ -199,20 +201,34 @@ impl RefVectorLayers {
         }
     }
 
-    /// Lets go of what is in memory for layers without a row (`rows`) and of the pictures of unchecked ones.
+    /// Drops memory for removed rows (`!rows`), cancels in-flight jobs for unchecked rows, and keeps
+    /// hidden textures within the LRU byte budget (PERF-10).
     fn release(&mut self, rows: &[&str], shown: &[&str]) {
         for layer in &mut self.layers {
             if !rows.contains(&layer.key.as_str()) {
-                (layer.shapes, layer.picture, layer.drawing) = (Shapes::Wanted, None, None);
+                layer.shapes = Shapes::Wanted;
+                for slot in &mut layer.slots {
+                    slot.clear_all();
+                }
             } else if !shown.contains(&layer.key.as_str()) {
-                (layer.picture, layer.drawing) = (None, None);
+                for slot in &mut layer.slots {
+                    slot.drawing = None;
+                }
             }
         }
+        let mut refs: Vec<(&str, &mut [SlotCache; 2])> = self
+            .layers
+            .iter_mut()
+            .map(|l| (l.key.as_str(), &mut l.slots))
+            .collect();
+        evict_hidden_over_budget(&mut refs, shown, self.policy.hidden_budget_bytes);
     }
 
-    #[allow(clippy::too_many_arguments)] // a view of the map is made of this many things
-    fn paint(&mut self, key: &str, ctx: &egui::Context, p: &egui::Painter, rect: Rect, vp: &strata_canvas2d::viewport::ViewportTransform, opacity: f32, paper_zoom: f32) -> Painted {
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&mut self, key: &str, slot_kind: RefSlot, ctx: &egui::Context, p: &egui::Painter, rect: Rect, vp: &strata_canvas2d::viewport::ViewportTransform, opacity: f32, paper_zoom: f32) -> Painted {
         let mut painted = Painted::default();
+        let slot_idx = slot_kind.index();
+        let rest_decision = self.policy.observe_rest(slot_kind, ctx, rect, vp);
         let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) else {
             return painted;
         };
@@ -220,7 +236,7 @@ impl RefVectorLayers {
             let (send, receive) = channel();
             let (spec, wake) = (layer.spec.clone(), ctx.clone());
             (self.runner)(Box::new(move || {
-                let started = std::time::Instant::now();
+                let started = Instant::now();
                 let read = load(&spec);
                 let _ = send.send((read, started.elapsed().as_secs_f32()));
                 wake.request_repaint();
@@ -243,45 +259,28 @@ impl RefVectorLayers {
         let Shapes::Ready(data) = &layer.shapes else {
             return painted;
         };
-        // Twice at most: with work that runs at once, the picture asked for below is there in the same frame.
-        let scale = ctx.pixels_per_point();
-        for _ in 0..2 {
-            match layer.drawing.as_ref().map(|(_, _, receive)| receive.try_recv()) {
-                Some(Ok((Some(raster), secs))) => {
-                    painted.drawn = Some((raster.view.width, raster.view.height, secs));
-                    let image = ColorImage::from_rgba_premultiplied([raster.view.width as usize, raster.view.height as usize], &raster.rgba);
-                    let texture = ctx.load_texture(format!("ref-vector-{key}"), image, TextureOptions::LINEAR);
-                    let look = layer.drawing.take().map_or_else(|| layer.spec.look.clone(), |(_, look, _)| look);
-                    layer.picture = Some(Picture { view: raster.view, texture, look });
-                    self.pictures_made += 1;
-                }
-                Some(Ok((None, _)) | Err(TryRecvError::Disconnected)) => layer.failed = layer.drawing.take().map(|(asked, _, _)| asked),
-                Some(Err(TryRecvError::Empty)) | None => {}
-            }
-            let (wanted, map) = view::wanted_view(rect, vp, scale, ctx.input(|i| i.max_texture_side), paper_zoom);
-            let fresh = layer.picture.as_ref().is_some_and(|pic| pic.look == layer.spec.look && view::covers(&pic.view, &wanted, &map));
-            let hopeless = layer.failed.as_ref().is_some_and(|failed| failed.same_as(&wanted));
-            if fresh || hopeless || layer.drawing.is_some() {
-                break;
-            }
-            let (send, receive) = channel();
-            let (shapes, look, wake) = (data.clone(), layer.spec.look.clone(), ctx.clone());
-            let made_in = look.clone();
-            (self.runner)(Box::new(move || {
-                let started = std::time::Instant::now();
-                let picture = render(&shapes, &look, wanted);
-                let _ = send.send((picture, started.elapsed().as_secs_f32()));
-                wake.request_repaint();
-            }));
-            layer.drawing = Some((wanted, made_in, receive));
+        let touch = self.policy.next_tick();
+        let (drawn, made, painted_any) = paint_slot(
+            &mut layer.slots[slot_idx],
+            key,
+            slot_kind,
+            data,
+            &layer.spec.look,
+            &self.runner,
+            rest_decision,
+            touch,
+            ctx,
+            p,
+            rect,
+            vp,
+            opacity,
+            paper_zoom,
+        );
+        painted.drawn = drawn;
+        if made {
+            self.pictures_made += 1;
         }
-        if let Some(pic) = &layer.picture {
-            let world = pic.view.world();
-            let on_screen = Rect::from_min_max(w2s(rect, vp, [world[0], world[3]]), w2s(rect, vp, [world[2], world[1]]));
-            // The picture is premultiplied: fading multiplies every channel.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let tint = Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8);
-            p.image(pic.texture.id(), on_screen, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+        if painted_any {
             painted.labelled = layer.spec.label.as_ref().map(|look| labels::source(key, &layer.spec, look));
         }
         painted

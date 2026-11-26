@@ -6,14 +6,25 @@
 //! (filemanager.cpp `pj_open_lib_internal`: `PROJ_DATA` 환경 변수 → 실행 파일 기준 `..\share\proj` →
 //! 빌드 폴더) 없을 때 안에 든 것을 쓴다. `PROJ_DATA` 를 따르는 것은 QGIS 와 같다.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use proj::{Proj, ProjBuilder};
 
 use crate::EngineError;
 
-/// EPSG 좌표계 둘 사이의 변환기. 만들기가 비싸므로 한 번 만들어 여러 점에 쓴다.
-#[derive(Debug)]
+/// Maximum cached `(from_epsg, to_epsg)` PROJ transforms per thread.
+const MAX_CACHED_PAIRS: usize = 128;
+
+thread_local! {
+    static TRANSFORMER_CACHE: RefCell<HashMap<(u32, u32), Rc<Proj>>> = RefCell::new(HashMap::new());
+}
+
+/// EPSG 좌표계 둘 사이의 변환기. 스레드 로컬 캐시로 반복 `proj.db` 조회를 피한다.
+#[derive(Debug, Clone)]
 pub struct Transformer {
-    proj: Proj,
+    proj: Rc<Proj>,
 }
 
 impl Transformer {
@@ -22,9 +33,20 @@ impl Transformer {
     /// # Errors
     /// PROJ 가 변환을 만들지 못함(좌표계를 모름, proj.db 없음 등).
     pub fn new(from_epsg: u32, to_epsg: u32) -> Result<Self, EngineError> {
-        let proj = ProjBuilder::new()
+        let key = (from_epsg, to_epsg);
+        if let Some(proj) = TRANSFORMER_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+            return Ok(Self { proj });
+        }
+        let built = ProjBuilder::new()
             .proj_known_crs(&format!("EPSG:{from_epsg}"), &format!("EPSG:{to_epsg}"), None)
             .map_err(|e| EngineError(e.to_string()))?;
+        let proj = Rc::new(built);
+        TRANSFORMER_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if map.len() < MAX_CACHED_PAIRS {
+                map.insert(key, Rc::clone(&proj));
+            }
+        });
         Ok(Self { proj })
     }
 
@@ -44,6 +66,16 @@ impl Transformer {
     pub fn transform_all(&self, points: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, EngineError> {
         points.iter().map(|p| self.transform(*p)).collect()
     }
+
+    #[cfg(test)]
+    pub(crate) fn same_cached_proj(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.proj, &other.proj)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn cached_pair_count() -> usize {
+    TRANSFORMER_CACHE.with(|cache| cache.borrow().len())
 }
 
 /// Where a coordinate system is meant to be used, as the EPSG data in PROJ has it: `[west, south, east,

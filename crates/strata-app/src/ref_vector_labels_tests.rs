@@ -60,7 +60,7 @@ fn frame(labels: &mut Labels, ctx: &egui::Context, vp: &ViewportTransform, sourc
 }
 
 /// The symbol of each unit is written in the middle of the unit, in the C++ look: 8 pt of Qt (10.67 points
-/// here) in 40/40/40, with a white edge of 0.6 mm at alpha 220 written 24 times around the letters.
+/// here) in 40/40/40, with a white edge of 0.6 mm at alpha 220 written 8 times around the letters (PERF-04).
 #[test]
 fn labels_are_written_where_the_engine_placed_them_in_the_cpp_look() {
     let dir = tempfile::tempdir().unwrap();
@@ -87,7 +87,7 @@ fn labels_are_written_where_the_engine_placed_them_in_the_cpp_look() {
         assert!(corner.x < middle.x && middle.x - corner.x < 20.0 && corner.y < middle.y && middle.y - corner.y < 12.0, "{corner:?} for {middle:?}");
     }
     let edge = frame(&mut labels, &ctx, &vp, vec![source.clone()], &runner, Color32::from_rgba_premultiplied(220, 220, 220, 220));
-    assert_eq!(edge.len(), 48);
+    assert_eq!(edge.len(), 16);
     let furthest = edge.iter().map(|at| (*at - written[0]).length().min((*at - written[1]).length())).fold(0.0, f32::max);
     assert!((furthest - 0.6 * 96.0 / 25.4).abs() < 0.01, "{furthest}");
     assert_eq!(asked.load(Ordering::SeqCst), 1, "a still view is asked once");

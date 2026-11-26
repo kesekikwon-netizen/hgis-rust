@@ -37,7 +37,12 @@ impl PixelView {
                 brightness: 0,
                 cache_epoch: 0,
                 shown: None,
+                shown_brightness: 0,
                 reading: None,
+                read_gen: 0,
+                pending_brightness_at: None,
+                failed: None,
+                spawn_count: 0,
             },
             centre: [layer.size[0] as f64 * 0.5, layer.size[1] as f64 * 0.5],
             zoom: 1.0,
@@ -68,8 +73,8 @@ impl PixelView {
             let shrink = (MOST_SIDE as f64 / (window[2].max(window[3]) as f64 * density)).min(1.0);
             let size = [((window[2] as f64 * density * shrink).ceil() as usize).max(1), ((window[3] as f64 * density * shrink).ceil() as usize).max(1)];
             let wanted = Wanted { window, size };
-            if self.error.is_none() && self.reader.reading.is_none() && !self.reader.serves(&wanted) {
-                self.reader.start_reading(wanted);
+            if self.error.is_none() && !self.reader.is_failed_for_current() && self.reader.reading.is_none() && !self.reader.serves(&wanted) {
+                self.reader.start_reading(wanted, ctx.clone());
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
         }

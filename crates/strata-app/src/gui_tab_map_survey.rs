@@ -7,7 +7,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use eframe::egui::{self, text::LayoutJob, Align, Color32, FontFamily, FontId, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 use geo::TriangulateEarcut;
 
 use strata_canvas2d::viewport::ViewportTransform;
@@ -16,6 +16,7 @@ use strata_types::crs::CrsCode;
 
 use crate::app_state::StrataAppState;
 use crate::survey_paint_layers::{
+    cache::{bbox_intersects, cached_label_galley, fill_shape_from_projected, point_in_ring, project_triangulation, square_caps},
     line_length, paint_order, point_along, PaintFeature, PaintLayer, PaintPart,
 };
 use crate::survey_style::{
@@ -25,7 +26,7 @@ use crate::survey_style::{
     MARKER_OUTLINE_MM,
 };
 
-use super::gui_tab_map_geom::w2s;
+use super::gui_tab_map_geom::{s2w, w2s};
 use super::gui_tab_map_survey_labels::{label_bounds, paint_placed_labels, place_labels, rotate, LabelDraw, LabelReq};
 
 /// 지도 라벨 글꼴(맑은 고딕 굵게, `LabelOps.cpp:33-35`) — `gui_theme_fonts` 가 있으면 등록한다.
@@ -38,16 +39,13 @@ fn rgba(c: [u8; 4]) -> Color32 {
     Color32::from_rgba_premultiplied(r, g, b, a)
 }
 
-/// 표가 바뀌었을 때만 다시 만든다(도형·속성·좌표계가 같으면 앞 프레임 것을 쓴다).
+/// Rebuilds paint layers only when CRS, label views, table metadata, or monotonic row revision changes (O(tables)).
 fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>) -> Cached {
     let mut h = DefaultHasher::new();
     work.auth_id().hash(&mut h);
     views.hash(&mut h);
     for t in tables {
-        (&t.table, t.srs_id, &t.geometry_type, &t.columns).hash(&mut h);
-        for f in &t.layer.features {
-            (f.fid, &f.wkt_geom, &f.attributes).hash(&mut h);
-        }
+        (&t.table, t.srs_id, &t.geometry_type, &t.columns, t.layer.features.revision()).hash(&mut h);
     }
     let sig = h.finish();
     let id = egui::Id::new("ka_survey_paint_layers");
@@ -57,19 +55,6 @@ fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode,
     let c: Cached = Arc::new((sig, crate::survey_paint_layers::build_paint_layers_with(tables, work, views)));
     ctx.data_mut(|d| d.insert_temp(id, c.clone()));
     c
-}
-
-/// 열린 선의 두 끝을 `half` 만큼 늘인다(네모 끝).
-fn square_caps(pts: &[Pos2], half: f32) -> Vec<Pos2> {
-    let mut out = pts.to_vec();
-    let n = out.len();
-    if n >= 2 {
-        let d0 = (out[0] - out[1]).normalized();
-        let d1 = (out[n - 1] - out[n - 2]).normalized();
-        out[0] += d0 * half;
-        out[n - 1] += d1 * half;
-    }
-    out
 }
 
 /// 오목·구멍 있는 면도 채운다(egui 의 볼록 다각형 대신 귀 자르기 삼각형).
@@ -89,19 +74,27 @@ pub(super) fn fill_mesh(rings: &[Vec<Pos2>], fill: Color32) -> Shape {
 /// `zoom`: how many times the view shows paper enlarged (1 on the map); `s` has its millimetres already.
 fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &DomainStyle, f: &PaintFeature, zoom: f32, hatch_opacity: f32) {
     let to = |xy: &[f64; 2]| w2s(rect, vp, *xy);
-    for part in &f.parts {
+    for (idx, part) in f.parts.iter().enumerate() {
         match part {
             PaintPart::Polygon(rings) => {
-                let pts: Vec<Vec<Pos2>> = rings.iter().map(|r| r.iter().map(to).collect()).collect();
-                if s.fill[3] > 0 {
-                    p.add(fill_mesh(&pts, rgba(s.fill)));
-                }
                 let pattern = if s.mode == crate::feature_style::StyleMode::Preset { f.classification.pattern } else { crate::feature_style::Pattern::None };
-                super::survey_pattern::hatch(p, &pts, pattern, zoom, hatch_opacity);
+                let need_fill = s.fill[3] > 0;
+                let need_hatch = pattern != crate::feature_style::Pattern::None && hatch_opacity > 0.0;
+                if need_fill || need_hatch {
+                    if let Some(tri) = f.part_tris.get(idx).and_then(Option::as_ref) {
+                        let verts = project_triangulation(rect, vp, tri);
+                        if need_fill {
+                            p.add(fill_shape_from_projected(&verts, &tri.indices, rgba(s.fill)));
+                        }
+                        if need_hatch {
+                            super::survey_pattern::hatch_projected(p, &verts, &tri.indices, pattern, zoom, hatch_opacity);
+                        }
+                    }
+                }
                 let stroke = Stroke::new(mm_to_points(s.stroke_width_mm), rgba(s.stroke));
-                for r in &pts {
-                    // 닫는 점(처음과 같은 끝 점)은 빼고 닫힌 선으로 그린다.
-                    let open = if r.len() > 1 && r.first() == r.last() { &r[..r.len() - 1] } else { &r[..] };
+                for r in rings {
+                    let pts: Vec<Pos2> = r.iter().map(to).collect();
+                    let open = if pts.len() > 1 && pts.first() == pts.last() { &pts[..pts.len() - 1] } else { &pts[..] };
                     if s.dashed {
                         let mut closed = open.to_vec();
                         if let Some(first) = open.first() { closed.push(*first); }
@@ -146,17 +139,6 @@ fn longest_line(f: &PaintFeature) -> Option<&Vec<[f64; 2]>> {
         .max_by(|a, b| line_length(a).total_cmp(&line_length(b)))
 }
 
-fn point_in_ring(pt: Pos2, ring: &[Pos2]) -> bool {
-    let mut inside = false;
-    for w in ring.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        if (a.y > pt.y) != (b.y > pt.y) && pt.x < a.x + (pt.y - a.y) / (b.y - a.y) * (b.x - a.x) {
-            inside = !inside;
-        }
-    }
-    inside
-}
-
 /// 라벨 하나의 후보 자리와 그릴 글. 자리가 화면 밖이면 없다.
 fn label_for(ctx: &egui::Context, font: &FontId, rect: Rect, vp: &ViewportTransform, layer: &PaintLayer, f: &PaintFeature, zoom: f32) -> Option<(LabelReq, LabelDraw)> {
     let (text, anchor) = (f.label.as_ref()?, f.anchor?);
@@ -166,9 +148,7 @@ fn label_for(ctx: &egui::Context, font: &FontId, rect: Rect, vp: &ViewportTransf
     }
     let [r, g, b] = label_ink(&layer.rule);
     let ink = Color32::from_rgb(r, g, b);
-    let mut job = LayoutJob::simple(text.clone(), font.clone(), ink, f32::INFINITY);
-    job.halign = Align::Center;
-    let galley = ctx.fonts(|fonts| fonts.layout_job(job));
+    let galley = cached_label_galley(ctx, text, font, ink);
     let size = galley.rect.size();
     let (w, h) = (size.x, size.y);
     let (angle, origins, fits_inside) = match layer.kind {
@@ -250,10 +230,11 @@ impl StrataAppState {
         let font = label_font(ctx);
         let font = FontId::new(font.size * zoom, font.family);
         drop(perf_lbl_init);
+        let (nw, se) = (s2w(rect, vp, rect.left_top()), s2w(rect, vp, rect.right_bottom()));
+        let base_view_bbox = [nw[0].min(se[0]), nw[1].min(se[1]), nw[0].max(se[0]), nw[1].max(se[1])];
         let (mut reqs, mut draws) = (Vec::new(), Vec::new());
         for i in order {
             let layer = &layers[i];
-            // 범례 줄(그 표의 layer_key)의 이름으로 켜고 끈다 — 「조사구역 그리기 설정」에서 이름을 붙인 레이어는 표 이름과 다르다.
             let title = self.left_layers.entries.iter().find(|e| e.layer_key == layer.table).map_or(layer.title.as_str(), |e| e.label_ko.as_str());
             if !rs.is_layer_visible(title) {
                 continue;
@@ -261,11 +242,15 @@ impl StrataAppState {
             {
                 let _perf_feat =
                     crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::SurveyLayers);
-                // 레이어마다 정한 모양(조사구역 그리기 설정의 선 색·채움·굵기)이 있으면 그것.
                 let base = *rs.layer_styles.get(&layer.table).unwrap_or(&layer.style);
-                // 레이어 투명도(applyLayerOpacity) — 도형만 흐리게(라벨은 라벨 엔진이 따로 그린다).
                 let opacity = self.left_layers.entries.iter().find(|e| e.layer_key == layer.table).map_or(1.0, |e| e.opacity.clamp(0.0, 1.0));
+                let max_mm = base.marker_size_mm.max(base.stroke_width_mm).max(0.6).max(base.casing.map_or(0.0, |(_, w)| w)) + MARKER_OUTLINE_MM;
+                let pad = f64::from(mm_to_points(max_mm * zoom)) * vp.meters_per_pixel.abs();
+                let view_bbox = [base_view_bbox[0] - pad, base_view_bbox[1] - pad, base_view_bbox[2] + pad, base_view_bbox[3] + pad];
                 for f in &layer.features {
+                    if !f.bbox.is_some_and(|b| bbox_intersects(b, view_bbox)) {
+                        continue;
+                    }
                     let (style, _) = f.classification.resolve(base);
                     let mut style = style.on_paper(zoom);
                     if opacity < 1.0 {
@@ -283,7 +268,12 @@ impl StrataAppState {
                     crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::Labels);
                 let size = rs.label_views.get(&layer.table).and_then(|v| v.size_tenths);
                 let font = size.map_or_else(|| font.clone(), |t| FontId::new(label_font_size_points(f32::from(t) / 10.0) * zoom, font.family.clone()));
-                for (req, draw) in layer.features.iter().filter_map(|f| label_for(ctx, &font, rect, vp, layer, f, zoom)) {
+                for (req, draw) in layer
+                    .features
+                    .iter()
+                    .filter(|f| f.anchor.is_some_and(|a| bbox_intersects([a.xy[0], a.xy[1], a.xy[0], a.xy[1]], base_view_bbox)))
+                    .filter_map(|f| label_for(ctx, &font, rect, vp, layer, f, zoom))
+                {
                     reqs.push(req);
                     draws.push(draw);
                 }
@@ -295,3 +285,7 @@ impl StrataAppState {
         paint_placed_labels(p, &draws, &chosen, mm_to_points(LABEL_HALO_MM) * zoom, rgba(LABEL_HALO_RGBA));
     }
 }
+
+#[cfg(test)]
+#[path = "gui_tab_map_survey_tests.rs"]
+mod tests;

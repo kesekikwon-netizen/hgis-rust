@@ -123,11 +123,14 @@ fn an_unchecked_row_is_not_drawn_and_a_removed_row_lets_the_layer_go() {
 
     app.home_map.real_survey.layer_visible.insert("수치지형도".to_owned(), false);
     assert!(frame(&mut app, &ctx, rect).is_empty());
-    assert!(!app.ref_vectors.holds_picture(KEY), "the picture of a hidden layer is not kept");
+    // PERF-10: unchecked layer retains its texture within the LRU hidden budget instead of immediately discarding it.
+    assert!(app.ref_vectors.holds_picture(KEY), "hidden layer texture stays within LRU budget");
     assert!(app.ref_vectors.is_loaded(KEY), "its shapes are, for the next check mark");
 
+    let before_recheck = app.ref_vectors.pictures_made();
     app.home_map.real_survey.layer_visible.insert("수치지형도".to_owned(), true);
     assert_eq!(frame(&mut app, &ctx, rect).len(), 1);
+    assert_eq!(app.ref_vectors.pictures_made(), before_recheck, "re-checking reuses LRU texture without re-raster");
 
     // The user removes the row from the legend: nothing is drawn, nothing is kept in memory.
     let row = app.left_layers.entries.iter().position(|e| e.layer_key == KEY).unwrap();
@@ -239,12 +242,15 @@ fn a_labelled_layer_writes_its_symbols_while_its_row_is_checked() {
 mod c;
 #[path = "ref_vector_tests_b.rs"]
 mod more;
+#[path = "ref_vector_cache_tests.rs"]
+mod cache_tests;
 
 /// What the tests of this and of other modules look at.
 impl RefVectorLayers {
-    /// Work runs inside the call that asks for it.
+    /// Work runs inside the call that asks for it (disables rest debounce unless re-enabled explicitly).
     pub(crate) fn run_at_once(&mut self) {
         self.runner = Arc::new(|work| work());
+        self.policy.rest_debounce_enabled = false;
     }
 
     /// A layer as it stands once its file is read (tests of the elevation layers hand in a grid).
@@ -256,9 +262,12 @@ impl RefVectorLayers {
         self.pictures_made
     }
 
-    /// The view the picture of a layer was made for.
+    /// The view the picture of a layer was made for (Map slot first, then Drawing slot).
     pub(crate) fn picture_view(&self, key: &str) -> Option<crate::ref_vector::raster::RasterView> {
-        self.layers.iter().find(|l| l.key == key).and_then(|l| l.picture.as_ref()).map(|p| p.view)
+        self.layers
+            .iter()
+            .find(|l| l.key == key)
+            .and_then(|l| l.slots.iter().find_map(|s| s.picture.as_ref()).map(|p| p.view))
     }
 
     pub(crate) fn shapes_of(&self, key: &str) -> Option<Arc<RefVectorData>> {
@@ -273,6 +282,15 @@ impl RefVectorLayers {
     }
 
     pub(crate) fn holds_picture(&self, key: &str) -> bool {
-        self.layers.iter().any(|l| l.key == key && l.picture.is_some())
+        self.layers.iter().any(|l| l.key == key && l.slots.iter().any(|s| s.picture.is_some()))
+    }
+
+    pub(crate) fn set_hidden_budget_bytes(&mut self, bytes: usize) {
+        self.policy.hidden_budget_bytes = bytes;
+    }
+
+    pub(crate) fn enable_rest_debounce_with_clock(&mut self, clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>) {
+        self.policy.clock = clock;
+        self.policy.rest_debounce_enabled = true;
     }
 }

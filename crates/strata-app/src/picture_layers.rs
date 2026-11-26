@@ -5,15 +5,16 @@
 //! the paper white of a GeoTIFF is see-through (`knockOutRasterPaper`, BasemapOps.cpp:193-215).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use eframe::egui::TextureHandle;
-use strata_engine::{picture_info, PictureInfo, Transformer};
+use strata_engine::{picture_info, PictureInfo};
 use strata_types::crs::CrsCode;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
 use crate::left_layer_panel::LayerTreeEntry;
+use read::{PictureFailure, Reading};
 
 /// The beginning of a picture row's `layer_key`.
 pub(crate) const PICTURE_PREFIX: &str = "picture:";
@@ -48,19 +49,24 @@ pub(crate) struct PictureLayer {
     pub(crate) knock_out_white: bool,
     /// `QgsBrightnessContrastFilter` sample offset, −255..255, 0 is the file (`BasemapOps.cpp:2316-2329`).
     pub(crate) brightness: i32,
-    /// How many times the shown picture was dropped (`KaDrawingStudio.cpp:1211` `invalidateCache`).
+    /// How many times the shown picture was dropped or replaced (`KaDrawingStudio.cpp:1211` `invalidateCache`).
     pub(crate) cache_epoch: u32,
     shown: Option<(Wanted, TextureHandle)>,
+    shown_brightness: i32,
     reading: Option<Reading>,
+    read_gen: u64,
+    pending_brightness_at: Option<Instant>,
+    failed: Option<PictureFailure>,
+    spawn_count: u32,
 }
-
-/// A reading of a part of the picture in the background, and where its pixels arrive.
-type Reading = (Wanted, Receiver<Result<Vec<u8>, String>>);
 
 impl PictureLayer {
     pub(crate) fn clear_picture_cache(&mut self) {
         self.shown = None;
         self.reading = None;
+        self.pending_brightness_at = None;
+        self.retry_read();
+        self.read_gen = self.read_gen.saturating_add(1);
         self.cache_epoch = self.cache_epoch.saturating_add(1);
     }
     pub(crate) fn new(key: String, file: PathBuf, info: &PictureInfo, transform: [f64; 6], source_epsg: Option<u32>, align_pending: bool, knock_out_white: bool) -> Self {
@@ -75,28 +81,14 @@ impl PictureLayer {
             brightness: 0,
             cache_epoch: 0,
             shown: None,
+            shown_brightness: 0,
             reading: None,
+            read_gen: 0,
+            pending_brightness_at: None,
+            failed: None,
+            spawn_count: 0,
         }
     }
-    /// A picture row with no file read yet, for the drawing opacity card.
-    #[cfg(test)]
-    pub(crate) fn fixture(key: &str) -> Self {
-        Self {
-            key: key.to_owned(),
-            file: PathBuf::from("picture.png"),
-            size: [4, 4],
-            transform: [0.0, 1.0, 0.0, 0.0, 0.0, -1.0],
-            source_epsg: Some(5187),
-            align_pending: false,
-            knock_out_white: false,
-            brightness: 0,
-            cache_epoch: 0,
-            shown: None,
-            reading: None,
-        }
-    }
-
-    /// Whether a part of it is on the screen now.
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Option<Wanted> {
         self.shown.as_ref().map(|(wanted, _)| *wanted)
@@ -126,7 +118,12 @@ impl Clone for PictureLayers {
                 brightness: l.brightness,
                 cache_epoch: 0,
                 shown: None,
+                shown_brightness: l.brightness,
                 reading: None,
+                read_gen: 0,
+                pending_brightness_at: None,
+                failed: None,
+                spawn_count: 0,
             })
             .collect();
         Self { layers }
@@ -195,26 +192,6 @@ pub(crate) fn picture_layer_of(path: &Path, key: String, work_epsg: u32) -> Opti
     Some((layer, info))
 }
 
-impl PictureLayer {
-    /// The box of the whole picture in the work CRS.
-    pub(crate) fn work_box(&self, work_epsg: u32) -> Option<[f64; 4]> {
-        let (w, h) = (self.size[0] as f64, self.size[1] as f64);
-        let corners = [
-            place(&self.transform, 0.0, 0.0),
-            place(&self.transform, w, 0.0),
-            place(&self.transform, w, h),
-            place(&self.transform, 0.0, h),
-        ];
-        let fold = |pick: fn(&[f64; 2]) -> f64| corners.iter().map(pick).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-        let ((x0, x1), (y0, y1)) = (fold(|c| c[0]), fold(|c| c[1]));
-        let source = [x0, y0, x1, y1];
-        match self.source_epsg {
-            Some(epsg) if epsg != work_epsg => Transformer::new(epsg, work_epsg).and_then(|carry| carry.transform_box(source)).ok(),
-            _ => Some(source),
-        }
-    }
-}
-
 impl StrataAppState {
     /// `addRasterFromPath` (MainWindow.cpp:2884-2937): the row of a picture at the top of 주변·참조, unchecked while it
     /// waits for 맞추기; the map goes to a GeoTIFF on the work map. The title and the words it leaves on the status
@@ -275,6 +252,10 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "picture_layers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "picture_layers_c05_tests.rs"]
+mod c05_tests;
 
 #[path = "picture_layers_paint.rs"]
 mod paint;
