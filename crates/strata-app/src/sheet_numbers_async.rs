@@ -1,5 +1,6 @@
 //! Asynchronous background worker for `sheet_numbers.rs` so GDAL site reads, numbering,
 //! and badge placement never block the UI thread and share `Arc<[Badge]>` without cloning (PERF-11).
+//! Concurrency is strictly bounded to one in-flight worker plus a single `queued_latest` coalescing slot.
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -12,10 +13,17 @@ use crate::app_state::StrataAppState;
 use crate::heritage_run::dataset_of_key;
 
 type BadgeWorkResult = (Asked, Vec<ReadSiteEntry>, SharedBadges);
+#[cfg(test)]
+pub(super) type TestGate = Arc<dyn Fn() + Send + Sync>;
 
 pub(super) struct PendingBadges {
     pub(super) asked: Asked,
     pub(super) rx: Receiver<BadgeWorkResult>,
+}
+
+pub(super) struct QueuedBadges {
+    pub(super) asked: Asked,
+    pub(super) wake: egui::Context,
 }
 
 pub(super) struct PendingPlaced {
@@ -24,18 +32,21 @@ pub(super) struct PendingPlaced {
     pub(super) rx: Receiver<PlacedCache>,
 }
 
-pub(super) fn compute_badges(
-    asked: &Asked,
-    known_read: &[ReadSiteEntry],
-) -> (Vec<ReadSiteEntry>, SharedBadges) {
+pub(super) struct QueuedPlaced {
+    pub(super) numbered: SharedBadges,
+    pub(super) paper: SheetPaper,
+    pub(super) wake: egui::Context,
+}
+
+fn same_badges(a: &SharedBadges, b: &SharedBadges) -> bool {
+    Arc::ptr_eq(a, b) || a == b
+}
+
+pub(super) fn compute_badges(asked: &Asked, known_read: &[ReadSiteEntry]) -> (Vec<ReadSiteEntry>, SharedBadges) {
     let mut newly_read: Vec<ReadSiteEntry> = Vec::new();
     let mut held: Vec<(usize, u32, Sites)> = Vec::with_capacity(asked.rows.len());
     for (row, (_, file)) in asked.rows.iter().enumerate() {
-        if let Some((_, epsg, sites)) = known_read
-            .iter()
-            .chain(newly_read.iter())
-            .find(|(known, ..)| known == file)
-        {
+        if let Some((_, epsg, sites)) = known_read.iter().chain(newly_read.iter()).find(|(known, ..)| known == file) {
             held.push((row, *epsg, Arc::clone(sites)));
         } else if let Ok((epsg, sites)) = read_sites(file) {
             let sites = Arc::new(sites);
@@ -79,10 +90,78 @@ pub(super) fn compute_badges(
 
 impl SheetNumbers {
     pub(crate) fn is_busy(&self) -> bool {
-        self.pending_badges.is_some() || self.pending_placed.is_some()
+        self.pending_badges.is_some()
+            || self.queued_badges.is_some()
+            || self.pending_placed.is_some()
+            || self.queued_placed.is_some()
     }
 
-    pub(super) fn poll_pending(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn set_test_gate(&mut self, gate: Option<TestGate>) {
+        self.worker_gate = gate;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn spawn_counts(&self) -> (usize, usize) {
+        (self.badges_spawns, self.placed_spawns)
+    }
+
+    fn clear_all(&mut self) {
+        self.last = None;
+        self.pending_badges = None;
+        self.queued_badges = None;
+        self.placed = None;
+        self.pending_placed = None;
+        self.queued_placed = None;
+    }
+
+    fn spawn_badges(&mut self, asked: Asked, wake: egui::Context) {
+        self.read.retain(|(file, ..)| asked.rows.iter().any(|(_, used)| used == file));
+        let known_read = self.read.clone();
+        let req = asked.clone();
+        let (tx, rx) = channel();
+        #[cfg(test)]
+        {
+            self.badges_spawns += 1;
+        }
+        #[cfg(test)]
+        let gate = self.worker_gate.clone();
+        std::thread::spawn(move || {
+            #[cfg(test)]
+            if let Some(wait) = gate {
+                wait();
+            }
+            let (newly_read, badges) = compute_badges(&req, &known_read);
+            let _ = tx.send((req, newly_read, badges));
+            wake.request_repaint();
+        });
+        self.pending_badges = Some(PendingBadges { asked, rx });
+    }
+
+    fn spawn_placed(&mut self, numbered: SharedBadges, paper: SheetPaper, wake: egui::Context) {
+        let (tx, rx) = channel();
+        let req_numbered = Arc::clone(&numbered);
+        let req_paper = paper.clone();
+        #[cfg(test)]
+        {
+            self.placed_spawns += 1;
+        }
+        #[cfg(test)]
+        let gate = self.worker_gate.clone();
+        std::thread::spawn(move || {
+            #[cfg(test)]
+            if let Some(wait) = gate {
+                wait();
+            }
+            let mut placed_vec = req_numbered.to_vec();
+            place_badges(&mut placed_vec, &req_paper);
+            let _ = tx.send((req_numbered, req_paper, Arc::from(placed_vec)));
+            wake.request_repaint();
+        });
+        self.pending_placed = Some(PendingPlaced { numbered, paper, rx });
+    }
+
+    pub(crate) fn poll_pending(&mut self) {
         if let Some(pending) = &self.pending_badges {
             match pending.rx.try_recv() {
                 Ok((asked, newly_read, badges)) => {
@@ -98,6 +177,14 @@ impl SheetNumbers {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        if self.pending_badges.is_none() {
+            if let Some(queued) = self.queued_badges.take() {
+                let already_done = self.last.as_ref().is_some_and(|(known, _)| *known == queued.asked);
+                if !already_done {
+                    self.spawn_badges(queued.asked, queued.wake);
+                }
+            }
+        }
         if let Some(pending) = &self.pending_placed {
             match pending.rx.try_recv() {
                 Ok((numbered, paper, placed)) => {
@@ -108,45 +195,48 @@ impl SheetNumbers {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        if self.pending_placed.is_none() {
+            if let Some(queued) = self.queued_placed.take() {
+                let already_done = self
+                    .placed
+                    .as_ref()
+                    .is_some_and(|(known, on, _)| same_badges(known, &queued.numbered) && *on == queued.paper);
+                if !already_done {
+                    self.spawn_placed(queued.numbered, queued.paper, queued.wake);
+                }
+            }
+        }
     }
 }
 
 impl StrataAppState {
     /// Non-blocking UI-thread badge lookup: returns shared `Arc<[Badge]>` immediately on cache hit,
-    /// or dispatches a single background worker that calls `ctx.request_repaint()` once on completion.
+    /// or coalesces background work to a single in-flight worker plus one `queued_latest` slot.
     pub(crate) fn sheet_heritage_badges_async(&mut self, ctx: &egui::Context, sheet_box: [f64; 4]) -> Arc<[Badge]> {
         self.sheet_numbers.poll_pending();
         let Some(asked) = self.build_sheet_badges_asked(sheet_box) else {
-            self.sheet_numbers.last = None;
-            self.sheet_numbers.pending_badges = None;
-            self.sheet_numbers.placed = None;
-            self.sheet_numbers.pending_placed = None;
+            self.sheet_numbers.clear_all();
             return Arc::from([]);
         };
         if let Some((known, badges)) = &self.sheet_numbers.last {
             if *known == asked {
+                if self.sheet_numbers.pending_badges.as_ref().is_some_and(|p| p.asked != asked) {
+                    self.sheet_numbers.queued_badges = Some(QueuedBadges { asked, wake: ctx.clone() });
+                } else {
+                    self.sheet_numbers.queued_badges = None;
+                }
                 return Arc::clone(badges);
             }
         }
-        let already_running = self
-            .sheet_numbers
-            .pending_badges
-            .as_ref()
-            .is_some_and(|p| p.asked == asked);
-        if !already_running {
-            self.sheet_numbers
-                .read
-                .retain(|(file, ..)| asked.rows.iter().any(|(_, used)| used == file));
-            let known_read = self.sheet_numbers.read.clone();
-            let req = asked.clone();
-            let wake = ctx.clone();
-            let (tx, rx) = channel();
-            std::thread::spawn(move || {
-                let (newly_read, badges) = compute_badges(&req, &known_read);
-                let _ = tx.send((req, newly_read, badges));
-                wake.request_repaint();
-            });
-            self.sheet_numbers.pending_badges = Some(PendingBadges { asked: asked.clone(), rx });
+        if let Some(pending) = &self.sheet_numbers.pending_badges {
+            if pending.asked == asked {
+                self.sheet_numbers.queued_badges = None;
+            } else {
+                self.sheet_numbers.queued_badges = Some(QueuedBadges { asked: asked.clone(), wake: ctx.clone() });
+            }
+        } else {
+            self.sheet_numbers.queued_badges = None;
+            self.sheet_numbers.spawn_badges(asked.clone(), ctx.clone());
         }
         self.sheet_numbers
             .last
@@ -155,7 +245,8 @@ impl StrataAppState {
             .map_or_else(|| Arc::from([]), |(_, badges)| Arc::clone(badges))
     }
 
-    /// Non-blocking UI-thread badge placement: shares `Arc<[Badge]>` and offloads `place_badges`.
+    /// Non-blocking UI-thread badge placement: shares `Arc<[Badge]>` and coalesces `place_badges`
+    /// to a single in-flight worker plus one `queued_latest` slot.
     pub(crate) fn sheet_heritage_badges_placed_async(
         &mut self,
         ctx: &egui::Context,
@@ -167,34 +258,29 @@ impl StrataAppState {
             return numbered;
         }
         if let Some((known, on, placed)) = &self.sheet_numbers.placed {
-            if (Arc::ptr_eq(known, &numbered) || *known == numbered) && *on == paper {
+            if same_badges(known, &numbered) && *on == paper {
+                if self.sheet_numbers.pending_placed.as_ref().is_some_and(|p| !(same_badges(&p.numbered, &numbered) && p.paper == paper)) {
+                    self.sheet_numbers.queued_placed = Some(QueuedPlaced { numbered: Arc::clone(&numbered), paper, wake: ctx.clone() });
+                } else {
+                    self.sheet_numbers.queued_placed = None;
+                }
                 return Arc::clone(placed);
             }
         }
-        let already_running = self.sheet_numbers.pending_placed.as_ref().is_some_and(|p| {
-            (Arc::ptr_eq(&p.numbered, &numbered) || p.numbered == numbered) && p.paper == paper
-        });
-        if !already_running {
-            let (tx, rx) = channel();
-            let req_numbered = Arc::clone(&numbered);
-            let req_paper = paper.clone();
-            let wake = ctx.clone();
-            std::thread::spawn(move || {
-                let mut placed_vec = req_numbered.to_vec();
-                place_badges(&mut placed_vec, &req_paper);
-                let _ = tx.send((req_numbered, req_paper, Arc::from(placed_vec)));
-                wake.request_repaint();
-            });
-            self.sheet_numbers.pending_placed = Some(PendingPlaced {
-                numbered: Arc::clone(&numbered),
-                paper,
-                rx,
-            });
+        if let Some(pending) = &self.sheet_numbers.pending_placed {
+            if same_badges(&pending.numbered, &numbered) && pending.paper == paper {
+                self.sheet_numbers.queued_placed = None;
+            } else {
+                self.sheet_numbers.queued_placed = Some(QueuedPlaced { numbered: Arc::clone(&numbered), paper, wake: ctx.clone() });
+            }
+        } else {
+            self.sheet_numbers.queued_placed = None;
+            self.sheet_numbers.spawn_placed(Arc::clone(&numbered), paper, ctx.clone());
         }
         self.sheet_numbers
             .placed
             .as_ref()
-            .filter(|(known, ..)| Arc::ptr_eq(known, &numbered) || *known == numbered)
+            .filter(|(known, ..)| same_badges(known, &numbered))
             .map_or(numbered, |(_, _, placed)| Arc::clone(placed))
     }
 }

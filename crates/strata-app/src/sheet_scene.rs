@@ -126,8 +126,9 @@ impl SheetScene {
         self.textures.apply(&out.textures_delta);
         self.shapes = out.shapes;
         self.passes += 1;
+        app.sheet_numbers.poll_pending();
         let requests = self.tiles.requests();
-        let quiet = requests == self.requests && self.tiles.settled() && !self.pictures.still_drawing();
+        let quiet = requests == self.requests && self.tiles.settled() && !self.pictures.still_drawing() && !app.sheet_numbers.is_busy();
         self.quiet = if quiet { self.quiet + 1 } else { 0 };
         self.requests = requests;
     }
@@ -159,4 +160,75 @@ pub(crate) fn encode_basemap_jpeg(raster: &RasterInput, frame_mm: [f64; 4], dpi:
         .encode(&picture.rgb, width, height, image::ExtendedColorType::Rgb8)
         .ok()?;
     Some((jpeg, [width, height]))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::ref_vector::map::tests::{draw_survey_area, CENTRE};
+    use std::sync::{Arc, Condvar, Mutex};
+    use strata_engine::{write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, TableLayout};
+    use strata_refmap::heritage::{CODE_COLUMN, DATASETS, NAME_COLUMN, TABLE};
+    use strata_refmap::heritage_load::Loaded;
+
+    fn heritage_copy(dir: &std::path::Path) -> Loaded {
+        let file = dir.join("국가지정유산.gpkg");
+        let layout = TableLayout {
+            table: TABLE,
+            epsg: 5187,
+            kind: ShapeKind::Polygons,
+            columns: &[(NAME_COLUMN, ColumnKind::Text), (CODE_COLUMN, ColumnKind::Text)],
+        };
+        let (x, y, h) = (CENTRE[0] + 100.0, CENTRE[1], 20.0);
+        let ring = vec![[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h], [x - h, y - h]];
+        let row = Row {
+            shapes: Shapes::Polygons(vec![vec![ring]]),
+            cells: vec![Cell::Text("가 산성".to_owned()), Cell::Null],
+        };
+        write_new_table(&file, &layout, &mut std::iter::once(row)).unwrap();
+        Loaded { title: "국가지정유산".to_owned(), file, sites: 1, kind: ShapeKind::Polygons, named: true }
+    }
+
+    /// `SheetScene::ready()` must wait while async `sheet_numbers` is busy, then become ready once completed.
+    #[test]
+    fn sheet_scene_waits_for_async_sheet_numbers_before_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = StrataAppState::new_startup();
+        draw_survey_area(&mut app, CENTRE, 5187);
+        app.drawing.sheet_center = Some(CENTRE);
+        app.show_heritage_layers(&DATASETS[0], &[heritage_copy(dir.path())]);
+
+        let latch = Arc::new((Mutex::new(false), Condvar::new()));
+        let worker_latch = Arc::clone(&latch);
+        app.sheet_numbers.set_test_gate(Some(Arc::new(move || {
+            let (lock, cv) = &*worker_latch;
+            let mut open = lock.lock().unwrap();
+            while !*open {
+                open = cv.wait(open).unwrap();
+            }
+        })));
+
+        let mut scene = SheetScene::new([210.0, 297.0], 1.65, 300.0);
+        scene.started = Instant::now() - crate::basemap_tile_key::VIEW_REST_TIME * 4;
+        for _ in 0..4 {
+            scene.pass(&mut app);
+        }
+        assert!(app.sheet_numbers.is_busy(), "background sheet_numbers worker should still be blocked");
+        assert!(!scene.ready(), "SheetScene must not report ready while sheet_numbers is busy");
+
+        {
+            let (lock, cv) = &*latch;
+            *lock.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !scene.ready() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            scene.pass(&mut app);
+        }
+        assert!(!app.sheet_numbers.is_busy(), "sheet_numbers should be idle once settled");
+        assert!(scene.ready(), "SheetScene must become ready once sheet_numbers completes");
+    }
 }

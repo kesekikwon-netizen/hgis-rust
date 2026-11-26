@@ -76,13 +76,7 @@ pub(crate) fn polygon_area(rings: &[Vec<[f64; 2]>]) -> f64 {
 
 /// QGIS `area($geometry)` — 평면 면적, 구멍은 뺀다. 면이 아니면 0.
 pub(crate) fn planar_area(parts: &[WkbGeometry]) -> f64 {
-    parts
-        .iter()
-        .map(|p| match p {
-            WkbGeometry::Polygon(rings) => polygon_area(rings),
-            _ => 0.0,
-        })
-        .sum()
+    parts.iter().map(|p| if let WkbGeometry::Polygon(rings) = p { polygon_area(rings) } else { 0.0 }).sum()
 }
 
 /// 면 하나의 무게중심(구멍 반영).
@@ -186,13 +180,10 @@ fn build_feature(
         })
         .collect::<Option<Vec<_>>>()?;
     let bbox = cache::feature_bbox(&parts);
-    let part_tris = parts
-        .iter()
-        .map(|p| match p {
-            PaintPart::Polygon(rings) => cache::triangulate_local(rings),
-            _ => None,
-        })
-        .collect();
+    let part_tris = parts.iter().map(|p| match p {
+        PaintPart::Polygon(rings) => cache::triangulate_local(rings),
+        _ => None,
+    }).collect();
     let classification = crate::feature_style::classify(attrs.get("kind").map_or("", String::as_str), attrs.get("period").map_or("", String::as_str), color);
     Some(PaintFeature { parts, bbox, part_tris, label: label_text(rule, attrs, area), anchor, area, classification })
 }
@@ -245,11 +236,7 @@ pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCod
 }
 /// 그리는 차례 — 범례 맨 아래 줄부터(맨 위 줄이 맨 위에). 범례에 없는 표는 그리지 않는다.
 pub(crate) fn paint_order(entries: &[LayerTreeEntry], layers: &[PaintLayer]) -> Vec<usize> {
-    entries
-        .iter()
-        .rev()
-        .filter_map(|e| layers.iter().position(|l| l.table == e.layer_key))
-        .collect()
+    entries.iter().rev().filter_map(|e| layers.iter().position(|l| l.table == e.layer_key)).collect()
 }
 /// C++ `zoomToLayerMax` 의 레이어 범위 — 표 좌표계에서 도형들의 바깥 상자(QGIS `layer->extent()`)를
 /// 작업 좌표계로 옮긴 바깥 상자. 도형이 없거나 좌표계를 모르면 None.

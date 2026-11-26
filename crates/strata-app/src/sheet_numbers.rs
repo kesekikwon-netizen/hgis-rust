@@ -20,6 +20,10 @@ mod async_worker;
 #[path = "sheet_numbers_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "sheet_numbers_async_tests.rs"]
+mod async_tests;
+
 /// The height of the number in a badge, in millimetres of paper (`:1064-1083`: Malgun Gothic Bold 1.82 mm).
 const LETTER_MM: f32 = 1.82;
 /// The paper left between two badges (`kNumberGapMm`).
@@ -163,7 +167,15 @@ pub(crate) struct SheetNumbers {
     /// The badges as they were numbered, the paper they were placed on, and where they stand.
     placed: Option<PlacedCache>,
     pending_badges: Option<async_worker::PendingBadges>,
+    queued_badges: Option<async_worker::QueuedBadges>,
     pending_placed: Option<async_worker::PendingPlaced>,
+    queued_placed: Option<async_worker::QueuedPlaced>,
+    #[cfg(test)]
+    badges_spawns: usize,
+    #[cfg(test)]
+    placed_spawns: usize,
+    #[cfg(test)]
+    worker_gate: Option<async_worker::TestGate>,
 }
 
 impl std::fmt::Debug for SheetNumbers {
@@ -183,7 +195,15 @@ impl Clone for SheetNumbers {
             last: self.last.clone(),
             placed: self.placed.clone(),
             pending_badges: None,
+            queued_badges: None,
             pending_placed: None,
+            queued_placed: None,
+            #[cfg(test)]
+            badges_spawns: 0,
+            #[cfg(test)]
+            placed_spawns: 0,
+            #[cfg(test)]
+            worker_gate: None,
         }
     }
 }
