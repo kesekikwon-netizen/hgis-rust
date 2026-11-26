@@ -10,6 +10,7 @@ use eframe::egui::{self, Event, ImeEvent, Key};
 #[derive(Debug, Clone, Copy, Default)]
 struct ImeGuardState {
     last_pass: Option<u64>,
+    focused_id: Option<egui::Id>,
     composing: bool,
     blocked_this_pass: bool,
 }
@@ -25,38 +26,49 @@ pub(crate) fn sync(ctx: &egui::Context) {
     if existing.last_pass == Some(pass) {
         return;
     }
-    let prev_composing = existing.composing;
-    let (mut next_composing, had_preedit_or_commit, saw_any_ime) = ctx.input(|i| {
+    let cur_focused = ctx.memory(|m| m.focused());
+    let focus_changed = existing.focused_id != cur_focused;
+    let mut prev_composing = if focus_changed { false } else { existing.composing };
+    let (mut next_composing, had_preedit_or_commit, saw_any_ime, saw_plain_text) = ctx.input(|i| {
         let mut composing = prev_composing;
         let mut saw_ime_text = false;
         let mut saw_ime = false;
+        let mut saw_text = false;
         for ev in &i.events {
-            if let Event::Ime(ime) = ev {
-                saw_ime = true;
-                match ime {
-                    ImeEvent::Preedit(text) => {
-                        composing = !text.is_empty();
-                        saw_ime_text = true;
+            match ev {
+                Event::Ime(ime) => {
+                    saw_ime = true;
+                    match ime {
+                        ImeEvent::Preedit(text) => {
+                            composing = !text.is_empty();
+                            saw_ime_text = true;
+                        }
+                        ImeEvent::Commit(_) => {
+                            composing = false;
+                            saw_ime_text = true;
+                        }
+                        ImeEvent::Disabled => {
+                            composing = false;
+                        }
+                        ImeEvent::Enabled => {}
                     }
-                    ImeEvent::Commit(_) => {
-                        composing = false;
-                        saw_ime_text = true;
-                    }
-                    ImeEvent::Disabled => {
-                        composing = false;
-                    }
-                    ImeEvent::Enabled => {}
                 }
+                Event::Text(_) => {
+                    saw_text = true;
+                }
+                _ => {}
             }
         }
-        (composing, saw_ime_text, saw_ime)
+        (composing, saw_ime_text, saw_ime, saw_text)
     });
-    // If no text input has focus and no IME event arrived, prevent stuck composition state.
-    if !saw_any_ime && !ctx.wants_keyboard_input() {
+    // Clear stale composition state when focus is gone or plain text arrived without Event::Ime.
+    if !saw_any_ime && (!ctx.wants_keyboard_input() || saw_plain_text) {
+        prev_composing = false;
         next_composing = false;
     }
     let updated = ImeGuardState {
         last_pass: Some(pass),
+        focused_id: cur_focused,
         composing: next_composing,
         blocked_this_pass: (prev_composing && (saw_any_ime || ctx.wants_keyboard_input()))
             || next_composing

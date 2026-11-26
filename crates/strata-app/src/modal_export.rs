@@ -81,6 +81,11 @@ fn checklist_revision_key(app: &StrataAppState) -> u64 {
     for t in &app.survey_tables {
         h.bytes(t.table.as_bytes());
         h.u64(t.srs_id as u64);
+        h.u64(t.columns.len() as u64);
+        for (col_name, col_type) in &t.columns {
+            h.bytes(col_name.as_bytes());
+            h.bytes(col_type.as_bytes());
+        }
         h.u64(t.layer.features.len() as u64);
         for f in &t.layer.features {
             h.u64(f.fid as u64);

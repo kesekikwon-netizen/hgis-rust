@@ -86,6 +86,57 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
     assert_eq!(app.modals.checklist_eval_count(), 2);
 }
 
+/// P2-4: in-memory table column schema changes (`t.columns`) must invalidate the checklist cache.
+#[test]
+fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = demo_app(dir.path());
+    app.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
+    let ctx = egui::Context::default();
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let _ = ctx.run(raw.clone(), |ctx| {
+            let mut open = true;
+            crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
+        });
+    }
+    assert_eq!(app.modals.checklist_eval_count(), 1);
+
+    let table = app
+        .survey_tables
+        .iter_mut()
+        .find(|t| t.table == "feature_poly")
+        .expect("feature_poly table");
+    table.columns.push(("custom_meta".to_owned(), "TEXT".to_owned()));
+    let _ = ctx.run(raw.clone(), |ctx| {
+        let mut open = true;
+        crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
+    });
+    assert_eq!(
+        app.modals.checklist_eval_count(),
+        2,
+        "adding a column to t.columns must invalidate checklist_revision_key"
+    );
+
+    if let Some(t) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly") {
+        if let Some(last) = t.columns.last_mut() {
+            last.1 = "INTEGER".to_owned();
+        }
+    }
+    let _ = ctx.run(raw, |ctx| {
+        let mut open = true;
+        crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
+    });
+    assert_eq!(
+        app.modals.checklist_eval_count(),
+        3,
+        "changing a column type in t.columns must invalidate checklist_revision_key"
+    );
+}
+
 /// C-02: Home tab status bar must show `draw_guide_message` when set, falling back to the default
 /// prompt when unset.
 #[test]

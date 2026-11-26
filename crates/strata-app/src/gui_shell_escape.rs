@@ -67,7 +67,7 @@ impl StrataAppState {
                     | ActiveModalDialog::About
                     | ActiveModalDialog::PdfPreparing
                     | ActiveModalDialog::VectorStyle
-            ) && !self.overlay_modal_open()
+            ) && !self.non_search_overlay_modal_open()
                 && !self.app_popup_menu_open()
                 && !self.ribbon.app_bar.address_popup_open
                 && !ctx.memory(|m| m.any_popup_open())
@@ -165,7 +165,7 @@ impl PendingCanvasInput {
         if let Some(kind) = self.modal_escape {
             // Recheck the owner after window-specific input (target/cpp-ref/src/app/KaPaperDialog.cpp:184-194).
             if app.modals.active == Some(kind)
-                && !app.overlay_modal_open()
+                && !app.non_search_overlay_modal_open()
                 && !app.app_popup_menu_open()
                 && !app.ribbon.app_bar.address_popup_open
                 && !ctx.memory(|m| m.any_popup_open())

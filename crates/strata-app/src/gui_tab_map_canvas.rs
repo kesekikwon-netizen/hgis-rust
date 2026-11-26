@@ -74,8 +74,8 @@ impl StrataAppState {
         self.apply_pending_align_view(ctx);
         let flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp)) };
         let rail_guide = self.map_guide_band_spec(flags).is_some();
-        let rail_pointer = self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         let modal_blocks = self.modal_window_open();
+        let rail_pointer = !modal_blocks && self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
         if !rail_pointer && !modal_blocks && response.is_pointer_button_down_on() {
             self.home_map.legend_focus = false;
@@ -277,6 +277,6 @@ impl StrataAppState {
         self.render_merge_ask(ctx);
         self.paint_polygon_sketch(&p, rect, response.hover_pos());
         self.paint_align_marks(&p, rect);
-        self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide);
+        ui.add_enabled_ui(!modal_blocks, |ui| self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide));
     }
 }

@@ -13,7 +13,7 @@ use super::gui_ribbon_consts::{
 impl StrataAppState {
     /// 검색 결과 선택과 실패 안내 모달.
     pub(crate) fn render_region_locator_popup_b(&mut self, ctx: &egui::Context) {
-        let can_esc = !self.close_prompt_open && self.field_error.is_none() && self.save_before.is_none();
+        let can_esc = !self.non_search_modal_open();
         if !self.ribbon.app_bar.search_results_modal.is_empty() {
             let mut close_results = false;
             let mut confirm_idx: Option<usize> = None;

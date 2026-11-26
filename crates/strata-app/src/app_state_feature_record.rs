@@ -6,8 +6,8 @@ use crate::app_state::StrataAppState;
 use crate::feature_record::FeatureRecordForm;
 
 impl StrataAppState {
-    /// Higher-priority overlay/confirmation modals outside `self.modals.active`.
-    pub(crate) fn overlay_modal_open(&self) -> bool {
+    /// Overlay modals other than the region search result/error modals.
+    pub(crate) fn non_search_overlay_modal_open(&self) -> bool {
         // The PDF of the sheet holds the app while it is made (KaDrawingPdfProgress.cpp:14 ApplicationModal).
         self.drawing.pdf.0.is_some()
             // target/cpp-ref/src/app/MainWindowSession.cpp:1186-1193: save-before question is modal too.
@@ -24,9 +24,23 @@ impl StrataAppState {
             || self.home_map.merge_ask.is_some()
             // QInputDialog and QMessageBox questions of the sheet (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:81-115,160-165).
             || self.drawing.sheet_ask.is_some()
+    }
+
+    /// Higher-priority overlay/confirmation modals outside `self.modals.active`.
+    pub(crate) fn overlay_modal_open(&self) -> bool {
+        self.non_search_overlay_modal_open()
             // Search result / error modals (target/cpp-ref/src/app/MainWindow.cpp:2801-2806).
             || !self.ribbon.app_bar.search_results_modal.is_empty()
             || self.ribbon.app_bar.search_error_modal.is_some()
+    }
+
+    /// True when any overlay or blocking modal outside region search results/errors owns Escape.
+    pub(crate) fn non_search_modal_open(&self) -> bool {
+        self.non_search_overlay_modal_open()
+            || self
+                .modals
+                .active
+                .is_some_and(crate::dialogs_modal::ActiveModalDialog::is_blocking_modal)
     }
 
     /// C++ 모달 창(조사구역 설정·이름·번호·도형 속성·블로킹 ActiveModalDialog)이 열려 있는가.
