@@ -56,6 +56,7 @@ impl StrataAppState {
         self.drawing.stored_sheets.retain(|other| other.title != name);
         self.drawing.stored_sheets.push(kept);
         self.drawing.sheet_ask = None;
+        self.is_dirty = true;
         self.show_status_message(format!("도면 「{name}」을 보관했습니다. 「도면 목록」에서 다시 엽니다."));
     }
 
@@ -78,6 +79,7 @@ impl StrataAppState {
         d.coord_callouts = kept.coord_callouts;
         (d.coord_callout_mode, d.selected_item, d.scale_entry) = (false, None, None);
         d.mark_user_composed();
+        self.is_dirty = true;
         let layers_applied = self.apply_layer_set(name);
         self.show_status_message(if layers_applied { format!("도면 「{name}」을 열고 그때의 레이어 켜짐을 적용했습니다.") } else { format!("도면 「{name}」을 열었습니다.") });
     }
@@ -88,6 +90,7 @@ impl StrataAppState {
         if !self.drawing.stored_sheets.iter().any(|kept| kept.title==name) { return; }
         self.drawing.stored_sheets.retain(|kept| kept.title != name);
         self.remove_layer_set(name);
+        self.is_dirty = true;
         self.show_status_message(format!("보관한 도면 「{name}」을 지웠습니다."));
     }
 
@@ -221,6 +224,9 @@ impl StrataAppState {
         }
     }
 }
+
+#[path = "sheet_sidecar.rs"]
+pub(crate) mod sheet_sidecar;
 
 #[cfg(test)]
 #[path = "gui_tab_drawing_sheets_tests.rs"]
