@@ -43,24 +43,39 @@ ui.horizontal(|ui| {
     "시굴은 조사구역의 10%, 표본은 2%로 배치합니다. 폭 2 m·길이 20 m 이내에서 길이와 둑 간격을 맞추며, 모든 격자가 구역 안에 들어갑니다.",
 );
 
-ui.checkbox(
-    &mut app.modals.trench_slope_align,
-    egui::RichText::new("지형 사면 방향으로 넣기(등고선 직교)").size(13.0),
+let aspect = crate::trench_place::guard::compute_trench_slope(app);
+if !aspect.valid {
+    app.modals.trench_slope_align = false;
+}
+ui.add_enabled(
+    aspect.valid,
+    egui::Checkbox::new(
+        &mut app.modals.trench_slope_align,
+        egui::RichText::new("지형 사면 방향으로 넣기(등고선 직교)").size(13.0),
+    ),
 )
 .on_hover_text(
     "트렌치 장축을 오르막 쪽으로 돌립니다. 등고선과 나란히 넣으면 같은 층만 따라가 층서를 못 읽습니다. DEM을 올려야 씁니다.",
 );
-// KaTrenchDialog.cpp:54-57,227-237 — m_terrainInfo
-ui.label(
-    egui::RichText::new(
-        if app.modals.trench_slope_align {
-            "지형: 오르막 135° · 경사 4.2% — 트렌치 장축을 이 방향으로 넣습니다."
-        } else {
-            "지형 자료가 없어 남북으로 깝니다(DEM·수치지형도 등고선 없음). 방위 칸에 다른 값을 넣으면 그 방향으로 깝니다."
-        },
+// KaTrenchDialog.cpp:54-57,227-244 — m_terrainInfo (real DEM/contour upslope aspect, no fake literal)
+let terrain_info = if aspect.valid {
+    format!(
+        "지형: 오르막 {:.0}° · 경사 {:.1}% — 트렌치 장축을 이 방향으로 넣습니다.",
+        aspect.azimuth_deg, aspect.slope_pct
     )
-    .size(11.5)
-    .color(Color32::from_rgb(95, 94, 88)),
+} else if aspect.samples >= 3 {
+    format!(
+        "평지(평균 경사 {:.1}%)라 남북으로 깝니다. 방위 칸에 다른 값을 넣으면 그 방향으로 깝니다.",
+        aspect.slope_pct
+    )
+} else {
+    "지형 자료가 없어 남북으로 깝니다(DEM·수치지형도 등고선 없음). 방위 칸에 다른 값을 넣으면 그 방향으로 깝니다."
+        .to_owned()
+};
+ui.label(
+    egui::RichText::new(terrain_info)
+        .size(11.5)
+        .color(Color32::from_rgb(95, 94, 88)),
 );
 
 ui.horizontal(|ui| {
@@ -97,13 +112,28 @@ if app.modals.trench_shape == TrenchShapeKind::Straight {
         }
     });
 }
-ui.checkbox(
-    &mut app.modals.trench_grid_snap,
-    egui::RichText::new("좌표격자에 맞추기").size(13.0),
+let grid_avail = crate::trench_place::guard::grid_available(app);
+let can_grid_snap = grid_avail
+    && app.modals.trench_auto_place
+    && app.modals.trench_survey_kind_idx < 2
+    && app.modals.trench_shape.arm_bend().is_some();
+let grid_tip = if grid_avail {
+    format!(
+        "ㄱ·ㄴ자 시굴·표본에서 꺾인 바깥 모서리를 좌표격자 {:.0} m 교점에, 방향을 좌표격자 방향에 맞춥니다. 트렌치끼리는 1 m 이상 띄웁니다.",
+        app.home_map.real_survey.coord_grid_step_m
+    )
+} else {
+    "지도에 미터 좌표격자를 켜면 쓸 수 있습니다.".to_owned()
+};
+ui.add_enabled(
+    can_grid_snap,
+    egui::Checkbox::new(
+        &mut app.modals.trench_grid_snap,
+        egui::RichText::new("좌표격자에 맞추기").size(13.0),
+    ),
 )
-.on_hover_text(
-    "ㄱ·ㄴ자 시굴·표본에서 꺾인 바깥 모서리를 좌표격자 20 m 교점에, 방향을 좌표격자 방향에 맞춥니다. 트렌치끼리는 1 m 이상 띄웁니다.",
-);
+.on_hover_text(&grid_tip)
+.on_disabled_hover_text(&grid_tip);
 
 // KaTrenchDialogPlan.cpp:80-92 행/열 은 수동 배치에서만, 둑/접두 는
 // 수동 배치이거나 '직접 지정'(idx 2)일 때 보인다.

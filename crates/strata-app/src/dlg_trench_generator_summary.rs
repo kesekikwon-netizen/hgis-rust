@@ -20,9 +20,16 @@ ui.add_space(6.0);
 // KaTrenchDialogPlan.cpp:110-120 요약 + KaTargetMeter.cpp:36-59
 if manual {
     let count = app.modals.trench_rows * app.modals.trench_cols;
+    let w = crate::trench_place::guard::TRENCH_WIDTH_M;
+    let one_area = if app.modals.trench_shape.arm_bend().is_some() {
+        let arm = crate::trench_place::guard::L_ARM_M;
+        w * (2.0 * arm - w)
+    } else {
+        w * app.modals.trench_length.meters()
+    };
     let summary = format!(
         "수동 배치: {count}개 · 총 {:.0}㎡ — 「맵에 찍기」로 맵에서 위치를 정하세요.",
-        count as f64 * 40.0
+        count as f64 * one_area
     );
     egui::Frame::NONE
         .fill(Color32::from_rgb(225, 240, 218))

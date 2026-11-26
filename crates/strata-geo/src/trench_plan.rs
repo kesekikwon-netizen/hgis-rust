@@ -19,6 +19,8 @@ pub struct Spec {
     pub origin_y: f64,
     pub trench_width: f64,
     pub trench_length: f64,
+    pub arm_length: f64,
+    pub arm_bend: i32,
     pub balk_width: f64,
     pub rows: i32,
     pub cols: i32,
@@ -33,6 +35,8 @@ impl Default for Spec {
             origin_y: 0.0,
             trench_width: 2.0,
             trench_length: 20.0,
+            arm_length: 0.0,
+            arm_bend: 0,
             balk_width: 1.0,
             rows: 1,
             cols: 1,
@@ -42,13 +46,15 @@ impl Default for Spec {
     }
 }
 
-/// One straight trench cell (`target/cpp-ref/src/core/TrenchGridGenerator.h:32-42`).
+/// One straight or L-shaped trench cell (`target/cpp-ref/src/core/TrenchGridGenerator.h:32-42`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub name: String,
     pub width: f64,
     pub length: f64,
-    /// Closed 5-point ring in work CRS metres (`ring[4] == ring[0]`).
+    /// Arm length in metres (`0.0` for straight trenches; `15.0` for L-shaped trenches).
+    pub arm: f64,
+    /// Closed ring in work CRS metres (5 points straight, 7 points L-shaped).
     pub ring: Vec<[f64; 2]>,
 }
 
@@ -91,6 +97,7 @@ pub struct SlopeAspect {
 pub struct RatioFill {
     pub cells: Vec<Cell>,
     pub length: f64,
+    pub arm: f64,
     pub balk: f64,
     pub ratio_pct: f64,
     pub area_m2: f64,
@@ -103,6 +110,7 @@ impl Default for RatioFill {
         Self {
             cells: Vec::new(),
             length: 0.0,
+            arm: 0.0,
             balk: 10.0,
             ratio_pct: 0.0,
             area_m2: 0.0,
@@ -159,9 +167,12 @@ pub(crate) fn valid_cell(cell: &Cell) -> bool {
         && ((ux / width) * (vx / length) + (uy / width) * (vy / length)).abs() <= GEOMETRY_TOLERANCE
 }
 
-/// Builds a manual `rows × cols` straight trench grid (`target/cpp-ref/src/core/TrenchGridGenerator.cpp:72-111`).
+/// Builds a manual `rows × cols` straight or L-shaped trench grid (`target/cpp-ref/src/core/TrenchGridGenerator.cpp:72-111`).
 #[must_use]
 pub fn build(spec: &Spec) -> Vec<Cell> {
+    if spec.arm_length > 0.0 {
+        return crate::trench_lshape::build(spec);
+    }
     if !valid_spec(spec) || spec.rows <= 0 || spec.cols <= 0 {
         return Vec::new();
     }
@@ -191,6 +202,7 @@ pub fn build(spec: &Spec) -> Vec<Cell> {
                 name: format!("{}{n}", spec.name_prefix),
                 width: w,
                 length: len,
+                arm: 0.0,
                 ring: vec![
                     p0,
                     world(x0 + w, y0),
@@ -228,7 +240,12 @@ pub fn cells_valid(cells: &[Cell]) -> Result<(), String> {
         return Err("기록할 시굴격자가 없거나 개수가 너무 많습니다.".to_owned());
     }
     for cell in cells {
-        if !valid_cell(cell) {
+        let ok = if cell.arm > 0.0 {
+            crate::trench_lshape::valid_cell(cell)
+        } else {
+            valid_cell(cell)
+        };
+        if !ok {
             return Err(
                 "시굴격자 규격과 도형이 일치하지 않습니다. 폭은 최대 2 m, 길이는 최대 20 m입니다."
                     .to_owned(),
@@ -238,7 +255,7 @@ pub fn cells_valid(cells: &[Cell]) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks whether straight `cells` cover `target_pct` of `area_m2` (`target/cpp-ref/src/core/TrenchLShape.cpp:293-299`).
+/// Checks whether straight or L-shaped `cells` cover `target_pct` of `area_m2` (`target/cpp-ref/src/core/TrenchLShape.cpp:293-300`).
 #[must_use]
 pub fn meets_target(cells: &[Cell], area_m2: f64, target_pct: f64) -> bool {
     if target_pct <= 0.0 {
@@ -249,5 +266,8 @@ pub fn meets_target(cells: &[Cell], area_m2: f64, target_pct: f64) -> bool {
     }
     let over = total_area(cells) - area_m2 * target_pct / 100.0;
     let tolerance = 1e-6_f64.max(area_m2 * 1e-8);
-    over.abs() <= tolerance
+    if cells[0].arm == 0.0 {
+        return over.abs() <= tolerance;
+    }
+    over >= -tolerance && over < cells[0].width * cells[0].length
 }

@@ -45,9 +45,41 @@ impl StrataAppState {
         self.left_layers.entries.iter().find(|e| e.layer_key == key).map_or(1.0, |e| e.opacity.clamp(0.0, 1.0))
     }
 
+    /// 그 배경지도 줄의 밝기(`-1.0..=1.0`, 기본 `0.0`).
+    fn basemap_brightness(&self, kind: TileKind) -> f32 {
+        let key = if kind == TileKind::Satellite { "vworld_satellite" } else { "vworld_base" };
+        self.left_layers.entries.iter().find(|e| e.layer_key == key).map_or(0.0, |e| e.brightness.clamp(-1.0, 1.0))
+    }
+
+    /// Premultiplied tile tint for `(opacity, brightness)` (`brightness < 0` darkens RGB).
+    pub(crate) fn basemap_tile_tint(opacity: f32, brightness: f32) -> Color32 {
+        let op = opacity.clamp(0.0, 1.0);
+        let br = brightness.clamp(-1.0, 1.0);
+        let shade = if br < 0.0 { (1.0 + br).clamp(0.0, 1.0) } else { 1.0 };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let c = (255.0 * shade).round().clamp(0.0, 255.0) as u8;
+        Color32::from_rgb(c, c, c).gamma_multiply(op)
+    }
+
+    /// VWorld 연속지적도(WMS) 행의 `(label_ko, opacity)`를 `layer_key` 기준으로 조회한다.
+    fn cadastral_entry(&self) -> Option<(&str, f32)> {
+        self.left_layers
+            .entries
+            .iter()
+            .find(|e| e.layer_key == "vworld_cadastral_wms")
+            .map(|e| (e.label_ko.as_str(), e.opacity.clamp(0.0, 1.0)))
+    }
+
+    /// VWorld 연속지적도(WMS) 행의 불투명도(`layer_key` 기준 안정 조회).
+    #[cfg(test)]
+    pub(crate) fn cadastral_opacity(&self) -> f32 {
+        self.cadastral_entry().map_or(1.0, |(_, op)| op)
+    }
+
     /// 범례에 VWorld 지적 그림 레이어가 있는가(없으면 지적을 칠하지 않는다).
+    #[cfg(test)]
     pub(crate) fn cadastral_layer_listed(&self) -> bool {
-        self.left_layers.entries.iter().any(|e| e.layer_key == "vworld_cadastral_wms")
+        self.cadastral_entry().is_some()
     }
 
     /// Returns the cached VWorld API key; if it changed since the previous handout, clears failed
@@ -94,7 +126,9 @@ impl StrataAppState {
         let mpp = self.home_map.viewport.meters_per_pixel.max(1e-6);
         let z = crate::basemap_tiles::basemap_zoom_for(mpp, rect);
         let view = TileView::from_viewport(&self.home_map.viewport, rect, self.work_crs);
-        let tint = egui::Color32::WHITE.gamma_multiply(self.basemap_opacity(kind));
+        let op = self.basemap_opacity(kind);
+        let br = self.basemap_brightness(kind);
+        let tint = Self::basemap_tile_tint(op, br);
         let n = crate::basemap_paint::paint_basemap_tiles_with(
             ctx,
             p,
@@ -107,6 +141,13 @@ impl StrataAppState {
             tint,
             |tk, tz, tx, ty| make_job(tk, &api_key, tz, tx, ty),
         );
+        if n > 0 && br > 0.0 {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let lift = (br * op * 255.0).round().clamp(0.0, 255.0) as u8;
+            if lift > 0 {
+                p.rect_filled(rect, 0.0, Color32::from_white_alpha(lift));
+            }
+        }
         self.basemap_tiles_painted = n;
     }
 
@@ -133,11 +174,13 @@ impl StrataAppState {
         M: FnMut(&str, u8, u32, u32) -> F,
         F: FnOnce() -> Option<egui::ColorImage> + Send + 'static,
     {
-        if !self.cadastral_layer_listed()
-            || !self.home_map.real_survey.is_layer_visible("연속지적도 (VWorld WMS)")
-        {
+        let Some((cad_label, cad_op)) = self.cadastral_entry().map(|(l, op)| (l.to_owned(), op)) else {
+            return;
+        };
+        if !self.home_map.real_survey.is_layer_visible(&cad_label) {
             return;
         }
+        let cad_tint = Color32::WHITE.gamma_multiply(cad_op);
         // On a sheet the scale is the paper's, and the picture is asked for as the paper shows it at 96 dpi,
         // whatever the size of the paper on the screen (C++ kPreviewDpi, KaDrawingStudio.cpp:172).
         let paper = self.home_map.sheet_zoom.map(f64::from);
@@ -190,7 +233,7 @@ impl StrataAppState {
                 }
                 let k = (z, tx, ty);
                 if let Some(h) = self.cadastral_cells.get(&k) {
-                    paint_tile_mesh(p, h.id(), &pts, FULL_UV, Color32::WHITE);
+                    paint_tile_mesh(p, h.id(), &pts, FULL_UV, cad_tint);
                     used.insert(k);
                     continue;
                 }
@@ -202,7 +245,7 @@ impl StrataAppState {
                     k,
                     &pts,
                     crate::basemap_cadastral::CADASTRAL_MAX_ZOOM,
-                    Color32::WHITE,
+                    cad_tint,
                     |sz, sx, sy| {
                         let sk = (sz, sx, sy);
                         self.cadastral_cells.get(&sk).map(|h| {

@@ -1,7 +1,7 @@
-//! `project_actions` ???꾨줈?앺듃 ?뚯씪쨌?뚰겕?뚮줈쨌?덉씠???뺤콉???ъ닔異?李쎄뎄??
+//! `project_actions` 는 프로젝트 파일·워크플로·레이어 정책의 재수출 창구다.
 //!
-//! ?먮옒 ???뚯씪(446以???300以?洹쒖튃??留욎떠 二쇱젣蹂꾨줈 ?섎댋??
-//! 湲곗〈 ?몄텧遺??`strata_storage::project_actions::<?대쫫>` 寃쎈줈??洹몃?濡??숈옉?쒕떎.
+//! 원래 한 파일(446줄)을 300줄 규칙에 맞춰 주제별로 나눴다.
+//! 기존 호출부의 `strata_storage::project_actions::<이름>` 경로는 그대로 동작한다.
 
 pub use crate::layer_policy::*;
 pub use crate::project_recent::*;

@@ -255,6 +255,7 @@ impl StrataAppState {
                 group: LegendGroup::ReferenceMap,
                 visible: !waiting,
                 opacity: 1.0,
+                brightness: 0.0,
                 read_only: true,
                 snap_enabled: false,
                 feature_count: 0,

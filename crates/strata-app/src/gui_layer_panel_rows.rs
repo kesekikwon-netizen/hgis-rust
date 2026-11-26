@@ -190,6 +190,7 @@ impl StrataAppState {
         if let Some(pos) = resp.interact_pointer_pos() {
             if pos.x < full_r.left() + 42.0 + spec_indent {
                 self.home_map.real_survey.toggle_layer_visible(name);
+                self.is_dirty = true;
                 newly_selected = Some(name.to_owned());
             } else if pos.x >= right_col_x {
                 let key = self.left_layers.entries.iter().find(|e| e.label_ko == name).map(|e| e.layer_key.clone()).unwrap_or_default();
@@ -198,6 +199,7 @@ impl StrataAppState {
                 } else {
                     self.home_map.real_survey.toggle_label_visible(name);
                 }
+                self.is_dirty = true;
             } else if self.right_inspector.selected_layer_key.as_deref() == Some(name) {
                 self.right_inspector.selected_layer_key = None;
             } else {
@@ -207,7 +209,12 @@ impl StrataAppState {
             newly_selected = Some(name.to_owned());
         }
         if let Some(sel_name) = newly_selected {
-            let (op, br) = ui_temp_opacity(resp);
+            let (op, br) = self
+                .left_layers
+                .entries
+                .iter()
+                .find(|e| e.label_ko == sel_name)
+                .map_or((1.0, 0.5), |e| (e.opacity.clamp(0.0, 1.0), (e.brightness * 0.5 + 0.5).clamp(0.0, 1.0)));
             self.home_map.real_survey.layer_opacity = op;
             self.home_map.real_survey.layer_brightness = br;
             self.right_inspector.selected_layer_key = Some(sel_name);
@@ -252,12 +259,4 @@ impl StrataAppState {
         self.layer_context_menu_key = None;
         self.home_map.layer_menu_group = None;
     }
-}
-
-/// 행마다 저장해 둔 불투명도·밝기 값(없으면 기본).
-fn ui_temp_opacity(resp: &egui::Response) -> (f32, f32) {
-    resp.ctx.data_mut(|d| {
-        d.get_temp::<(f32, f32)>(egui::Id::new(("ka_layer_op_br", resp.id)))
-            .unwrap_or((1.0, 0.5))
-    })
 }

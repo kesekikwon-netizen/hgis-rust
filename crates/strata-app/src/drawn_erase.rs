@@ -25,10 +25,10 @@ impl StrataAppState {
         fid: i64,
         notice: Option<String>,
     ) -> bool {
-        let Ok((cutter, targets)) = self.erase_plan(Some(&(key.to_owned(), fid))) else {
+        let Ok((cutters, targets)) = self.erase_plan(&[(key.to_owned(), fid)]) else {
             return false;
         };
-        if cutter.0 != key || targets.iter().any(|(layer, _)| layer != key) {
+        if cutters.iter().any(|(layer, _)| layer != key) || targets.iter().any(|(layer, _)| layer != key) {
             return false;
         }
         self.home_map.drawn_erase = Some(DrawnErase {
@@ -46,6 +46,7 @@ impl StrataAppState {
             return;
         };
         if erase {
+            self.home_map.also_selected.clear();
             self.home_map.selected_shape = Some((offer.key, offer.fid));
             self.erase_overlap_with_shape();
             return;

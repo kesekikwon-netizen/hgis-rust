@@ -38,6 +38,9 @@ fn rect_polygon(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2]) -> Polyg
 /// # Errors
 /// Returns the Korean user-facing reason when `area` or `spec` cannot yield any trench.
 pub fn build_in_area(spec: &Spec, area: Option<&Geometry<f64>>) -> Result<Vec<Cell>, String> {
+    if spec.arm_length > 0.0 {
+        return crate::trench_lshape::build_in_area(spec, area);
+    }
     let Some(geom) = area else {
         return Err(AREA_MISSING.to_owned());
     };
@@ -167,6 +170,7 @@ pub(crate) fn build_in_valid_area(
                 name: format!("{}{n}", spec.name_prefix),
                 width: w,
                 length: keep_len,
+                arm: 0.0,
                 ring: vec![
                     k0,
                     world(u0 + w, keep_v0),

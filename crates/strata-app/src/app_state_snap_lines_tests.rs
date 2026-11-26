@@ -216,3 +216,50 @@ fn snap_crs_valid_projected_lines_and_identity_points_keep_their_coordinates() {
         assert!((got[0] - want[0]).hypot(got[1] - want[1]) <= 0.001, "EPSG:5186 -> 5187 mismatch: {got:?} vs {want:?}");
     }
 }
+
+/// D2-A14: `snap_one` includes visible user-imported SHP (`user:*`) polylines as snap targets and skips hidden ones.
+#[test]
+fn snap_lines_user_shp() {
+    use gdal::spatial_ref::SpatialRef;
+    use gdal::vector::{Feature, Geometry, LayerAccess, LayerOptions, OGRwkbGeometryType};
+    use gdal::DriverManager;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let shp_path = dir.path().join("기준선.shp");
+    {
+        let mut ds = DriverManager::get_driver_by_name("ESRI Shapefile").unwrap().create_vector_only(&shp_path).unwrap();
+        let crs = SpatialRef::from_epsg(5187).unwrap();
+        let layer = ds.create_layer(LayerOptions { name: "기준선", srs: Some(&crs), ty: OGRwkbGeometryType::wkbLineString, options: None }).unwrap();
+        let mut feat = Feature::new(layer.defn()).unwrap();
+        feat.set_geometry(Geometry::from_wkt("LINESTRING (200000 450000, 200010 450001.2, 200020 450000)").unwrap()).unwrap();
+        feat.create(&layer).unwrap();
+    }
+
+    let mut app = new_survey(dir.path());
+    app.ref_vectors.run_at_once();
+    app.open_vector_file(&shp_path);
+    app.home_map.viewport = strata_canvas2d::viewport::ViewportTransform::new([200_010.0, 450_005.0], 0.125, [640.0, 480.0]);
+    let ctx = eframe::egui::Context::default();
+    let rect = eframe::egui::Rect::from_min_size(eframe::egui::Pos2::ZERO, eframe::egui::vec2(640.0, 480.0));
+    for _ in 0..3 {
+        let _ = ctx.run(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            eframe::egui::CentralPanel::default().show(ctx, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect));
+        });
+    }
+    let user_key = app.left_layers.entries.iter().find(|e| e.layer_key.starts_with("user:")).map(|e| (e.layer_key.clone(), e.label_ko.clone())).expect("user shp row");
+    assert!(app.ref_vectors.extent_of(&user_key.0).is_some(), "user SHP loaded");
+
+    draw_area_along_the_parcel(&mut app);
+    let drawn = outer_ring(&app);
+    // Hidden user SHP must not snap.
+    app.home_map.real_survey.layer_visible.insert(user_key.1.clone(), false);
+    assert_eq!(app.snap_shapes_to_nearest_lines(), 0);
+    assert_eq!(outer_ring(&app), drawn);
+
+    // Visible user SHP snaps corners and fills skipped middle vertex.
+    app.home_map.real_survey.layer_visible.insert(user_key.1, true);
+    assert_eq!(app.snap_shapes_to_nearest_lines(), 1);
+    let snapped = outer_ring(&app);
+    assert_eq!(snapped.len(), 6, "{snapped:?}");
+    assert!(snapped.iter().any(|p| (p[0] - 200_010.0).abs() < 0.002 && (p[1] - 450_001.2).abs() < 0.002));
+}

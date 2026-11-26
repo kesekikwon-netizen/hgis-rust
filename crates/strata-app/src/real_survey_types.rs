@@ -32,12 +32,29 @@ pub struct RealTrenchPoly {
 pub use strata_types::buffer::DistanceRing;
 
 #[derive(Debug, Clone)]
+pub struct PendingTrenchReplace {
+    pub cells: Vec<strata_geo::trench_plan::Cell>,
+    pub area_m2: f64,
+    pub target_pct: f64,
+    pub existing_count: usize,
+}
+
+#[derive(Debug, Clone)]
 pub struct RealSurveyData {
     pub survey_name: String,
     pub site_name: String,
     pub survey_rings: Vec<Vec<[f64; 2]>>,
     pub survey_area_m2: f64,
     pub trenches: Vec<RealTrenchPoly>,
+    /// Recent generated `trial_trench` layout signatures (up to 8, C++ `TrenchLayerEdit.cpp:31`).
+    pub placed_trench_signatures: Vec<String>,
+    /// Pending confirmation to overwrite a hand-adjusted `trial_trench` grid (`KaTrenchDialogPlan.cpp:199`).
+    pub trench_replace_ask: Option<PendingTrenchReplace>,
+    /// Synced projected coordinate-grid settings for `TrenchGridSnap` (`KaTrenchDialogPlan.cpp:43`).
+    pub coord_grid_step_m: f64,
+    pub coord_grid_rotation_deg: f64,
+    pub coord_grid_origin: [f64; 2],
+    pub coord_grid_is_geo: bool,
     /// 주변 거리 경계(C++ user:buffer_ring_<m>·user:buffer_label_<m> 레이어) — 거리(m)마다 경계선과 거리 글자 자리(작업 좌표계).
     pub distance_rings: BTreeMap<u32, DistanceRing>,
     /// 레이어(표 이름)마다 정한 모양 — 「조사구역 그리기 설정」의 선 색·채움·굵기(C++ ka_hgis/style_* 속성).

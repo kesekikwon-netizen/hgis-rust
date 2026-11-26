@@ -18,7 +18,7 @@ const BAD_AREA_CALC: &str = "조사구역 면적과 목표 면적을 계산하�
 const BAD_RATIO_CELL: &str = "목표 면적에 맞는 유효한 시굴격자를 계산하지 못했습니다.";
 
 /// Formats `v` like Qt `QString::arg(double)` (`'g'`, precision 6) (`target/cpp-ref/src/core/TrenchGridGenerator.cpp:494-495`).
-fn fmt_qstring_arg(v: f64) -> String {
+pub(crate) fn fmt_qstring_arg(v: f64) -> String {
     if v == 0.0 {
         return "0".to_owned();
     }

@@ -176,7 +176,7 @@ fn style_tab_edits_the_chosen_layer_in_place() {
     assert!(h.texts().contains("지도에서 도형을 고르거나"));
 
     // Reference / cadastral vector layer points to right-click 「면·외곽선 색」 (:188-190).
-    let ref_entry = LayerTreeEntry { layer_key: "ref_topo".to_owned(), label_ko: "수치지형도".to_owned(), group: LegendGroup::ReferenceMap, visible: true, opacity: 1.0, read_only: true, snap_enabled: false, feature_count: 1 };
+    let ref_entry = LayerTreeEntry { layer_key: "ref_topo".to_owned(), label_ko: "수치지형도".to_owned(), group: LegendGroup::ReferenceMap, visible: true, opacity: 1.0, brightness: 0.0, read_only: true, snap_enabled: false, feature_count: 1 };
     h.app.left_layers.entries.push(ref_entry);
     h.app.right_inspector.selected_layer_key = Some("수치지형도".to_owned());
     assert!(h.texts().contains("선으로 된 지도의 선 색은 왼쪽 목록에서 그 레이어를 오른쪽 클릭해 「면·외곽선 색」으로 바꿉니다."));

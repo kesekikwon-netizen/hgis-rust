@@ -39,7 +39,7 @@ impl StrataAppState {
         self.ref_vectors.layers.retain(|l| l.key != key);
         self.ref_vectors.layers.push(Layer::new(key.to_owned(), spec));
         if !self.left_layers.entries.iter().any(|e| e.layer_key == key) {
-            let row = LayerTreeEntry { layer_key: key.to_owned(), label_ko: title.to_owned(), group, visible: true, opacity: 1.0, read_only: true, snap_enabled: false, feature_count: 0 };
+            let row = LayerTreeEntry { layer_key: key.to_owned(), label_ko: title.to_owned(), group, visible: true, opacity: 1.0, brightness: 0.0, read_only: true, snap_enabled: false, feature_count: 0 };
             self.left_layers.entries.insert(at, row);
         }
         // The check mark is kept by the row's present name (the user may have renamed the row).

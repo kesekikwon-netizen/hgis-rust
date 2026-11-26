@@ -122,7 +122,7 @@ pub(crate) fn ensure_row(panel: &mut LeftLayerPanel, layer: &RefTileLayer) {
             label_ko: layer.title.to_owned(),
             group: LegendGroup::ReferenceMap,
             visible: true,
-            opacity: 1.0,
+            opacity: 1.0, brightness: 0.0,
             read_only: true,
             snap_enabled: false, // a picture is not snapped to
             feature_count: 0,

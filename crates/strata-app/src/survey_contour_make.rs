@@ -195,6 +195,7 @@ fn row(key: String, label: &str, count: usize) -> LayerTreeEntry {
         group: LegendGroup::ReferenceMap,
         visible: true,
         opacity: 1.0,
+        brightness: 0.0,
         read_only: true,
         snap_enabled: false,
         feature_count: count,

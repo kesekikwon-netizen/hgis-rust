@@ -152,3 +152,20 @@ fn delete_takes_every_selected_shape_off_as_one_step() {
     app.undo_map_action();
     assert_eq!((count(&app, "survey_area"), count(&app, "feature_poly")), (1, 2));
 }
+
+/// D2-A08: successful polygon merge marks the project dirty so window title `*` and close/new-survey prompts fire.
+#[test]
+fn merge_sets_dirty() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_survey(dir.path());
+    let first = add(&mut app, "feature_poly", &square(200_000.0, 450_000.0, 10.0), &[("feature_no", "1호")]);
+    let second = add(&mut app, "feature_poly", &square(200_010.0, 450_000.0, 10.0), &[("feature_no", "1호")]);
+    let fp = |fid: i64| ("feature_poly".to_owned(), fid);
+    app.is_dirty = false;
+    (app.home_map.also_selected, app.home_map.selected_shape) = (vec![fp(second)], Some(fp(first)));
+    app.merge_selected_polygons();
+    assert_eq!(count(&app, "feature_poly"), 1);
+    assert!(app.is_dirty, "merge_selected must set is_dirty = true");
+    app.request_new_survey();
+    assert!(app.save_before.is_some(), "unsaved state must trigger new-survey save prompt");
+}

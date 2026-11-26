@@ -137,6 +137,7 @@ impl StrataAppState {
                 group: LegendGroup::SurveyData,
                 visible: true,
                 opacity: 1.0,
+                brightness: 0.0,
                 read_only: false,
                 snap_enabled: true,
                 feature_count: 0,

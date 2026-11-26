@@ -34,7 +34,10 @@ impl StrataAppState {
         let from = self.survey_tables.iter().find(|t| t.table == shape.0)?;
         let to = self.survey_tables.iter().find(|t| t.table == into)?;
         let rings = polygons(&from.layer.features.iter().find(|f| f.fid == shape.1)?.wkt_geom)?;
-        if from.srs_id == to.srs_id || from.srs_id <= 0 || to.srs_id <= 0 {
+        if from.srs_id <= 0 || to.srs_id <= 0 {
+            return None;
+        }
+        if from.srs_id == to.srs_id {
             return Some(rings);
         }
         let carry = strata_engine::Transformer::new(u32::try_from(from.srs_id).ok()?, u32::try_from(to.srs_id).ok()?).ok()?;
@@ -79,21 +82,35 @@ impl StrataAppState {
     /// The line drawn (work CRS) cuts the selected polygons of the layer, else every polygon it crosses.
     pub(crate) fn split_polygons_with_line(&mut self, key: &str, line: Vec<[f64; 2]>) {
         const FAILED: &str = "선으로 면을 나누지 못했습니다.";
+        // target/cpp-ref/src/app/MainWindowEditing.cpp:794-795: m_isSplittingPolygon = false on capture entry.
+        self.home_map.splitting = None;
         if line.len() < 2 {
+            self.stop_capture_tool();
             return self.show_status_message(format!("{FAILED} 분할선은 최소 2개 이상의 점이어야 합니다."));
         }
         let chosen: Vec<i64> = self.all_selected().into_iter().filter(|(table, _)| table == key).map(|(_, fid)| fid).collect();
-        let Some(t) = self.survey_tables.iter().find(|t| t.table == key) else { return };
+        let Some(srs_id) = self.survey_tables.iter().find(|t| t.table == key).map(|t| t.srs_id) else {
+            self.stop_capture_tool();
+            return;
+        };
         let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
         // Owner CRS rule and target/cpp-ref/src/app/KaCaptureMapTool.cpp:437-448: unknown is not identity.
-        let line = match u32::try_from(t.srs_id) {
-            Ok(table_srs) if table_srs == work => Some(line),
-            Ok(table_srs) => strata_engine::Transformer::new(work, table_srs).ok().and_then(|carry| carry.transform_all(&line).ok()),
-            Err(_) => None,
+        let line = if srs_id <= 0 {
+            None
+        } else {
+            match u32::try_from(srs_id) {
+                Ok(table_srs) if table_srs == work => Some(line),
+                Ok(table_srs) => strata_engine::Transformer::new(work, table_srs).ok().and_then(|carry| carry.transform_all(&line).ok()),
+                Err(_) => None,
+            }
         };
-        let Some(line) = line else { return self.show_status_message(TOO_FEW_TEXT) };
+        let Some(line) = line else {
+            self.stop_capture_tool();
+            return self.show_status_message(TOO_FEW_TEXT);
+        };
         // target/cpp-ref/src/app/KaCaptureMapTool.cpp:403-408,451-455: consume only an admitted capture.
-        self.draw_sketch = crate::draw_sketch::DrawSketch::default();
+        self.stop_capture_tool();
+        let Some(t) = self.survey_tables.iter().find(|t| t.table == key) else { return };
         let (mut changes, mut additions) = (Vec::new(), Vec::new());
         for f in t.layer.features.iter().filter(|f| chosen.is_empty() || chosen.contains(&f.fid)) {
             let Some(shape) = polygons(&f.wkt_geom) else { continue };
