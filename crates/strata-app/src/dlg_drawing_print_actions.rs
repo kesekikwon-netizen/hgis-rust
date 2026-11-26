@@ -1,6 +1,9 @@
-//! Print tab actions, target/cpp-ref/src/app/KaPrintDialog.cpp:193-215, 447-460, 592-620.
-use crate::app_state::{MainTab, StrataAppState};
+//! Print tab actions, target/cpp-ref/src/app/KaPrintDialog.cpp:193-215, 447-460, 521-526, 592-620, 659.
+
 use eframe::egui::{self, Color32, Stroke};
+
+use crate::app_state::user_error::FieldError;
+use crate::app_state::{MainTab, StrataAppState};
 
 pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) {
     if let Some(words) = app.printing.job.words() {
@@ -35,13 +38,14 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
         ui.add_space(6.0);
     }
     let drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
+    let drawing_scale = f64::from(app.drawing.sheet.scale_denominator);
     let busy = app.printing.job.0.is_some() || app.drawing.pdf.0.is_some();
     ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(!busy, egui::Button::new("PDF 내보내기").min_size(egui::vec2(140.0, 36.0))).clicked() {
             app.export_sheet_pdf();
         }
         if !app.printing.single_sheet {
-            let tiled_plan = app.printing.tiled_plan(drawing);
+            let tiled_plan = app.printing.filtered_tiled_plan(drawing, drawing_scale);
             let can_save = tiled_plan.is_ok() && !busy;
             let tip = match &tiled_plan {
                 Ok(_) => "프린터가 없는 PC나 출력소에서 찍을 수 있게 한 장이 한 쪽인 PDF로 저장합니다.",
@@ -55,16 +59,23 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
                 app.export_tiled_sheet_pdf();
             }
         }
-        let request = app.printing.request(&app.drawing.title_ko, drawing);
-        let words = request.as_ref().map(|r| format!("인쇄 · {}장", r.plan.pages.len() + usize::from(r.plan.overview))).unwrap_or_else(|_| "인쇄".to_owned());
+        let request = app.printing.request_with_scale(&app.drawing.title_ko, drawing, drawing_scale);
+        let words = if request.is_ok() {
+            app.printing.print_button_text(drawing, drawing_scale)
+        } else {
+            "인쇄".to_owned()
+        };
         let ready = request.is_ok() && !busy;
-        let button = egui::Button::new(egui::RichText::new(words).color(Color32::WHITE)).fill(Color32::from_rgb(181, 87, 58)).min_size(egui::vec2(132.0, 36.0));
+        let button = egui::Button::new(egui::RichText::new(words).color(Color32::WHITE))
+            .fill(Color32::from_rgb(181, 87, 58))
+            .min_size(egui::vec2(132.0, 36.0));
         let response = ui.add_enabled(ready, button);
         if let Err(why) = &request {
             response.clone().on_disabled_hover_text(why);
         }
         if response.clicked() {
             if let Err(why) = app.start_device_print_using(Box::new(super::print_device::dispatch)) {
+                app.warn_field(FieldError::warn("인쇄", "인쇄하지 못했습니다", &why, ""));
                 app.show_status_message(format!("인쇄하지 못했습니다 · {why}"));
             }
         }

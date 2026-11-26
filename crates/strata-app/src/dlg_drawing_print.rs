@@ -11,10 +11,17 @@ mod dlg_drawing_print_preview;
 pub(crate) mod print_device;
 #[path = "print_job.rs"]
 pub(crate) mod print_job;
+#[path = "print_output_scale.rs"]
+pub(crate) mod print_output_scale;
 #[path = "print_plan.rs"]
 pub(crate) mod print_plan;
+#[path = "print_settings_ini.rs"]
+pub(crate) mod print_settings_ini;
 #[path = "print_state.rs"]
 pub(crate) mod print_state;
+#[cfg(test)]
+#[path = "print_skip_tests.rs"]
+mod print_skip_tests;
 
 pub(crate) fn render_drawing_print(app: &mut StrataAppState, ui: &mut egui::Ui) {
     app.printing.ensure_catalog();

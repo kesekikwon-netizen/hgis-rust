@@ -1,10 +1,15 @@
-//! Print tab state, target/cpp-ref/src/app/KaPrintDialog.cpp:83-166.
-use super::print_device::PrintRequest;
-use super::print_device::Printer;
-use super::print_job::PrintJobSlot;
-use super::print_plan::{build_plan, DevicePaper, PrintMode, PrintPlan};
+//! Print tab state, target/cpp-ref/src/app/KaPrintDialog.cpp:83-166,327-460,521-561.
+
+use std::collections::BTreeSet;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+
 use strata_layout::sheet_composer::SheetPaperSize;
+
+use super::print_device::{PrintRequest, Printer};
+use super::print_job::PrintJobSlot;
+use super::print_output_scale::{output_factor, PrintOutputTarget};
+use super::print_plan::{apply_skipped, build_plan, build_plan_scaled, DevicePaper, PrintMode, PrintPlan};
+use super::print_settings_ini::PrintIniSettings;
 
 #[derive(Debug, Default)]
 pub(crate) enum CatalogState {
@@ -35,6 +40,10 @@ pub(crate) struct PrintTabState {
     pub overview: bool,
     pub selected: Option<String>,
     pub output_path: String,
+    pub output_target: PrintOutputTarget,
+    pub skipped: BTreeSet<usize>,
+    pub(crate) grid_shape: (u32, u32),
+    pub(crate) ini_loaded: bool,
     pub saved_tiles_notice: Option<String>,
     pub catalog: CatalogState,
     pub job: PrintJobSlot,
@@ -51,6 +60,10 @@ impl Default for PrintTabState {
             overview: true,
             selected: None,
             output_path: String::new(),
+            output_target: PrintOutputTarget::Drawing,
+            skipped: BTreeSet::new(),
+            grid_shape: (0, 0),
+            ini_loaded: false,
             saved_tiles_notice: None,
             catalog: CatalogState::Unrequested,
             job: PrintJobSlot::default(),
@@ -64,7 +77,6 @@ impl PrintTabState {
             return;
         }
         let (send, receive) = channel();
-        // Unit tests use a deterministic empty device boundary, never the owner's printers.
         let read: fn() -> Result<Vec<Printer>, String> = if cfg!(test) { || Ok(Vec::new()) } else { super::print_device::discover };
         std::thread::spawn(move || {
             drop(send.send(read()));
@@ -98,8 +110,7 @@ impl PrintTabState {
         printers.iter().find(|p| Some(&p.name) == self.selected.as_ref())
     }
 
-    /// Selected printer's physical paper when known, else C++ 5 mm default margins
-    /// (`KaPrintDialog.cpp:36,363-378`).
+    /// Selected printer's physical paper when known, else C++ 5 mm default margins (`KaPrintDialog.cpp:36,363-378`).
     pub(crate) fn effective_paper(&self) -> DevicePaper {
         self.selected_printer()
             .and_then(|printer| paper_for(printer, self.paper))
@@ -107,32 +118,134 @@ impl PrintTabState {
             .unwrap_or_else(|| DevicePaper::default_with_margins(self.paper))
     }
 
-    pub(crate) fn plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
+    /// True when `drawing_mm` fits on a single sheet at actual size (100%) (`KaPrintDialog.cpp:221-223`).
+    pub(crate) fn default_single_sheet_for(&self, drawing_mm: [f64; 2]) -> bool {
         let paper = self.effective_paper();
-        let mode = if self.single_sheet { PrintMode::Single } else { PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview } };
-        build_plan(drawing, &paper, mode)
+        build_plan(drawing_mm, &paper, PrintMode::Single)
+            .is_ok_and(|plan| (plan.ratio - 1.0).abs() < 1e-6)
     }
 
-    pub(crate) fn tiled_plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
+    /// Toggles 0-based sheet index in `skipped`, always preserving at least 1 sheet (`KaPrintDialog.cpp:327-333`).
+    pub(crate) fn toggle_sheet(&mut self, index: usize, total_sheets: usize) {
+        if self.single_sheet || total_sheets == 0 || index >= total_sheets {
+            return;
+        }
+        if !self.skipped.remove(&index) {
+            self.skipped.insert(index);
+            if self.skipped.len() >= total_sheets {
+                self.skipped.remove(&index);
+            }
+        }
+    }
+
+    pub(crate) fn restore_all_sheets(&mut self) {
+        self.skipped.clear();
+    }
+
+    /// Clears skipped indices whenever the tile grid dimensions change (`KaPrintDialog.cpp:434-438`).
+    pub(crate) fn sync_grid_shape(&mut self, rows: u32, cols: u32) {
+        if (rows, cols) != self.grid_shape {
+            self.skipped.clear();
+            self.grid_shape = (rows, cols);
+        }
+    }
+
+    pub(crate) fn plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
+        self.plan_with_scale(drawing, 0.0)
+    }
+
+    pub(crate) fn plan_with_scale(&self, drawing: [f64; 2], drawing_scale: f64) -> Result<PrintPlan, String> {
         let paper = self.effective_paper();
-        build_plan(drawing, &paper, PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview })
+        if self.single_sheet {
+            build_plan(drawing, &paper, PrintMode::Single)
+        } else {
+            let factor = output_factor(self.output_target, drawing, drawing_scale);
+            build_plan_scaled(drawing, &paper, PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview }, factor)
+        }
+    }
+
+    pub(crate) fn filtered_tiled_plan(&self, drawing: [f64; 2], drawing_scale: f64) -> Result<PrintPlan, String> {
+        let paper = self.effective_paper();
+        let factor = output_factor(self.output_target, drawing, drawing_scale);
+        let mut plan = build_plan_scaled(
+            drawing,
+            &paper,
+            PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview },
+            factor,
+        )?;
+        apply_skipped(&mut plan, &self.skipped);
+        Ok(plan)
     }
 
     pub(crate) fn request(&self, title: &str, drawing_mm: [f64; 2]) -> Result<PrintRequest, String> {
-        // KaPrintDialog.cpp:449-454: physical printing needs an installed printer and supported paper.
+        self.request_with_scale(title, drawing_mm, 0.0)
+    }
+
+    pub(crate) fn request_with_scale(&self, title: &str, drawing_mm: [f64; 2], drawing_scale: f64) -> Result<PrintRequest, String> {
         let printer = self.selected_printer().ok_or("설치된 프린터가 없습니다. 나눈 장을 PDF로 저장해 다른 PC나 출력소에서 찍으세요.")?;
         let paper = paper_for(printer, self.paper).ok_or("이 용지로는 인쇄할 수 없습니다")?;
-        let mode = if self.single_sheet { PrintMode::Single } else { PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview } };
-        let plan = build_plan(drawing_mm, paper, mode)?;
+        let plan = if self.single_sheet {
+            build_plan(drawing_mm, paper, PrintMode::Single)?
+        } else {
+            let factor = output_factor(self.output_target, drawing_mm, drawing_scale);
+            let mut plan = build_plan_scaled(
+                drawing_mm,
+                paper,
+                PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview },
+                factor,
+            )?;
+            apply_skipped(&mut plan, &self.skipped);
+            plan
+        };
         let output = if printer.file_output {
             if self.output_path.trim().is_empty() {
-                return Err("도면 PDF 저장".to_owned());
+                return Err("저장할 PDF 파일 경로를 지정하세요.".to_owned());
             }
             Some(std::path::PathBuf::from(self.output_path.trim()))
         } else {
             None
         };
         Ok(PrintRequest { printer: printer.name.clone(), title: title.to_owned(), paper: paper.clone(), plan, drawing_mm, dpi: self.dpi, output })
+    }
+
+    /// Button text matching `KaPrintDialog::printButtonText` (`KaPrintDialog.cpp:521-526`).
+    #[must_use]
+    pub(crate) fn print_button_text(&self, drawing_mm: [f64; 2], drawing_scale: f64) -> String {
+        if self.single_sheet {
+            return "인쇄 · 1장".to_owned();
+        }
+        let Ok(plan) = self.filtered_tiled_plan(drawing_mm, drawing_scale) else {
+            return "인쇄".to_owned();
+        };
+        let sheets = plan.pages.len();
+        if plan.overview && sheets > 0 {
+            format!("인쇄 · {sheets}장 + 안내 1장")
+        } else {
+            format!("인쇄 · {sheets}장")
+        }
+    }
+
+    pub(crate) fn apply_ini_settings(&mut self, settings: &PrintIniSettings) {
+        if !settings.printer.is_empty() {
+            self.selected = Some(settings.printer.clone());
+        }
+        self.paper = settings.paper_size();
+        self.overlap_mm = settings.overlap;
+        self.dpi = settings.dpi;
+        self.marks = settings.marks;
+        self.overview = settings.overview;
+    }
+
+    #[must_use]
+    pub(crate) fn to_ini_settings(&self) -> PrintIniSettings {
+        PrintIniSettings {
+            printer: self.selected.clone().unwrap_or_default(),
+            sheet: i32::from(self.paper == SheetPaperSize::A3),
+            overlap: self.overlap_mm,
+            dpi: self.dpi,
+            marks: self.marks,
+            overview: self.overview,
+        }
     }
 }
 

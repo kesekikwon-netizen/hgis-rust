@@ -1,5 +1,6 @@
 //! Captured sheet to background device output, target/cpp-ref/src/app/KaPrintDialog.cpp:640-669.
 use super::print_device::{PrintReceipt, PrintRequest};
+use crate::app_state::user_error::FieldError;
 use crate::app_state::StrataAppState;
 use crate::gui_tab_drawing::sheet_scene::{RasterInput, SheetScene};
 use eframe::egui;
@@ -71,7 +72,11 @@ impl StrataAppState {
             return Err("프린터로 보내는 중…".to_owned());
         }
         let paper = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
-        let request = self.printing.request(&self.drawing.title_ko, paper)?;
+        let request = self.printing.request_with_scale(
+            &self.drawing.title_ko,
+            paper,
+            f64::from(self.drawing.sheet.scale_denominator),
+        )?;
         let pixels = request.plan.paper_mm[0] * request.plan.paper_mm[1] * (f64::from(request.dpi) / 25.4).powi(2);
         if pixels > 100_000_000.0 {
             return Err("도면이나 용지 크기를 알 수 없습니다.".to_owned());
@@ -112,15 +117,18 @@ impl StrataAppState {
             }
             Stage::Sending(receive) => match receive.try_recv() {
                 Ok(Ok(receipt)) => {
+                    self.save_print_settings_to_ini();
                     self.show_status_message(format!("프린터로 {}쪽을 보냈습니다.", receipt.pages));
                     None
                 }
                 Ok(Err(why)) => {
+                    self.warn_field(FieldError::warn("인쇄", "인쇄하지 못했습니다", &why, ""));
                     self.show_status_message(format!("인쇄하지 못했습니다 · {why}"));
                     None
                 }
                 Err(TryRecvError::Empty) => Some(Stage::Sending(receive)),
                 Err(TryRecvError::Disconnected) => {
+                    self.warn_field(FieldError::warn("인쇄", "인쇄하지 못했습니다", "인쇄 작업이 예기치 않게 종료되었습니다.", ""));
                     self.show_status_message("인쇄하지 못했습니다");
                     None
                 }

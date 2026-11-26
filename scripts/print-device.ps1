@@ -1,4 +1,4 @@
-# Hidden managed printer boundary. Strata C++: src/app/KaPrintDialog.cpp:83-124,620-669.
+﻿# Hidden managed printer boundary. Strata C++: src/app/KaPrintDialog.cpp:83-124,620-669.
 # No policy changes, dialogs, shells or user-supplied executable statements.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -48,8 +48,10 @@ function Paint-Page($e, [int]$index) {
     $font = [System.Drawing.Font]::new('Malgun Gothic', 8)
     try {
         if ($plan.overview -and $index -eq 0) {
-            $extentW = [double]$request.drawing_mm[0]
-            $extentH = [double]$request.drawing_mm[1]
+            $outScale = if ($plan.ratio -gt 0) { [double]$plan.ratio } else { 1.0 }
+            $scaledDrawing = @(([double]$request.drawing_mm[0] * $outScale), ([double]$request.drawing_mm[1] * $outScale))
+            $extentW = $scaledDrawing[0]
+            $extentH = $scaledDrawing[1]
             foreach ($part in $plan.pages) {
                 $extentW = [Math]::Max($extentW, $part.source_mm[0] + $part.source_mm[2])
                 $extentH = [Math]::Max($extentH, $part.source_mm[1] + $part.source_mm[3])
@@ -57,14 +59,15 @@ function Paint-Page($e, [int]$index) {
             $scale = [Math]::Min($box[2] / $extentW, ($box[3] - 30) / $extentH)
             $originX = $box[0] + ($box[2] - $extentW * $scale) / 2
             $originY = $box[1] + 8
-            $target = @($originX, $originY, ($request.drawing_mm[0] * $scale), ($request.drawing_mm[1] * $scale))
-            Paint-Part $g $script:picture @(0, 0, $request.drawing_mm[0], $request.drawing_mm[1]) $target $request.drawing_mm
+            $target = @($originX, $originY, ($scaledDrawing[0] * $scale), ($scaledDrawing[1] * $scale))
+            Paint-Part $g $script:picture @(0, 0, $scaledDrawing[0], $scaledDrawing[1]) $target $scaledDrawing
             $number = 1
             foreach ($part in $plan.pages) {
                 $r = $part.source_mm
                 $rect = [System.Drawing.RectangleF]::new(($originX + $r[0] * $scale), ($originY + $r[1] * $scale), ($r[2] * $scale), ($r[3] * $scale))
                 $g.DrawRectangle($pen, $rect.X, $rect.Y, $rect.Width, $rect.Height)
-                $g.DrawString([string]$number, $font, [System.Drawing.Brushes]::Black, $rect.X + 1, $rect.Y + 1)
+                $sheetNo = if ($null -ne $part.sheet_number -and $part.sheet_number -gt 0) { $part.sheet_number } else { $number }
+                $g.DrawString([string]$sheetNo, $font, [System.Drawing.Brushes]::Black, $rect.X + 1, $rect.Y + 1)
                 $number++
             }
             $g.DrawString($request.title, $font, [System.Drawing.Brushes]::Black, [single]$box[0], [single]$box[1])
@@ -78,7 +81,14 @@ function Paint-Page($e, [int]$index) {
                 $tile = [System.Drawing.Image]::FromFile($script:pageImages[$index - $offset])
                 try { Paint-Part $g $tile @(0, 0, $part.source_mm[2], $part.source_mm[3]) $part.target_mm @($part.source_mm[2], $part.source_mm[3]) }
                 finally { $tile.Dispose() }
-            } else { Paint-Part $g $script:picture $part.source_mm $part.target_mm $request.drawing_mm }
+            } else {
+                $cropDrawing = if ($plan.tiled -and $plan.ratio -gt 0) {
+                    @(([double]$request.drawing_mm[0] * [double]$plan.ratio), ([double]$request.drawing_mm[1] * [double]$plan.ratio))
+                } else {
+                    $request.drawing_mm
+                }
+                Paint-Part $g $script:picture $part.source_mm $part.target_mm $cropDrawing
+            }
             if ($plan.marks) {
                 $r = $part.target_mm
                 $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
@@ -87,7 +97,9 @@ function Paint-Page($e, [int]$index) {
                 $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Solid
                 $y = [single]($r[1] + $r[3] + 3)
                 $g.DrawLine($pen, [single]$r[0], $y, [single]($r[0] + 50), $y)
-                $g.DrawString(('5 cm · ' + ($index - $offset + 1) + '/' + $plan.pages.Count), $font, [System.Drawing.Brushes]::Black, [single]($r[0] + 55), [single]($y - 2))
+                $sheetNo = if ($null -ne $part.sheet_number -and $part.sheet_number -gt 0) { $part.sheet_number } else { $index - $offset + 1 }
+                $totalSheets = if ($null -ne $part.total_sheets -and $part.total_sheets -gt 0) { $part.total_sheets } else { $plan.pages.Count }
+                $g.DrawString(('5 cm · ' + $sheetNo + '/' + $totalSheets), $font, [System.Drawing.Brushes]::Black, [single]($r[0] + 55), [single]($y - 2))
             }
         }
     } finally { $pen.Dispose(); $font.Dispose() }
