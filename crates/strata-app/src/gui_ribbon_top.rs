@@ -133,8 +133,10 @@ impl StrataAppState {
                     eprintln!("[CHIP] {:<10} bx={:7.1} cw={:6.1} rect=({:.1}..{:.1})", label, bx, cw, btn_rect.left(), btn_rect.right());
                 }
                 bx += cw;
-                // Deferred chips (GeoTIFF until R7) are muted on every tab.
-                let muted = (is_home && *g_title == "기록") || super::gui_ribbon_draw::deferred_ribbon_tooltip(label).is_some();
+                // Map-tab-only chips (GeoTIFF, MainWindowRibbon.cpp:566-573) are muted off the Map tab.
+                let muted = (is_home && *g_title == "기록")
+                    || super::gui_ribbon_draw::deferred_ribbon_tooltip(label).is_some()
+                    || super::gui_ribbon_draw::map_tab_only_ribbon_tooltip(label, self.active_tab).is_some();
                 let highlight_save = label == "저장" && dirty_save;
                 let dark_active = (label == "선택" && self.active_tool == MapToolKind::Select)
                     || (label == "측거" && self.active_tool == MapToolKind::Measure)

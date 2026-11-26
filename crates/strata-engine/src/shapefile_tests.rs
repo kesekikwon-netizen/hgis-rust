@@ -123,3 +123,17 @@ fn point_shapefile_is_read_without_error() {
     .expect("point shapefile rows");
     assert_eq!(count, 1);
 }
+
+/// H-02: ESRI `.prj` files from Korean public agencies omit `AUTHORITY["EPSG",...]`.
+/// `auto_identify_epsg()` must recover the EPSG code instead of returning `None`.
+#[test]
+fn esri_prj_without_epsg_authority_is_identified() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = korean_shapefile(dir.path());
+    // Replace `.prj` with pure ESRI WKT (morphed to ESRI, stripped of AUTHORITY).
+    let esri_5186 = r#"PROJCS["Korea_2000_Korea_Central_Belt_2010",GEOGCS["GCS_Korea_2000",DATUM["D_Korea_2000",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],PARAMETER["False_Northing",600000.0],PARAMETER["Central_Meridian",127.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",38.0],UNIT["Meter",1.0]]"#;
+    std::fs::write(path.with_extension("prj"), esri_5186).unwrap();
+
+    let facts = shapefile_facts(&path, "CP949").expect("shapefile facts");
+    assert_eq!(facts.epsg, Some(5186), "ESRI WKT without AUTHORITY must resolve to EPSG:5186");
+}

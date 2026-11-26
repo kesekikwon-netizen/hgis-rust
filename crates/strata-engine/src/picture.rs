@@ -44,13 +44,20 @@ pub fn picture_info(path: &Path) -> Result<PictureInfo, EngineError> {
         return Err(named(path, &"the file holds no band"));
     }
     let (width, height) = dataset.raster_size();
-    let mut spatial_ref = dataset.spatial_ref().ok();
+    let mut epsg = dataset
+        .spatial_ref()
+        .ok()
+        .as_ref()
+        .and_then(crate::spatial_ref_epsg);
     // Retain the persisted work CRS on reload; C++ writes this PRJ (GeorefService.cpp:252-265,304).
-    if spatial_ref.is_none() && path.with_extension("prj").is_file() {
+    if epsg.is_none() && path.with_extension("prj").is_file() {
         let wkt = std::fs::read_to_string(path.with_extension("prj")).map_err(|e| named(path, &e))?;
-        spatial_ref = Some(gdal::spatial_ref::SpatialRef::from_wkt(&wkt).map_err(|e| named(path, &e))?);
+        let trimmed = wkt.trim();
+        let parsed = gdal::spatial_ref::SpatialRef::from_esri(trimmed)
+            .or_else(|_| gdal::spatial_ref::SpatialRef::from_wkt(trimmed))
+            .map_err(|e| named(path, &e))?;
+        epsg = crate::spatial_ref_epsg(&parsed);
     }
-    let epsg = spatial_ref.filter(|s| s.auth_name().as_deref() == Some("EPSG")).and_then(|s| s.auth_code().ok()).and_then(|code| u32::try_from(code).ok());
     Ok(PictureInfo { width, height, bands, transform: dataset.geo_transform().ok(), epsg })
 }
 

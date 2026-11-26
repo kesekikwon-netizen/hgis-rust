@@ -6,6 +6,8 @@ use crate::app_state::StrataAppState;
 
 #[path = "gui_tab_terrain3d_view.rs"]
 mod gui_tab_terrain3d_view;
+#[path = "strata3d_link.rs"]
+pub(crate) mod strata3d_link;
 
 /// Deferred-feature text until order W-56 ports DEM clip, mesh and drape.
 const DEFERRED_W56: &str = "아직 Rust 판에서 연결하지 않았습니다 (지시 W-56)";
@@ -16,7 +18,10 @@ const NO_SCENE_MESSAGE: &str = "먼저 지도 화면을 입체로 만드세요."
 impl StrataAppState {
     /// Left `terrain3dPanel` (`target/cpp-ref/src/app/KaTerrain3dStudio.cpp:84-126`) and right
     /// `KaTerrain3dView` (`target/cpp-ref/src/app/KaTerrain3dStudio.cpp:127-136`) without a scene.
-    pub(crate) fn render_terrain3d_tab_ui(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui) {
+    pub(crate) fn render_terrain3d_tab_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        if self.modals.strata3d.poll() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        }
         egui::SidePanel::left("ka_terrain3d_left_panel")
             .resizable(true)
             .default_width(230.0)
@@ -98,6 +103,65 @@ impl StrataAppState {
                         .size(12.0)
                         .color(Color32::from_rgb(94, 93, 89)),
                 );
+
+                // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:124-126 + KaStrata3dLink.cpp:15-82
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                let busy = self.modals.strata3d.busy;
+                let open_resp = ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(strata3d_link::OPEN_BTN_LABEL)
+                            .min_size(egui::vec2(ui.available_width(), 28.0)),
+                    )
+                    .on_hover_text(strata3d_link::OPEN_BTN_TIP)
+                    .on_disabled_hover_text(strata3d_link::OPEN_BTN_TIP);
+                if open_resp.clicked() {
+                    let survey = self.survey_path.clone();
+                    let pipe = strata3d_link::pipe_name();
+                    let exe = strata3d_link::find_executable();
+                    let transport = std::sync::Arc::new(strata3d_link::WindowsPipeTransport);
+                    self.modals
+                        .strata3d
+                        .start_open_with(survey.as_deref(), pipe, exe, transport);
+                }
+                let sheet_resp = ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(strata3d_link::SHEET_BTN_LABEL)
+                            .min_size(egui::vec2(ui.available_width(), 28.0)),
+                    )
+                    .on_hover_text(strata3d_link::SHEET_BTN_TIP)
+                    .on_disabled_hover_text(strata3d_link::SHEET_BTN_TIP);
+                if sheet_resp.clicked() {
+                    let mut picker = rfd::FileDialog::new()
+                        .set_title("strata-3d 입체지형 도면 저장")
+                        .add_filter("PNG 이미지 (*.png)", &["png"])
+                        .set_file_name("strata3d_sheet.png");
+                    if let Some(dir) = self.survey_path.as_deref().and_then(std::path::Path::parent) {
+                        if dir.is_dir() {
+                            picker = picker.set_directory(dir);
+                        }
+                    }
+                    if let Some(mut png) = picker.save_file() {
+                        if png.extension().is_none() {
+                            png.set_extension("png");
+                        }
+                        let pdf = png.with_extension("pdf");
+                        let pipe = strata3d_link::pipe_name();
+                        let transport = std::sync::Arc::new(strata3d_link::WindowsPipeTransport);
+                        self.modals.strata3d.start_sheet_with(pipe, png, pdf, transport);
+                    }
+                }
+                if !self.modals.strata3d.status.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(&self.modals.strata3d.status)
+                            .size(11.5)
+                            .color(Color32::from_rgb(70, 68, 62)),
+                    );
+                }
             });
         self.render_terrain3d_view(ui);
     }

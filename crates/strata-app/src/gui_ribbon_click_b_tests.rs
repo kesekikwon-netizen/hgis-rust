@@ -1,24 +1,34 @@
-//! F1c-3 — ribbon 「GeoTIFF」 (R7) is deferred: muted on every tab, deferred hover text, a click opens no
-//! dialog, writes no file and sets no message. cpp writes a real map GeoTIFF (MainWindowExport.cpp:58-96 +
-//! MapGeoTiffExport.cpp); the Rust writer made a header-only TIFF.
+//! R7 — ribbon 「GeoTIFF」 is active on the Map tab and muted with `mapTabOnlyReason()` on other tabs
+//! (`target/cpp-ref/src/app/MainWindowRibbon.cpp:566-573`, `MainWindowExport.cpp:57-98`).
 
 use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_modal::ActiveModalDialog;
 
 #[test]
-fn geotiff_chip_is_deferred_r7_and_click_does_nothing() {
-    use super::super::gui_ribbon_draw::deferred_ribbon_tooltip;
-    assert_eq!(deferred_ribbon_tooltip("GeoTIFF"), Some("아직 Rust 판에서 연결하지 않았습니다 (지시 R7)"));
-    assert_eq!(deferred_ribbon_tooltip("인쇄"), None);
-    // Map tab with no layers and the drawing tab both stop before the save dialog in the old code.
-    for tab in [MainTab::Map, MainTab::Drawing] {
-        let mut app = StrataAppState::new_startup();
-        app.active_tab = tab;
-        app.handle_ribbon_click("GeoTIFF");
-        assert_eq!(app.home_map.draw_guide_message, None, "no message");
-        assert!(app.modals.active.is_none(), "no dialog");
-        assert!(app.active_tab == tab, "tab unchanged");
-    }
+fn geotiff_chip_is_map_tab_only_and_enabled_on_map_tab() {
+    use super::super::gui_ribbon_draw::{deferred_ribbon_tooltip, map_tab_only_ribbon_tooltip, MAP_TAB_ONLY_TOOLTIP};
+    assert_eq!(deferred_ribbon_tooltip("GeoTIFF"), None);
+    assert_eq!(map_tab_only_ribbon_tooltip("GeoTIFF", MainTab::Map), None);
+    assert_eq!(map_tab_only_ribbon_tooltip("GeoTIFF", MainTab::Drawing), Some(MAP_TAB_ONLY_TOOLTIP));
+    assert_eq!(map_tab_only_ribbon_tooltip("GeoTIFF", MainTab::Home), Some(MAP_TAB_ONLY_TOOLTIP));
+
+    // Off the Map tab, a click does nothing.
+    let mut app = StrataAppState::new_startup();
+    app.active_tab = MainTab::Drawing;
+    app.handle_ribbon_click("GeoTIFF");
+    assert_eq!(app.home_map.draw_guide_message, None, "no message off map tab");
+    assert!(app.modals.active.is_none(), "no dialog off map tab");
+    assert_eq!(app.active_tab, MainTab::Drawing, "tab unchanged");
+
+    // On the Map tab with no layers, C++ reports the empty-map message instead of opening a save dialog.
+    let mut map_app = StrataAppState::new_startup();
+    map_app.active_tab = MainTab::Map;
+    map_app.handle_ribbon_click("GeoTIFF");
+    assert_eq!(
+        map_app.home_map.draw_guide_message.as_deref(),
+        Some("내보낼 지도 레이어가 없습니다.")
+    );
+    assert!(map_app.modals.active.is_none());
 }
 
 /// MainWindowRibbon.cpp:709-711 — 「더보기」 is an InstantPopup. This arm used to open AccountSettings.

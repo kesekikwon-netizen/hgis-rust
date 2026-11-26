@@ -29,13 +29,13 @@ fn test_r14_scan_folder_filters_extensions_and_checks_prj_companion() {
     folder.write("메모.txt", b"not a layer");
     folder.write("도면.dwg", b"AC1032");
     folder.write("묶음.zip", b"PK\x03\x04");
-    // 하위 폴더도 본다(C++ `QDirIterator::Subdirectories`).
+    // 하위 폴더의 .ngi 는 정직하게 거부(경고만 남기고 레코드 미생성, WU-24/DP-15).
     folder.write("하위/G0010000.ngi", b"\x00\x00\x00\x00");
 
     let result = scan_folder(&folder.path);
     assert_eq!(result.error, None);
-    assert_eq!(result.files_read, 3, "shp 둘 + ngi 하나만 센다");
-    assert_eq!(result.records.len(), 3);
+    assert_eq!(result.files_read, 2, "지원 포맷 shp 둘만 읽는다(.ngi 거부)");
+    assert_eq!(result.records.len(), 2);
     assert_eq!(result.cache_hits, 0, "색인 캐시를 두지 않는다");
 
     let road = result
@@ -71,20 +71,50 @@ fn test_r14_scan_folder_filters_extensions_and_checks_prj_companion() {
         "C++ :325 경고 문구"
     );
 
-    let boundary = result
-        .records
-        .iter()
-        .find(|record| record.layer_name == "G0010000")
-        .expect("하위 폴더의 ngi 레코드");
-    assert_eq!(boundary.category, Category::Boundary);
-    assert_eq!(boundary.extent_label_ko(), "범위 없음");
+    assert!(
+        result.records.iter().all(|r| !r.source.ends_with(".ngi")),
+        ".ngi must produce no fake record"
+    );
     assert!(
         result
             .warnings
             .iter()
-            .any(|line| line == &format!("도형 범위 없음: {} · G0010000", boundary.source)),
-        "C++ :326 경고 문구"
+            .any(|line| line.contains(".ngi") && line.contains("DXF") && line.contains("SHP")),
+        "expected honest .ngi warning, got {:?}",
+        result.warnings
     );
+}
+
+#[test]
+fn test_gpkg_real_extent_and_crs_are_read_from_sqlite() {
+    let folder = TempFolder::new("gpkg_extent");
+    let expected = Extent {
+        min_x: 218_000.0,
+        min_y: 359_000.0,
+        max_x: 221_000.0,
+        max_y: 362_000.0,
+    };
+    folder.write("sheet.gpkg", &gpkg_bytes("A0010000", expected, 5187));
+
+    let result = scan_folder(&folder.path);
+    assert_eq!(result.error, None);
+    assert_eq!(result.files_read, 1);
+    assert_eq!(result.records.len(), 1);
+    let rec = &result.records[0];
+    assert_eq!(rec.layer_name, "A0010000");
+    assert_eq!(rec.category, Category::Road);
+    assert_eq!(rec.crs_auth_id, "EPSG:5187");
+    assert_eq!(rec.extent, Some(expected));
+}
+
+#[test]
+fn test_scan_folder_with_progress_stops_when_canceled() {
+    let folder = TempFolder::new("scan_cancel");
+    folder.write("A0010000.shp", &shp_bytes(Extent { min_x: 1.0, min_y: 2.0, max_x: 3.0, max_y: 4.0 }));
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let result = scan_folder_with_progress(&folder.path, &cancel, &mut |_, _| {});
+    assert!(result.canceled, "canceled scan must report canceled=true");
+    assert!(result.records.is_empty(), "canceled scan must emit no records");
 }
 
 // C++ `KaTopographicImportDialog.cpp:465-470` — .prj 없는 DXF 는 [검토 필요], 자동 체크 없음.

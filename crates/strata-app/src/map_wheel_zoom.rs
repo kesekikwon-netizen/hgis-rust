@@ -65,6 +65,8 @@ impl StrataAppState {
             | ActiveModalDialog::LineColor
             | ActiveModalDialog::VectorStyle
             | ActiveModalDialog::CadastralStyle
+            | ActiveModalDialog::GeoTiffExporting
+            | ActiveModalDialog::DemHillshade
             | ActiveModalDialog::About => true,
             ActiveModalDialog::NgiiTopoDownload
             | ActiveModalDialog::HeritageBrowser

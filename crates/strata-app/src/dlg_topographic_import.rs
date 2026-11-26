@@ -16,6 +16,8 @@ mod dlg_topo_import_actions;
 mod dlg_topo_import_preview;
 #[path = "dlg_topo_import_table.rs"]
 mod dlg_topo_import_table;
+#[path = "topo_import_load.rs"]
+pub(crate) mod topo_import_load;
 
 use dlg_topo_import_actions::render_topo_import_actions;
 use dlg_topo_import_preview::render_topo_import_preview;
@@ -39,8 +41,11 @@ pub(crate) fn render_topographic_import(
         ((vis_w - modal_w) * 0.5).max(16.0),
         ((vis_h - modal_h) * 0.5).max(16.0),
     );
-    // 그리는 동안 app.modals 를 고쳐야 하므로 표에 쓸 값만 미리 꺼낸다.
-    let rows = app.modals.topo_table_rows();
+    if app.modals.poll_topo_scan() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    // Cached rows rebuilt only when topo_records changes (PERF-16(2)).
+    let rows = app.modals.cached_topo_table_rows().to_vec();
     let row_count = rows.len();
     let sel_ri = if row_count == 0 {
         0
@@ -82,7 +87,7 @@ pub(crate) fn render_topographic_import(
                         picker = picker.set_directory(start);
                     }
                     if let Some(folder) = picker.pick_folder() {
-                        app.modals.rescan_topo_folder(&folder);
+                        app.modals.start_topo_scan_async(&folder);
                     }
                 }
                 let folder_label = if app.modals.topo_folder.is_empty() {

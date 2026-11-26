@@ -227,3 +227,34 @@ fn a_file_is_looked_at_before_it_becomes_the_dem() {
     assert!(check_elevation_file(&text).is_err());
     assert!(check_elevation_file(&dir.path().join("missing.img")).is_err());
 }
+
+/// C-06: an EPSG:4326 geographic DEM (degree pixel spacing) must compute its target-CRS cell size
+/// in metres instead of dividing metre bounds by degree spacing and failing MAX_SIDE.
+#[test]
+fn epsg4326_dem_opens_into_projected_work_crs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("geo4326.tif");
+    let driver = DriverManager::get_driver_by_name("GTiff").expect("GTiff");
+    let (w, h) = (30_usize, 24_usize);
+    let deg = 0.000_833_333_333_333_333_4_f64; // ~3 arc-seconds (~90 m in Korea)
+    let mut ds = driver.create_with_band_type::<f32, _>(&file, w, h, 1).unwrap();
+    ds.set_geo_transform(&[129.20, deg, 0.0, 35.85, 0.0, -deg]).unwrap();
+    ds.set_spatial_ref(&SpatialRef::from_epsg(4326).unwrap()).unwrap();
+    let mut cells = Vec::with_capacity(w * h);
+    for row in 0..h {
+        for col in 0..w {
+            #[allow(clippy::cast_precision_loss)]
+            cells.push(100.0_f32 + col as f32 * 2.0 + row as f32);
+        }
+    }
+    let mut band = ds.rasterband(1).unwrap();
+    band.set_no_data_value(Some(-9999.0)).unwrap();
+    band.write((0, 0), (w, h), &mut Buffer::new((w, h), cells)).unwrap();
+    drop(ds);
+
+    let grid = read_elevation_grid(&[file], 5187, 1.0).expect("EPSG:4326 DEM opens into EPSG:5187");
+    assert!((50.0..=120.0).contains(&grid.cell), "target metre cell size expected ~75-95m, got {}", grid.cell);
+    assert!(grid.width >= 20 && grid.width <= 60, "reasonable projected width: {}", grid.width);
+    assert!(grid.height >= 16 && grid.height <= 60, "reasonable projected height: {}", grid.height);
+    assert!(grid.heights.iter().any(|z| z.is_finite() && *z > 100.0));
+}
