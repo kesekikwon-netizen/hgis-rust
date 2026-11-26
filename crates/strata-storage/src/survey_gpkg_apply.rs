@@ -139,9 +139,10 @@ fn create_missing_table(conn: &Connection, t: &SurveyFileTable) -> Result<(), St
         if name.eq_ignore_ascii_case("fid") || name.eq_ignore_ascii_case("geom") || name.eq_ignore_ascii_case("geometry") {
             continue;
         }
-        let decl = if ty.to_ascii_uppercase().contains("REAL") {
+        let upper = ty.to_ascii_uppercase();
+        let decl = if upper.contains("REAL") || upper.contains("DOUB") || upper.contains("FLOA") {
             "REAL"
-        } else if ty.to_ascii_uppercase().contains("INT") {
+        } else if upper.contains("INT") {
             "INTEGER"
         } else {
             "TEXT"
@@ -168,11 +169,15 @@ fn create_missing_table(conn: &Connection, t: &SurveyFileTable) -> Result<(), St
          CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) AND (OLD.\"geom\" NOTNULL AND NOT ST_IsEmpty(OLD.\"geom\")) BEGIN UPDATE {g_q} SET minx = ST_MinX(NEW.\"geom\"), maxx = ST_MaxX(NEW.\"geom\"),miny = ST_MinY(NEW.\"geom\"), maxy = ST_MaxY(NEW.\"geom\") WHERE id = NEW.\"fid\";END;\n\
          CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) AND (OLD.\"geom\" ISNULL OR ST_IsEmpty(OLD.\"geom\")) BEGIN INSERT INTO {g_q} {ins} END;\n\
          CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" ISNULL OR ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; END;\n\
+         CREATE TRIGGER {} AFTER UPDATE ON {tbl_q} WHEN OLD.\"fid\" != NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; INSERT OR REPLACE INTO {g_q} {ins} END;\n\
+         CREATE TRIGGER {} AFTER UPDATE ON {tbl_q} WHEN OLD.\"fid\" != NEW.\"fid\" AND (NEW.\"geom\" ISNULL OR ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id IN (OLD.\"fid\", NEW.\"fid\"); END;\n\
          CREATE TRIGGER {} AFTER DELETE ON {tbl_q} WHEN old.\"geom\" NOT NULL BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; END;\n",
         q(&format!("{g}_insert")),
         q(&format!("{g}_update6")),
         q(&format!("{g}_update7")),
         q(&format!("{g}_update2")),
+        q(&format!("{g}_update5")),
+        q(&format!("{g}_update4")),
         q(&format!("{g}_delete")),
     ));
     if has_ogr {
@@ -262,3 +267,7 @@ pub(crate) fn apply_table_edits(conn: &Connection, t: &SurveyFileTable) -> Resul
     }
     Ok(Some(expected))
 }
+
+#[cfg(test)]
+#[path = "survey_gpkg_apply_resolve_tests.rs"]
+mod resolve_tests;

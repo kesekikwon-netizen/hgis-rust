@@ -12,7 +12,7 @@ use crate::app_state::StrataAppState;
 use crate::ref_vector::cadastral::layer::{Style as CadastralStyle, CADASTRAL_KEY};
 use crate::ref_vector::snap::GeometrySnapshot;
 
-use super::{is_reserved_column, sanitize_columns, CopiedParcel, CADASTRAL_COPY_TITLE};
+use super::{is_reserved_column, sanitize_columns, CopiedParcel};
 
 fn rings_bbox(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 4]> {
     let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -52,15 +52,16 @@ fn lookup_gpkg_parcels(
     spec: &crate::ref_vector::data::LoadSpec,
     target_boxes_work: &[[f64; 4]],
     work_epsg: u32,
-) -> Vec<CopiedParcel> {
-    let Ok(facts) = table_facts(&spec.file, &spec.table) else { return Vec::new() };
-    let Some(src_epsg) = facts.epsg else { return Vec::new() };
+) -> (Vec<CopiedParcel>, Vec<bool>) {
+    let unmatched = || (Vec::new(), vec![false; target_boxes_work.len()]);
+    let Ok(facts) = table_facts(&spec.file, &spec.table) else { return unmatched() };
+    let Some(src_epsg) = facts.epsg else { return unmatched() };
     let carry = if src_epsg == work_epsg {
         None
     } else {
         match Transformer::new(src_epsg, work_epsg) {
             Ok(tr) => Some(tr),
-            Err(_) => return Vec::new(),
+            Err(_) => return unmatched(),
         }
     };
     let cols: Vec<(String, String)> = facts
@@ -115,7 +116,7 @@ fn lookup_gpkg_parcels(
         }
         !matched_targets.iter().all(|m| *m)
     });
-    out
+    (out, matched_targets)
 }
 
 impl StrataAppState {
@@ -162,7 +163,7 @@ impl StrataAppState {
         let mut seen_copy_fids: BTreeSet<(String, i64)> = BTreeSet::new();
 
         for (key, fid) in selected {
-            if !self.is_cadastral_layer_key(&key) {
+            if !self.is_cadastral_layer_key(&key) || !seen_copy_fids.insert((key.clone(), fid)) {
                 continue;
             }
             if key == CADASTRAL_KEY && !self.survey_tables.iter().any(|t| t.table == key) {
@@ -189,9 +190,6 @@ impl StrataAppState {
                     }
                 }
             } else if let Some(t) = self.survey_tables.iter().find(|t| t.table == key) {
-                if !seen_copy_fids.insert((key.clone(), fid)) {
-                    continue;
-                }
                 let Ok(Some(crs_epsg)) = u32::try_from(t.srs_id).map(|s| (s > 0).then_some(s)) else { continue };
                 let Some(feat) = t.layer.features.iter().find(|f| f.fid == fid) else { continue };
                 let Ok(parts) = wkt_to_parts(&feat.wkt_geom) else { continue };
@@ -204,7 +202,8 @@ impl StrataAppState {
                 }
                 let style = self.home_map.real_survey.layer_styles.get(&key);
                 let color = style.map_or([0, 0, 0], |s| [s.stroke[0], s.stroke[1], s.stroke[2]]);
-                let labels = self.home_map.real_survey.is_label_visible(CADASTRAL_COPY_TITLE);
+                let label_name = self.layer_label_of(&key);
+                let labels = self.home_map.real_survey.is_label_visible(&label_name);
                 copied.push(CopiedParcel {
                     polygons,
                     crs_epsg,
@@ -218,12 +217,11 @@ impl StrataAppState {
         if !ref_boxes.is_empty() {
             if let Some(spec) = self.ref_vectors.spec_of(CADASTRAL_KEY) {
                 let boxes: Vec<[f64; 4]> = ref_boxes.iter().map(|(b, _)| *b).collect();
-                let from_file = lookup_gpkg_parcels(spec, &boxes, work);
-                if !from_file.is_empty() {
-                    copied.extend(from_file);
-                } else {
-                    let style = CadastralStyle::of(spec);
-                    for (_, rings) in ref_boxes {
+                let (from_file, matched) = lookup_gpkg_parcels(spec, &boxes, work);
+                copied.extend(from_file);
+                let style = CadastralStyle::of(spec);
+                for ((_, rings), hit) in ref_boxes.into_iter().zip(matched) {
+                    if !hit {
                         copied.push(CopiedParcel {
                             polygons: vec![rings],
                             crs_epsg: work,

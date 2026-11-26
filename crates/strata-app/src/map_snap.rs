@@ -210,3 +210,7 @@ impl StrataAppState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "map_snap_resolve_tests.rs"]
+mod resolve_tests;

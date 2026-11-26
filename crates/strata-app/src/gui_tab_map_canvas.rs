@@ -91,9 +91,13 @@ impl StrataAppState {
         self.update_map_snap_hover(effective_tool, (!rail_pointer).then_some(hover_world).flatten());
         flags.cursor_world = hover_world.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         let paused = !self.map_rendering_enabled;
-        if paused {
+        let modal_blocks = self.modal_window_open();
+        if paused || modal_blocks {
             self.home_map.held_vertex = None;
             self.home_map.select_box = None;
+            self.home_map.vertex_menu = None;
+            self.map_context_menu_open = false;
+            self.map_menu_sub_open = false;
         }
         let capture = rail_pointer || paused || self.handle_align_map_input(ui, &response, rect);
         let capture = capture || self.handle_polygon_capture_input(ui, &response, rect);
@@ -110,7 +114,7 @@ impl StrataAppState {
                 &mut self.home_map.viewport,
             );
         }
-        let capture_owns_drag = (capture || effective_tool == MapToolKind::Select || self.modal_window_open())
+        let capture_owns_drag = (capture || effective_tool == MapToolKind::Select || modal_blocks)
             && response.dragged_by(egui::PointerButton::Primary);
         if response.dragged() && !capture_owns_drag && !rail_pointer && !paused {
             let d = response.drag_delta();
@@ -118,7 +122,7 @@ impl StrataAppState {
                 .viewport
                 .pan_by_pixels(f64::from(d.x), f64::from(d.y));
         }
-        if !capture && !self.modal_window_open() && response.clicked() {
+        if !capture && !modal_blocks && response.clicked() {
             if let Some(cp) = response.interact_pointer_pos() {
                 let wxy = s2w(rect, &self.home_map.viewport, cp);
                 match effective_tool {
@@ -213,26 +217,19 @@ impl StrataAppState {
                 }
             }
         }
-        if !capture && !self.modal_window_open() && response.secondary_clicked() {
-            // Suppress context menu while a drawing or measure tool is active
+        if !capture && !modal_blocks && response.secondary_clicked() {
+            // Suppress context menu while measure or capture tool is active
             // (target/cpp-ref/src/app/MainWindowContextMenus.cpp:163-166).
-            let drawing_tool = matches!(
-                effective_tool,
-                MapToolKind::DrawPolygon
-                    | MapToolKind::DrawLine
-                    | MapToolKind::Measure
-                    | MapToolKind::PlacePoint
-            );
-            if drawing_tool {
-                if effective_tool == MapToolKind::Measure {
-                    let _ = self.home_map.cad.on_right_click(effective_tool, &mut self.home_map.scene);
+            if effective_tool == MapToolKind::Measure {
+                let _ = self.home_map.cad.on_right_click(effective_tool, &mut self.home_map.scene);
+            } else if !self.capture_active() {
+                if let Some(pos) = response.interact_pointer_pos().filter(|pos| !self.open_vertex_menu(*pos, s2w(rect, &self.home_map.viewport, *pos))) {
+                    // MainWindowContextMenus.cpp:112-161 mapContextMenu
+                    let wxy = s2w(rect, &self.home_map.viewport, pos);
+                    self.map_context_menu_open = true;
+                    self.map_context_menu_pos = [pos.x, pos.y];
+                    self.map_context_menu_world = wxy;
                 }
-            } else if let Some(pos) = response.interact_pointer_pos().filter(|pos| !self.open_vertex_menu(*pos, s2w(rect, &self.home_map.viewport, *pos))) {
-                // MainWindowContextMenus.cpp:112-161 mapContextMenu
-                let wxy = s2w(rect, &self.home_map.viewport, pos);
-                self.map_context_menu_open = true;
-                self.map_context_menu_pos = [pos.x, pos.y];
-                self.map_context_menu_world = wxy;
             }
         }
 

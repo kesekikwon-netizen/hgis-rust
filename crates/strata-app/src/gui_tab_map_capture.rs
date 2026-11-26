@@ -17,7 +17,11 @@ impl StrataAppState {
     // Route canvas presses and double-clicks to polygon, line, and point capture
     // (target/cpp-ref/src/app/KaCaptureMapTool.cpp:260-314).
     pub(crate) fn handle_polygon_capture_input(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) -> bool {
-        if !self.capture_active() || !self.map_rendering_enabled || self.modals.active.is_some() {
+        if !self.capture_active()
+            || !self.map_rendering_enabled
+            || self.modals.active.is_some()
+            || self.modal_window_open()
+        {
             return false;
         }
         let presses_id = response.id.with("ka_capture_presses");

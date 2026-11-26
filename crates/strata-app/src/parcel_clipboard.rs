@@ -118,7 +118,7 @@ impl StrataAppState {
                     },
                     None => poly.clone(),
                 };
-                if moved.first().is_none_or(|r| r.len() < 4) {
+                if moved.is_empty() || moved.iter().any(|r| r.len() < 4) {
                     continue;
                 }
                 additions.push((polygon_wkt(&moved), attrs.clone()));
@@ -196,3 +196,7 @@ impl StrataAppState {
         added
     }
 }
+
+#[cfg(test)]
+#[path = "parcel_copy_resolve_tests.rs"]
+mod resolve_tests;

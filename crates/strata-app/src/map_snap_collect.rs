@@ -18,16 +18,16 @@ fn push_run(
     source_id: usize,
     verts: &mut Vec<[f64; 2]>,
     segs: &mut Vec<Seg>,
-) {
+) -> bool {
     if pts.is_empty() {
-        return;
+        return false;
     }
     let mut rb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     for p in pts {
         rb = [rb[0].min(p[0]), rb[1].min(p[1]), rb[2].max(p[0]), rb[3].max(p[1])];
     }
     if !box_overlaps(rb, bbox) {
-        return;
+        return false;
     }
     for &p in pts {
         if p[0] >= bbox[0] && p[0] <= bbox[2] && p[1] >= bbox[1] && p[1] <= bbox[3] {
@@ -48,6 +48,19 @@ fn push_run(
             }
         }
     }
+    true
+}
+
+fn transform_bbox_and_forward(work: u32, src: u32, bbox: [f64; 4]) -> Option<([f64; 4], Transformer)> {
+    let to_src = Transformer::new(work, src).ok()?;
+    let to_work = Transformer::new(src, work).ok()?;
+    let corners = [[bbox[0], bbox[1]], [bbox[2], bbox[1]], [bbox[2], bbox[3]], [bbox[0], bbox[3]]];
+    let moved = to_src.transform_all(&corners).ok()?;
+    let mut sb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for p in moved {
+        sb = [sb[0].min(p[0]), sb[1].min(p[1]), sb[2].max(p[0]), sb[3].max(p[1])];
+    }
+    sb.iter().all(|v| v.is_finite()).then_some((sb, to_work))
 }
 
 fn part_bbox(part: &WkbGeometry) -> Option<[f64; 4]> {
@@ -115,14 +128,8 @@ impl StrataAppState {
                 let (src_bbox, to_work) = if src == work {
                     (bbox, None)
                 } else {
-                    let (Ok(to_src), Ok(to_work)) = (Transformer::new(work, src), Transformer::new(src, work)) else { continue };
-                    let corners = [[bbox[0], bbox[1]], [bbox[2], bbox[1]], [bbox[2], bbox[3]], [bbox[0], bbox[3]]];
-                    let Ok(moved) = to_src.transform_all(&corners) else { continue };
-                    let mut sb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-                    for p in moved {
-                        sb = [sb[0].min(p[0]), sb[1].min(p[1]), sb[2].max(p[0]), sb[3].max(p[1])];
-                    }
-                    (sb, Some(to_work))
+                    let Some((sb, tr)) = transform_bbox_and_forward(work, src, bbox) else { continue };
+                    (sb, Some(tr))
                 };
                 for f in &table.layer.features {
                     let Ok(parts) = wkt_to_parts(&f.wkt_geom) else { continue };
@@ -140,16 +147,18 @@ impl StrataAppState {
                             }
                             WkbGeometry::LineString(line) => {
                                 let pts = match &to_work { Some(tr) => match tr.transform_all(&line) { Ok(v) => v, Err(_) => continue }, None => line };
-                                push_run(&pts, false, bbox, next_source, verts, segs);
-                                next_source += 1;
-                                if let Some(out) = rings_out.as_deref_mut() { out.push(pts); }
+                                if push_run(&pts, false, bbox, next_source, verts, segs) {
+                                    next_source += 1;
+                                    if let Some(out) = rings_out.as_deref_mut() { out.push(pts); }
+                                }
                             }
                             WkbGeometry::Polygon(rings) => {
                                 for ring in rings {
                                     let pts = match &to_work { Some(tr) => match tr.transform_all(&ring) { Ok(v) => v, Err(_) => continue }, None => ring };
-                                    push_run(&pts, true, bbox, next_source, verts, segs);
-                                    next_source += 1;
-                                    if let Some(out) = rings_out.as_deref_mut() { out.push(pts); }
+                                    if push_run(&pts, true, bbox, next_source, verts, segs) {
+                                        next_source += 1;
+                                        if let Some(out) = rings_out.as_deref_mut() { out.push(pts); }
+                                    }
                                 }
                             }
                         }
@@ -159,15 +168,26 @@ impl StrataAppState {
                 if let crate::ref_vector::snap::GeometrySnapshot::Ready(epsg, data) =
                     self.ref_vectors.geometry_snapshot(&row.layer_key)
                 {
-                    if epsg != work {
+                    if epsg == 0 || work == 0 {
                         continue;
                     }
                     let closed = data.closed;
-                    let runs = self.ref_vectors.runs_within(&row.layer_key, bbox);
+                    let (src_bbox, to_work) = if epsg == work {
+                        (bbox, None)
+                    } else {
+                        let Some((sb, tr)) = transform_bbox_and_forward(work, epsg, bbox) else { continue };
+                        (sb, Some(tr))
+                    };
+                    let runs = self.ref_vectors.runs_within(&row.layer_key, src_bbox);
                     for run in runs {
-                        push_run(&run, closed, bbox, next_source, verts, segs);
-                        next_source += 1;
-                        if let Some(out) = rings_out.as_deref_mut() { out.push(run); }
+                        let pts = match &to_work {
+                            Some(tr) => match tr.transform_all(&run) { Ok(v) => v, Err(_) => continue },
+                            None => run,
+                        };
+                        if push_run(&pts, closed, bbox, next_source, verts, segs) {
+                            next_source += 1;
+                            if let Some(out) = rings_out.as_deref_mut() { out.push(pts); }
+                        }
                     }
                 }
             }
@@ -177,31 +197,35 @@ impl StrataAppState {
             && rs.is_layer_visible("지적도 · 조사 주변 5km")
         {
             for p in &rs.cadastral_parcels {
-                push_run(&p.ring, true, bbox, next_source, verts, segs);
-                next_source += 1;
-                if let Some(out) = rings_out.as_deref_mut() { out.push(p.ring.clone()); }
+                if push_run(&p.ring, true, bbox, next_source, verts, segs) {
+                    next_source += 1;
+                    if let Some(out) = rings_out.as_deref_mut() { out.push(p.ring.clone()); }
+                }
             }
         }
         if !current_only {
             if rs.is_layer_visible("참조 지도") && rs.is_layer_visible("지정유산") {
                 for h in rs.heritage_polys.iter().filter(|h| rs.is_layer_visible(&h.layer_name)) {
-                    push_run(&h.ring, true, bbox, next_source, verts, segs);
-                    next_source += 1;
-                    if let Some(out) = rings_out.as_deref_mut() { out.push(h.ring.clone()); }
+                    if push_run(&h.ring, true, bbox, next_source, verts, segs) {
+                        next_source += 1;
+                        if let Some(out) = rings_out.as_deref_mut() { out.push(h.ring.clone()); }
+                    }
                 }
             }
             if rs.is_layer_visible("조사구역") {
                 for r in &rs.survey_rings {
-                    push_run(r, true, bbox, next_source, verts, segs);
-                    next_source += 1;
-                    if let Some(out) = rings_out.as_deref_mut() { out.push(r.clone()); }
+                    if push_run(r, true, bbox, next_source, verts, segs) {
+                        next_source += 1;
+                        if let Some(out) = rings_out.as_deref_mut() { out.push(r.clone()); }
+                    }
                 }
             }
             if rs.is_layer_visible("시굴격자") {
                 for t in &rs.trenches {
-                    push_run(&t.ring, true, bbox, next_source, verts, segs);
-                    next_source += 1;
-                    if let Some(out) = rings_out.as_deref_mut() { out.push(t.ring.clone()); }
+                    if push_run(&t.ring, true, bbox, next_source, verts, segs) {
+                        next_source += 1;
+                        if let Some(out) = rings_out.as_deref_mut() { out.push(t.ring.clone()); }
+                    }
                 }
             }
         }
@@ -209,9 +233,22 @@ impl StrataAppState {
             if current_only && current_key.as_deref() != Some(item.layer_key.as_str()) {
                 continue;
             }
-            push_run(&item.world_pts, true, bbox, next_source, verts, segs);
-            next_source += 1;
-            if let Some(out) = rings_out.as_deref_mut() { out.push(item.world_pts.clone()); }
+            if let Some(row) = self
+                .left_layers
+                .entries
+                .iter()
+                .find(|e| e.layer_key == item.layer_key || e.label_ko == item.layer_key)
+            {
+                if !rs.is_layer_visible(&row.label_ko) || (!current_only && !row.snap_enabled) {
+                    continue;
+                }
+            } else if !rs.is_layer_visible(&item.layer_key) {
+                continue;
+            }
+            if push_run(&item.world_pts, true, bbox, next_source, verts, segs) {
+                next_source += 1;
+                if let Some(out) = rings_out.as_deref_mut() { out.push(item.world_pts.clone()); }
+            }
         }
     }
 }

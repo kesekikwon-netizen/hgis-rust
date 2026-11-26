@@ -23,50 +23,61 @@ pub(crate) fn detect_parcel_copy_action(
     paste_held: &mut bool,
 ) -> Option<ParcelKeyAction> {
     let ctrl_now = modifiers.ctrl || modifiers.command;
-    if !ctrl_now {
-        *copy_held = false;
-        *paste_held = false;
-    }
+    let no_extra_mod = !modifiers.alt && !modifiers.shift;
     let mut picked: Option<ParcelKeyAction> = None;
+    let mut saw_copy = false;
+    let mut saw_paste = false;
     for ev in events {
         match ev {
             Event::Key { key: Key::C, pressed: false, .. } => *copy_held = false,
             Event::Key { key: Key::V, pressed: false, .. } => *paste_held = false,
             Event::Copy => {
-                if !*copy_held && picked.is_none() {
-                    picked = Some(ParcelKeyAction::Copy);
-                }
-                if ctrl_now {
+                if no_extra_mod {
+                    saw_copy = true;
+                    if !*copy_held && picked.is_none() {
+                        picked = Some(ParcelKeyAction::Copy);
+                    }
                     *copy_held = true;
                 }
             }
             Event::Paste(_) => {
-                if !*paste_held && picked.is_none() {
-                    picked = Some(ParcelKeyAction::Paste);
-                }
-                if ctrl_now {
+                if no_extra_mod {
+                    saw_paste = true;
+                    if !*paste_held && picked.is_none() {
+                        picked = Some(ParcelKeyAction::Paste);
+                    }
                     *paste_held = true;
                 }
             }
             Event::Key { key: Key::C, pressed: true, repeat, modifiers: m, .. } => {
                 let chord = (m.ctrl || m.command || ctrl_now) && !m.alt && !m.shift;
-                if chord && !*repeat && !*copy_held && picked.is_none() {
-                    picked = Some(ParcelKeyAction::Copy);
-                }
                 if chord {
+                    saw_copy = true;
+                    if !*repeat && !*copy_held && picked.is_none() {
+                        picked = Some(ParcelKeyAction::Copy);
+                    }
                     *copy_held = true;
                 }
             }
             Event::Key { key: Key::V, pressed: true, repeat, modifiers: m, .. } => {
                 let chord = (m.ctrl || m.command || ctrl_now) && !m.alt && !m.shift;
-                if chord && !*repeat && !*paste_held && picked.is_none() {
-                    picked = Some(ParcelKeyAction::Paste);
-                }
                 if chord {
+                    saw_paste = true;
+                    if !*repeat && !*paste_held && picked.is_none() {
+                        picked = Some(ParcelKeyAction::Paste);
+                    }
                     *paste_held = true;
                 }
             }
             _ => {}
+        }
+    }
+    if !ctrl_now {
+        if !saw_copy {
+            *copy_held = false;
+        }
+        if !saw_paste {
+            *paste_held = false;
         }
     }
     picked
@@ -76,6 +87,7 @@ impl StrataAppState {
     pub(crate) fn parcel_copy_keys_allowed(&self, ctx: &egui::Context) -> bool {
         self.active_tab == MainTab::Map
             && self.active_tool == MapToolKind::Select
+            && self.map_rendering_enabled
             && !ctx.wants_keyboard_input()
             && !self.modal_window_open()
             && self.modals.active.is_none()
@@ -83,6 +95,9 @@ impl StrataAppState {
             && !self.ribbon.app_bar.address_popup_open
             && !ctx.memory(|m| m.any_popup_open())
             && !self.home_map.legend_focus
+            && self.home_map.vertex_menu.is_none()
+            && self.home_map.held_vertex.is_none()
+            && self.home_map.select_box.is_none()
     }
 
     pub(crate) fn poll_parcel_copy_key(&mut self, ctx: &egui::Context) -> Option<ParcelKeyAction> {
