@@ -157,7 +157,7 @@ fn print_skip_goldfish_resolve_degenerate_paper_idempotent_skip_and_ini_paper_pr
 
     // INI-restored A4 sheet must not be overridden to A3 by install_catalog.
     let mut state = PrintTabState::default();
-    state.apply_ini_settings(&PrintIniSettings { sheet: 0, ..PrintIniSettings::default() });
+    state.apply_ini_settings(&PrintIniSettings { sheet: Some(0), ..PrintIniSettings::default() });
     state.install_catalog(vec![Printer {
         name: "A3-PRINTER".to_owned(),
         is_default: true,
@@ -168,4 +168,99 @@ fn print_skip_goldfish_resolve_degenerate_paper_idempotent_skip_and_ini_paper_pr
         ],
     }]);
     assert_eq!(state.paper, SheetPaperSize::A4);
+}
+
+#[test]
+fn print_preview_overlap_click_toggles_topmost_tile_and_narrow_footer_keeps_restore_button_visible() {
+    use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
+    use strata_layout::sheet_composer::SheetOrientation;
+
+    let mut app = StrataAppState::new_startup();
+    app.drawing
+        .set_paper_and_orientation(SheetPaperSize::A3, SheetOrientation::Landscape); // 420 x 297 mm
+    app.printing.single_sheet = false;
+    app.printing.paper = SheetPaperSize::A4;
+    app.printing.overlap_mm = 20.0;
+    let plan = app
+        .printing
+        .plan_with_scale([420.0, 297.0], f64::from(app.drawing.sheet.scale_denominator))
+        .expect("tiled plan");
+    assert!(plan.pages.len() >= 2, "need at least 2 overlapping tiles");
+    let p0 = &plan.pages[0].source_mm;
+    let p1 = &plan.pages[1].source_mm;
+    let ov_x0 = p0[0].max(p1[0]);
+    let ov_x1 = (p0[0] + p0[2]).min(p1[0] + p1[2]);
+    let ov_y0 = p0[1].max(p1[1]);
+    let ov_y1 = (p0[1] + p0[3]).min(p1[1] + p1[3]);
+    assert!(ov_x1 > ov_x0 && ov_y1 > ov_y0, "tiles 0 and 1 must overlap");
+    let click_mm = [(ov_x0 + ov_x1) * 0.5, (ov_y0 + ov_y1) * 0.5];
+
+    // Compute exact screen pos inside render_print_preview (zero frame margin panel 500x360).
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(500.0, 360.0));
+    let canvas_h = (360.0_f32 - 36.0).max(60.0);
+    let room = Rect::from_min_size(Pos2::ZERO, Vec2::new(500.0, canvas_h)).shrink(24.0);
+    let width = (420.0 * plan.ratio) as f32;
+    let height_mm = (297.0 * plan.ratio) as f32;
+    let px_per_mm = (room.width() / width).min(room.height() / height_mm).max(0.01);
+    let paper = Rect::from_center_size(room.center(), Vec2::new(width, height_mm) * px_per_mm);
+    let click_pos = paper.min + Vec2::new(click_mm[0] as f32 * px_per_mm, click_mm[1] as f32 * px_per_mm);
+
+    let ctx = egui::Context::default();
+    let run_preview = |app: &mut StrataAppState, events: Vec<Event>, w: f32, h: f32| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))),
+            events,
+            ..RawInput::default()
+        };
+        ctx.run(raw, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    super::dlg_drawing_print_preview::render_print_preview(app, ui, h);
+                });
+        })
+    };
+    let _ = panel_rect;
+    run_preview(&mut app, vec![], 500.0, 360.0);
+    run_preview(
+        &mut app,
+        vec![
+            Event::PointerMoved(click_pos),
+            Event::PointerButton { pos: click_pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+        ],
+        500.0,
+        360.0,
+    );
+    run_preview(
+        &mut app,
+        vec![
+            Event::PointerMoved(click_pos),
+            Event::PointerButton { pos: click_pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+        ],
+        500.0,
+        360.0,
+    );
+    assert!(
+        app.printing.skipped.contains(&1) && !app.printing.skipped.contains(&0),
+        "overlap click must toggle topmost tile 1 (Z-order), got skipped={:?}",
+        app.printing.skipped
+    );
+
+    // Narrow viewport (240px wide): "모두 다시 넣기" button must wrap and stay inside x <= 240.
+    ctx.enable_accesskit();
+    let out = run_preview(&mut app, vec![], 240.0, 320.0);
+    let btn_bounds = out
+        .platform_output
+        .accesskit_update
+        .and_then(|u| {
+            u.nodes.into_iter().find_map(|(_, n)| {
+                (n.label() == Some("모두 다시 넣기")).then(|| n.bounds()).flatten()
+            })
+        })
+        .expect("restore-all button must exist when skipped is non-empty");
+    assert!(
+        btn_bounds.x1 <= 240.5,
+        "narrow footer clipped '모두 다시 넣기' button: x1={}",
+        btn_bounds.x1
+    );
 }

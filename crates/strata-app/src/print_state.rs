@@ -45,6 +45,9 @@ pub(crate) struct PrintTabState {
     pub(crate) grid_shape: (u32, u32),
     pub(crate) ini_loaded: bool,
     pub(crate) ini_sheet_set: bool,
+    pub(crate) catalog_initialized: bool,
+    pub(crate) single_sheet_user_chosen: bool,
+    pub(crate) single_sheet_default_drawing_mm: Option<[f64; 2]>,
     pub saved_tiles_notice: Option<String>,
     pub catalog: CatalogState,
     pub job: PrintJobSlot,
@@ -66,6 +69,9 @@ impl Default for PrintTabState {
             grid_shape: (0, 0),
             ini_loaded: false,
             ini_sheet_set: false,
+            catalog_initialized: false,
+            single_sheet_user_chosen: false,
+            single_sheet_default_drawing_mm: None,
             saved_tiles_notice: None,
             catalog: CatalogState::Unrequested,
             job: PrintJobSlot::default(),
@@ -97,13 +103,19 @@ impl PrintTabState {
     }
 
     pub(crate) fn install_catalog(&mut self, printers: Vec<Printer>) {
-        let first = self.selected.is_none();
+        let first = !self.catalog_initialized;
+        self.catalog_initialized = true;
         if !printers.iter().any(|p| Some(&p.name) == self.selected.as_ref()) {
             self.selected = printers.iter().find(|p| p.is_default).or_else(|| printers.first()).map(|p| p.name.clone());
         }
         self.catalog = CatalogState::Ready(printers);
         if first && !self.ini_sheet_set && self.selected_printer().is_some_and(|p| paper_for(p, SheetPaperSize::A3).is_some()) {
             self.paper = SheetPaperSize::A3;
+            if !self.single_sheet_user_chosen {
+                if let Some(drawing_mm) = self.single_sheet_default_drawing_mm {
+                    self.single_sheet = self.default_single_sheet_for(drawing_mm);
+                }
+            }
         }
     }
 
@@ -167,6 +179,14 @@ impl PrintTabState {
         }
     }
 
+    pub(crate) fn synced_plan(&mut self, drawing: [f64; 2], drawing_scale: f64) -> Result<PrintPlan, String> {
+        let plan = self.plan_with_scale(drawing, drawing_scale)?;
+        if !self.single_sheet {
+            self.sync_grid_shape(plan.rows, plan.cols);
+        }
+        Ok(plan)
+    }
+
     pub(crate) fn filtered_tiled_plan(&self, drawing: [f64; 2], drawing_scale: f64) -> Result<PrintPlan, String> {
         let paper = self.effective_paper();
         let factor = output_factor(self.output_target, drawing, drawing_scale);
@@ -214,13 +234,10 @@ impl PrintTabState {
 
     /// Button text matching `KaPrintDialog::printButtonText` (`KaPrintDialog.cpp:521-526`).
     #[must_use]
-    pub(crate) fn print_button_text(&self, drawing_mm: [f64; 2], drawing_scale: f64) -> String {
-        if self.single_sheet {
+    pub(crate) fn button_text_for_plan(single_sheet: bool, plan: &PrintPlan) -> String {
+        if single_sheet {
             return "인쇄 · 1장".to_owned();
         }
-        let Ok(plan) = self.filtered_tiled_plan(drawing_mm, drawing_scale) else {
-            return "인쇄".to_owned();
-        };
         let sheets = plan.pages.len();
         if plan.overview && sheets > 0 {
             format!("인쇄 · {sheets}장 + 안내 1장")
@@ -229,12 +246,26 @@ impl PrintTabState {
         }
     }
 
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn print_button_text(&self, drawing_mm: [f64; 2], drawing_scale: f64) -> String {
+        if self.single_sheet {
+            return "인쇄 · 1장".to_owned();
+        }
+        let Ok(plan) = self.filtered_tiled_plan(drawing_mm, drawing_scale) else {
+            return "인쇄".to_owned();
+        };
+        Self::button_text_for_plan(false, &plan)
+    }
+
     pub(crate) fn apply_ini_settings(&mut self, settings: &PrintIniSettings) {
         if !settings.printer.is_empty() {
             self.selected = Some(settings.printer.clone());
         }
-        self.paper = settings.paper_size();
-        self.ini_sheet_set = true;
+        if settings.sheet.is_some() {
+            self.paper = settings.paper_size();
+            self.ini_sheet_set = true;
+        }
         self.overlap_mm = settings.overlap;
         self.dpi = settings.dpi;
         self.marks = settings.marks;
@@ -245,7 +276,7 @@ impl PrintTabState {
     pub(crate) fn to_ini_settings(&self) -> PrintIniSettings {
         PrintIniSettings {
             printer: self.selected.clone().unwrap_or_default(),
-            sheet: i32::from(self.paper == SheetPaperSize::A3),
+            sheet: Some(i32::from(self.paper == SheetPaperSize::A3)),
             overlap: self.overlap_mm,
             dpi: self.dpi,
             marks: self.marks,

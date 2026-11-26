@@ -129,6 +129,13 @@ fn write_ooxml_zip(tmp: &Path, items: &[NearbyHeritageItem]) -> StrataResult<()>
 }
 
 fn replace_atomically(tmp: &Path, target: &Path) -> StrataResult<()> {
+    if target.is_dir() {
+        cleanup_file(tmp);
+        return Err(StrataError::Export(format!(
+            "엑셀 저장 대상이 폴더입니다: {}",
+            target.display()
+        )));
+    }
     if std::fs::rename(tmp, target).is_ok() {
         return Ok(());
     }
@@ -232,7 +239,8 @@ fn push_inline_str_cell(xml: &mut String, col_idx: usize, row_num: usize, value:
     xml.push_str("</t></is></c>");
 }
 
-/// Escapes all 5 XML predefined entities and strips illegal XML 1.0 control characters.
+/// Escapes all 5 XML predefined entities and strips illegal XML 1.0 characters
+/// (C0/C1 control characters except TAB/LF/CR, plus U+FFFE and U+FFFF).
 fn push_xml_escaped(out: &mut String, input: &str) {
     for ch in input.chars() {
         match ch {
@@ -241,6 +249,7 @@ fn push_xml_escaped(out: &mut String, input: &str) {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            '\u{FFFE}' | '\u{FFFF}' => {}
             c if c.is_control() && !matches!(c, '\t' | '\n' | '\r') => {}
             c => out.push(c),
         }

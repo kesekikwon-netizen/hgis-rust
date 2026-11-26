@@ -60,10 +60,9 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
             }
         }
         let request = app.printing.request_with_scale(&app.drawing.title_ko, drawing, drawing_scale);
-        let words = if request.is_ok() {
-            app.printing.print_button_text(drawing, drawing_scale)
-        } else {
-            "인쇄".to_owned()
+        let words = match &request {
+            Ok(req) => super::print_state::PrintTabState::button_text_for_plan(app.printing.single_sheet, &req.plan),
+            Err(_) => "인쇄".to_owned(),
         };
         let ready = request.is_ok() && !busy;
         let button = egui::Button::new(egui::RichText::new(words).color(Color32::WHITE))

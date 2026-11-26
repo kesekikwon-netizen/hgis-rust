@@ -3,18 +3,19 @@
 use std::path::Path;
 
 use strata_layout::sheet_composer::SheetPaperSize;
-use strata_storage::qt_ini::IniFile;
+use strata_storage::qt_ini::{escaped_string, read_string, IniFile};
 
 use crate::app_state::StrataAppState;
 
 const SECTION: &str = "print";
 
 /// `[print]` section values matching C++ `QSettings` keys:
-/// `printer`, `sheet` (0=A4, 1=A3), `overlap` (10.0), `dpi` (300), `marks` (true), `overview` (true).
+/// `printer`, `sheet` (None=unset, Some(0)=A4, Some(1)=A3), `overlap` (10.0), `dpi` (300),
+/// `marks` (true), `overview` (true).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PrintIniSettings {
     pub(crate) printer: String,
-    pub(crate) sheet: i32,
+    pub(crate) sheet: Option<i32>,
     pub(crate) overlap: f64,
     pub(crate) dpi: u32,
     pub(crate) marks: bool,
@@ -25,7 +26,7 @@ impl Default for PrintIniSettings {
     fn default() -> Self {
         Self {
             printer: String::new(),
-            sheet: 0,
+            sheet: None,
             overlap: 10.0,
             dpi: 300,
             marks: true,
@@ -37,7 +38,7 @@ impl Default for PrintIniSettings {
 impl PrintIniSettings {
     #[must_use]
     pub(crate) fn paper_size(&self) -> SheetPaperSize {
-        if self.sheet == 1 { SheetPaperSize::A3 } else { SheetPaperSize::A4 }
+        if self.sheet == Some(1) { SheetPaperSize::A3 } else { SheetPaperSize::A4 }
     }
 }
 
@@ -54,12 +55,12 @@ pub(crate) fn load_print_settings(path: &Path) -> Result<PrintIniSettings, Strin
     let ini = IniFile::read(path).map_err(|e| e.to_string())?;
     let mut s = PrintIniSettings::default();
     if let Some(v) = ini.value(SECTION, "printer") {
-        s.printer = v.trim().to_owned();
+        s.printer = read_string(v).trim().to_owned();
     }
     if let Some(v) = ini.value(SECTION, "sheet") {
         if let Ok(parsed) = v.trim().parse::<i32>() {
             if parsed == 0 || parsed == 1 {
-                s.sheet = parsed;
+                s.sheet = Some(parsed);
             }
         }
     }
@@ -89,11 +90,14 @@ pub(crate) fn load_print_settings(path: &Path) -> Result<PrintIniSettings, Strin
 /// Writes `[print]` 6 keys to `IniFile` atomically (`KaPrintDialog.cpp:552-561`).
 pub(crate) fn save_print_settings(path: &Path, settings: &PrintIniSettings) -> Result<(), String> {
     let mut ini = IniFile::read(path).map_err(|e| e.to_string())?;
-    if !settings.printer.trim().is_empty() {
-        ini.set_value(SECTION, "printer", settings.printer.trim());
+    let printer = settings.printer.trim();
+    if !printer.is_empty() {
+        ini.set_value(SECTION, "printer", &escaped_string(printer));
     }
-    let sheet = if settings.sheet == 1 { 1 } else { 0 };
-    ini.set_value(SECTION, "sheet", &sheet.to_string());
+    if let Some(raw_sheet) = settings.sheet {
+        let sheet = i32::from(raw_sheet == 1);
+        ini.set_value(SECTION, "sheet", &sheet.to_string());
+    }
     let overlap = if settings.overlap.is_finite() {
         settings.overlap.clamp(0.0, 30.0)
     } else {
@@ -109,7 +113,8 @@ pub(crate) fn save_print_settings(path: &Path, settings: &PrintIniSettings) -> R
 
 impl StrataAppState {
     /// Initializes print tab defaults on open (`KaPrintDialog.cpp:219-223`): loads `[print]` INI
-    /// once if attached and chooses `single_sheet` from `fit.actualSize`.
+    /// once if attached and evaluates `single_sheet` from `fit.actualSize` without clobbering
+    /// a session choice on revisit.
     pub(crate) fn prepare_print_tab_open(&mut self) {
         if !self.printing.ini_loaded {
             if let Some(path) = self.settings_ini.clone() {
@@ -123,7 +128,12 @@ impl StrataAppState {
             self.printing.ini_loaded = true;
         }
         let drawing_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
-        self.printing.single_sheet = self.printing.default_single_sheet_for(drawing_mm);
+        if !self.printing.single_sheet_user_chosen
+            && self.printing.single_sheet_default_drawing_mm != Some(drawing_mm)
+        {
+            self.printing.single_sheet = self.printing.default_single_sheet_for(drawing_mm);
+            self.printing.single_sheet_default_drawing_mm = Some(drawing_mm);
+        }
     }
 
     /// Persists `[print]` INI settings after a successful print or tiled PDF save without silent drops.

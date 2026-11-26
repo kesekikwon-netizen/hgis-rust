@@ -13,6 +13,7 @@ use crate::sheet_pdf_vector::{append_runs, encode, font, sheet_runs_and_body, Ru
 
 #[path = "sheet_pdf_tiled_marks.rs"]
 mod marks;
+pub use marks::format_decimal_1;
 
 const TILED_CANCELLED: &str = "인쇄를 멈췄습니다.";
 

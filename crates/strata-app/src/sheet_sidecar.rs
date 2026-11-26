@@ -98,10 +98,14 @@ fn atomic_write_json(target: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 impl StrataAppState {
-    /// Writes `<survey>.strata-sheets.json` atomically, or removes an obsolete sidecar when default/empty.
-    pub(crate) fn write_survey_sheet_sidecar(&self, survey: &Path) -> Result<(), String> {
+    /// Writes `<survey>.strata-sheets.json` atomically, or removes an obsolete sidecar when default/empty
+    /// (preserving unreadable or future-version sidecars until the user explicitly edits the drawing).
+    pub(crate) fn write_survey_sheet_sidecar(&mut self, survey: &Path) -> Result<(), String> {
         let path = sheet_sidecar_path(survey);
         if !has_persisted_sheet_state(&self.drawing) {
+            if self.drawing.preserve_unreadable_sidecar {
+                return Ok(());
+            }
             return match std::fs::remove_file(&path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -114,11 +118,15 @@ impl StrataAppState {
             stored_sheets: self.drawing.stored_sheets.iter().map(save_stored).collect(),
         };
         let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
-        atomic_write_json(&path, text.as_bytes())
+        atomic_write_json(&path, text.as_bytes())?;
+        self.drawing.preserve_unreadable_sidecar = false;
+        Ok(())
     }
 
     /// Restores active and stored drawing sheets from `<survey>.strata-sheets.json` on survey open.
     pub(crate) fn restore_survey_sheet_sidecar(&mut self) {
+        self.drop_sheet_pdf();
+        self.drawing = DrawingTabState::default();
         let Some(survey) = self.survey_path.clone() else {
             return;
         };
@@ -127,6 +135,7 @@ impl StrataAppState {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
             Err(e) => {
+                self.drawing.preserve_unreadable_sidecar = true;
                 self.show_status_message(format!("도면 구성 파일을 읽지 못했습니다: {e}"));
                 return;
             }
@@ -134,6 +143,7 @@ impl StrataAppState {
         let parsed: SheetSidecarFile = match serde_json::from_slice(&bytes) {
             Ok(file) => file,
             Err(_) => {
+                self.drawing.preserve_unreadable_sidecar = true;
                 self.show_status_message(
                     "도면 구성 파일이 손상되어 기본 도면으로 열었습니다.",
                 );
@@ -141,6 +151,7 @@ impl StrataAppState {
             }
         };
         if parsed.version != SHEET_SIDECAR_VERSION {
+            self.drawing.preserve_unreadable_sidecar = true;
             self.show_status_message(format!(
                 "지원하지 않는 도면 구성 버전(v{})이라 기본 도면으로 열었습니다.",
                 parsed.version
@@ -149,6 +160,7 @@ impl StrataAppState {
         }
         if let Some(active) = parsed.active {
             if !apply_active(&mut self.drawing, active) {
+                self.drawing.preserve_unreadable_sidecar = true;
                 self.show_status_message(
                     "도면 구성 파일의 활성 용지 값이 손상되어 기본 도면으로 열었습니다.",
                 );

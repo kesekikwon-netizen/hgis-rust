@@ -3,20 +3,46 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
+use super::print_plan::{Page, PrintPlan};
 use crate::app_state::StrataAppState;
 
+/// Matches the topmost (last-painted, highest-index) tile containing `pos` so overlap-strip
+/// clicks follow visual Z-order (`0..N` paint order).
+fn hit_test_tile(pages: &[Page], paper: Rect, px_per_mm: f32, pos: Pos2) -> Option<usize> {
+    pages.iter().enumerate().rev().find_map(|(index, page)| {
+        let [x, y, w, h] = page.source_mm.map(|v| v as f32 * px_per_mm);
+        let tile = Rect::from_min_size(paper.min + Vec2::new(x, y), Vec2::new(w, h)).intersect(paper);
+        tile.contains(pos).then_some(index)
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, height: f32) {
+    render_print_preview_with_plan(app, ui, height, None);
+}
+
+pub(crate) fn render_print_preview_with_plan(
+    app: &mut StrataAppState,
+    ui: &mut egui::Ui,
+    height: f32,
+    cached_plan: Option<&PrintPlan>,
+) {
     let drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
     let drawing_scale = f64::from(app.drawing.sheet.scale_denominator);
-    let plan = app.printing.plan_with_scale(drawing, drawing_scale).ok();
-    if let Some(p) = &plan {
-        if !app.printing.single_sheet {
-            app.printing.sync_grid_shape(p.rows, p.cols);
-        }
-    }
+    let owned_plan = match cached_plan {
+        Some(_) => None,
+        None => app.printing.synced_plan(drawing, drawing_scale).ok(),
+    };
+    let plan = cached_plan.or(owned_plan.as_ref());
     let several_tiles = !app.printing.single_sheet
-        && plan.as_ref().is_some_and(|p| p.pages.len() > 1);
-    let footer_h = if several_tiles { 34.0 } else { 0.0 };
+        && plan.is_some_and(|p| p.pages.len() > 1);
+    let footer_h = if !several_tiles {
+        0.0
+    } else if ui.available_width() < 460.0 {
+        56.0
+    } else {
+        36.0
+    };
     let canvas_h = (height - footer_h).max(60.0);
 
     ui.vertical(|ui| {
@@ -25,7 +51,7 @@ pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, 
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, Color32::from_rgb(232, 230, 222));
 
-        let dimensions = if let Some(p) = &plan {
+        let dimensions = if let Some(p) = plan {
             if app.printing.single_sheet {
                 p.paper_mm
             } else {
@@ -41,7 +67,7 @@ pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, 
         painter.rect_filled(paper.translate(Vec2::new(3.0, 4.0)), 0.0, Color32::from_black_alpha(30));
         painter.rect_filled(paper, 0.0, Color32::WHITE);
 
-        let target = if let Some(p) = &plan {
+        let target = if let Some(p) = plan {
             if app.printing.single_sheet {
                 if let Some(first) = p.pages.first() {
                     let [x, y, w, h] = first.target_mm.map(|v| v as f32 * px_per_mm);
@@ -59,17 +85,17 @@ pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, 
 
         let clicked_pos = response.clicked().then(|| response.interact_pointer_pos()).flatten();
         let mut toggle_idx: Option<(usize, usize)> = None;
-        if let Some(p) = plan.as_ref().filter(|_| !app.printing.single_sheet) {
+        if let Some(p) = plan.filter(|_| !app.printing.single_sheet) {
             let total = p.pages.len();
+            if let Some(pos) = clicked_pos {
+                if let Some(index) = hit_test_tile(&p.pages, paper, px_per_mm, pos) {
+                    toggle_idx = Some((index, total));
+                }
+            }
             let clipped = painter.with_clip_rect(paper);
             for (index, page) in p.pages.iter().enumerate() {
                 let [x, y, w, h] = page.source_mm.map(|v| v as f32 * px_per_mm);
                 let tile = Rect::from_min_size(paper.min + Vec2::new(x, y), Vec2::new(w, h)).intersect(paper);
-                if let Some(pos) = clicked_pos {
-                    if tile.contains(pos) && toggle_idx.is_none() {
-                        toggle_idx = Some((index, total));
-                    }
-                }
                 let is_skipped = app.printing.skipped.contains(&index);
                 if is_skipped {
                     clipped.rect_filled(tile, 0.0, Color32::from_rgba_unmultiplied(110, 108, 102, 130));
@@ -95,7 +121,7 @@ pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, 
 
         if several_tiles {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     egui::RichText::new("미리보기에서 장을 누르면 이번 인쇄에서 빼거나 다시 넣습니다. 잘못 나온 장만 다시 찍을 때 쓰세요.")
                         .size(11.5)

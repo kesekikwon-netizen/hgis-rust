@@ -18,8 +18,11 @@ fn grid_total_sheets(plan: &TiledPdfPlan<'_>) -> u32 {
     if grid > 0 { grid } else { u32::try_from(plan.pages.len()).unwrap_or(1) }
 }
 
-fn format_cm(mm: f64) -> String {
-    let text = format!("{:.1}", mm / 10.0);
+/// Formats `value` to 1 decimal place, stripping a trailing `.0`
+/// (`TilePrint.cpp:192`, `KaPrintDialog.cpp:64`).
+#[must_use]
+pub fn format_decimal_1(value: f64) -> String {
+    let text = format!("{value:.1}");
     text.strip_suffix(".0").unwrap_or(&text).to_owned()
 }
 
@@ -87,8 +90,8 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
         plan.pages.len(),
         plan.cols,
         plan.rows,
-        format_cm(out_w),
-        format_cm(out_h)
+        format_decimal_1(out_w / 10.0),
+        format_decimal_1(out_h / 10.0)
     );
     if !plan.paper_scale_text.is_empty() {
         summary.push_str(" · 종이 위 축척 ");

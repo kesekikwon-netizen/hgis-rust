@@ -7,12 +7,31 @@ use strata_layout::sheet_composer::SheetPaperSize;
 use super::print_output_scale::{
     decimal_1, output_choices, paper_scale_text, percent_int, print_warning, PrintOutputTarget,
 };
+use super::print_plan::PrintPlan;
 use super::print_state::{paper_for, CatalogState};
 use crate::app_state::StrataAppState;
 
+#[cfg(test)]
 pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) {
+    render_print_options_with_plan(app, ui, None);
+}
+
+pub(crate) fn render_print_options_with_plan(
+    app: &mut StrataAppState,
+    ui: &mut egui::Ui,
+    cached_plan: Option<PrintPlan>,
+) -> Option<PrintPlan> {
     let drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
     let drawing_scale = f64::from(app.drawing.sheet.scale_denominator);
+    let before = (
+        app.printing.selected.clone(),
+        app.printing.single_sheet,
+        app.printing.output_target,
+        app.printing.paper,
+        app.printing.overlap_mm.to_bits(),
+        app.printing.marks,
+        app.printing.overview,
+    );
 
     ui.strong("프린터");
     let text = app.printing.selected.as_deref().unwrap_or("(설치된 프린터 없음)");
@@ -66,8 +85,11 @@ pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) 
 
     ui.add_space(14.0);
     ui.strong("방법");
-    ui.radio_value(&mut app.printing.single_sheet, false, "여러 장으로 나눠 크게 인쇄 (붙여서 큰 도면)");
-    ui.radio_value(&mut app.printing.single_sheet, true, "한 장에 인쇄 (용지에 들어가면 실제 크기로)");
+    let r_tiled = ui.radio_value(&mut app.printing.single_sheet, false, "여러 장으로 나눠 크게 인쇄 (붙여서 큰 도면)");
+    let r_single = ui.radio_value(&mut app.printing.single_sheet, true, "한 장에 인쇄 (용지에 들어가면 실제 크기로)");
+    if r_tiled.clicked() || r_tiled.changed() || r_single.clicked() || r_single.changed() {
+        app.printing.single_sheet_user_chosen = true;
+    }
 
     if !app.printing.single_sheet {
         ui.add_space(10.0);
@@ -130,11 +152,21 @@ pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) 
     ui.separator();
     ui.label(format!("도면 · {} × {} mm", drawing[0], drawing[1]));
     ui.label(format!("축척 · 1:{}", app.drawing.sheet.scale_denominator));
-    if let Ok(plan) = app.printing.plan_with_scale(drawing, drawing_scale) {
-        if !app.printing.single_sheet {
-            app.printing.sync_grid_shape(plan.rows, plan.cols);
-        }
-        let scale_text = paper_scale_text(app.printing.single_sheet, app.printing.output_target, drawing_scale, &plan);
+    let after = (
+        app.printing.selected.clone(),
+        app.printing.single_sheet,
+        app.printing.output_target,
+        app.printing.paper,
+        app.printing.overlap_mm.to_bits(),
+        app.printing.marks,
+        app.printing.overview,
+    );
+    let plan = match cached_plan {
+        Some(p) if before == after => Some(p),
+        _ => app.printing.synced_plan(drawing, drawing_scale).ok(),
+    };
+    if let Some(plan) = &plan {
+        let scale_text = paper_scale_text(app.printing.single_sheet, app.printing.output_target, drawing_scale, plan);
         if app.printing.single_sheet {
             let sheet_name = app.printing.paper.label_ko();
             let mut line = if (plan.ratio - 1.0).abs() < 1e-6 {
@@ -179,7 +211,7 @@ pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) 
             }
             ui.label(summary);
         }
-        if let Some(warn) = print_warning(app.printing.single_sheet, app.printing.output_target, drawing_scale, &plan) {
+        if let Some(warn) = print_warning(app.printing.single_sheet, app.printing.output_target, drawing_scale, plan) {
             ui.add_space(6.0);
             egui::Frame::NONE
                 .fill(egui::Color32::from_rgb(0xF6, 0xEC, 0xC8))
@@ -190,4 +222,5 @@ pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) 
                 });
         }
     }
+    plan
 }

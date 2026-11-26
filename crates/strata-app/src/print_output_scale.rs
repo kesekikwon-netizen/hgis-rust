@@ -3,6 +3,7 @@
 //! `target/cpp-ref/src/core/TilePrint.cpp:258-263,337-372`, `StandardScales.cpp:33-52`).
 
 use strata_layout::sheet_composer::SheetPaperSize;
+pub(crate) use strata_layout::sheet_pdf_tiled::format_decimal_1 as decimal_1;
 use strata_layout::sheet_pdf_tiled::format_scale_label;
 
 use super::print_plan::PrintPlan;
@@ -97,12 +98,6 @@ pub(crate) fn iso_name(mm: [f64; 2]) -> Option<&'static str> {
         }
     }
     None
-}
-
-#[must_use]
-pub(crate) fn decimal_1(value: f64) -> String {
-    let raw = format!("{value:.1}");
-    raw.strip_suffix(".0").unwrap_or(&raw).to_owned()
 }
 
 #[must_use]

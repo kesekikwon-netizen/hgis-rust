@@ -64,6 +64,9 @@ pub struct DrawingTabState {
     /// C++ `ka_hgis/user_composed` (`KaDrawingStudio.cpp:3637`, `LayoutService.cpp:1176-1178`).
     /// False until the user confirms paper setup or edits the active working sheet.
     pub user_composed: bool,
+    /// Preserves an existing unreadable or future-version `.strata-sheets.json` on save until
+    /// the user explicitly edits the drawing in this session.
+    pub(crate) preserve_unreadable_sidecar: bool,
 }
 
 /// An item of a sheet that the user can take with the mouse and put somewhere else on the paper.
@@ -135,6 +138,7 @@ impl Default for DrawingTabState {
             map_cache_epoch: 0,
             rail_brightness: std::collections::BTreeMap::new(),
             user_composed: false,
+            preserve_unreadable_sidecar: false,
         }
     }
 }

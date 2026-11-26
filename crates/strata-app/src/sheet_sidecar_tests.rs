@@ -124,3 +124,136 @@ fn sheet_sidecar_handles_unknown_version_and_corrupt_json_without_panic() {
         app2.status_left_message()
     );
 }
+
+fn configure_all_active_drawing_fields(app: &mut StrataAppState) {
+    app.drawing
+        .set_paper_and_orientation(SheetPaperSize::A3, SheetOrientation::Landscape);
+    app.drawing.sheet.scale_denominator = 1_000;
+    app.drawing.title_ko = "조사A 전용 도면".to_owned();
+    app.drawing.sheet_center = Some([215_000.0, 445_000.0]);
+    app.drawing
+        .item_offsets_mm
+        .insert(SheetItem::Legend, [-10.0, 6.0]);
+    app.drawing.legend_size_mm = Some([52.0, 40.0]);
+    app.drawing.removed_items.insert(SheetItem::CrsLabel);
+    app.drawing
+        .coord_callouts
+        .push(CoordCallout { ground: [215_010.0, 445_020.0] });
+    app.drawing.selected_item = Some(SheetItem::Legend);
+    app.drawing.scale_entry = Some((2_500, 1_000));
+    app.drawing.map_adjust_active = true;
+    app.drawing.coord_callout_mode = true;
+    app.drawing.mark_user_composed();
+}
+
+fn assert_drawing_is_clean_default(app: &StrataAppState) {
+    let d = &app.drawing;
+    let def = crate::tab_drawing::DrawingTabState::default();
+    assert_eq!(d.sheet, def.sheet);
+    assert_eq!(d.title_ko, def.title_ko);
+    assert_eq!(d.sheet_center, None);
+    assert!(d.item_offsets_mm.is_empty());
+    assert_eq!(d.legend_size_mm, None);
+    assert!(d.removed_items.is_empty());
+    assert!(d.coord_callouts.is_empty());
+    assert_eq!(d.selected_item, None);
+    assert_eq!(d.scale_entry, None);
+    assert!(!d.map_adjust_active);
+    assert!(!d.coord_callout_mode);
+    assert!(!d.user_composed);
+    assert!(d.stored_sheets.is_empty());
+}
+
+#[test]
+fn sheet_sidecar_single_app_switch_new_and_corrupt_never_leak_previous_active_fields() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gpkg_a = dir.path().join("survey_a.gpkg");
+    let gpkg_b = dir.path().join("survey_b.gpkg");
+    let gpkg_c = dir.path().join("survey_c.gpkg");
+    let gpkg_new = dir.path().join("survey_new.gpkg");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg");
+    for dst in [&gpkg_a, &gpkg_b, &gpkg_c] {
+        std::fs::copy(&src, dst).expect("copy demo");
+    }
+    strata_storage::gpkg::GpkgRepository::create_new_survey(
+        &gpkg_new,
+        strata_types::crs::WorkCrs::Epsg5187,
+    )
+    .expect("create new survey");
+    std::fs::write(sheet_sidecar_path(&gpkg_c), b"{corrupt json!!!").expect("seed corrupt C");
+
+    let mut app = StrataAppState::new_startup();
+    assert!(app.open_survey_gpkg(&gpkg_a));
+    configure_all_active_drawing_fields(&mut app);
+    assert!(app.write_survey_to(&gpkg_a));
+    assert!(sheet_sidecar_path(&gpkg_a).exists());
+
+    // 1) Switch to Survey B (no sidecar): must reset all active fields and not write A's sidecar on save.
+    assert!(app.open_survey_gpkg(&gpkg_b));
+    assert_drawing_is_clean_default(&app);
+    assert!(app.write_survey_to(&gpkg_b));
+    assert!(
+        !sheet_sidecar_path(&gpkg_b).exists(),
+        "Survey A drawing state leaked into Survey B sidecar"
+    );
+
+    // 2) Reopen A, then create a new survey: must reset all active fields and not leak on save.
+    assert!(app.open_survey_gpkg(&gpkg_a));
+    assert_eq!(app.drawing.title_ko, "조사A 전용 도면");
+    app.start_new_survey_project_with_path(
+        "survey_new",
+        &gpkg_new,
+        strata_types::crs::WorkCrs::Epsg5187,
+    );
+    assert_drawing_is_clean_default(&app);
+    assert!(app.write_survey_to(&gpkg_new));
+    assert!(
+        !sheet_sidecar_path(&gpkg_new).exists(),
+        "Survey A drawing state leaked into newly created survey"
+    );
+
+    // 3) Reopen A, then open Survey C (corrupt sidecar): must fall back to clean default with no leak.
+    assert!(app.open_survey_gpkg(&gpkg_a));
+    assert_eq!(app.drawing.title_ko, "조사A 전용 도면");
+    assert!(app.open_survey_gpkg(&gpkg_c));
+    assert_drawing_is_clean_default(&app);
+}
+
+#[test]
+fn sheet_sidecar_preserves_corrupt_and_future_version_files_until_explicit_edit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gpkg_corrupt = dir.path().join("corrupt.gpkg");
+    let gpkg_future = dir.path().join("future.gpkg");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg");
+    std::fs::copy(&src, &gpkg_corrupt).expect("copy corrupt");
+    std::fs::copy(&src, &gpkg_future).expect("copy future");
+
+    let corrupt_sidecar = sheet_sidecar_path(&gpkg_corrupt);
+    let corrupt_bytes = b"{corrupt json!!!";
+    std::fs::write(&corrupt_sidecar, corrupt_bytes).expect("seed corrupt");
+
+    let mut app = StrataAppState::new_startup();
+    assert!(app.open_survey_gpkg(&gpkg_corrupt));
+    assert!(app.write_survey_to(&gpkg_corrupt));
+    assert_eq!(
+        std::fs::read(&corrupt_sidecar).expect("corrupt sidecar must survive save"),
+        corrupt_bytes
+    );
+
+    // Explicit drawing edit then save replaces with fresh v1 sidecar.
+    app.drawing.title_ko = "새로 편집한 도면".to_owned();
+    assert!(app.write_survey_to(&gpkg_corrupt));
+    let rewritten = std::fs::read_to_string(&corrupt_sidecar).expect("rewritten v1");
+    assert!(rewritten.contains("\"version\": 1") && rewritten.contains("새로 편집한 도면"));
+
+    let future_sidecar = sheet_sidecar_path(&gpkg_future);
+    let future_bytes = b"{\"version\":2,\"active\":{\"future_field\":true},\"stored_sheets\":[]}";
+    std::fs::write(&future_sidecar, future_bytes).expect("seed v2");
+
+    assert!(app.open_survey_gpkg(&gpkg_future));
+    assert!(app.write_survey_to(&gpkg_future));
+    assert_eq!(
+        std::fs::read(&future_sidecar).expect("future v2 sidecar must survive save"),
+        future_bytes
+    );
+}

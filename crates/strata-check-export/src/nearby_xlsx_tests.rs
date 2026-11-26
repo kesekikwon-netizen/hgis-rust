@@ -137,3 +137,72 @@ fn nearby_xlsx_atomically_overwrites_existing_file_without_leaving_temp() {
         .collect();
     assert!(leftover.is_empty(), "temp files left behind: {leftover:?}");
 }
+
+#[test]
+fn nearby_xlsx_strips_c0_controls_and_xml_noncharacters_while_preserving_whitespace() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("controls.xlsx");
+    let mut item = sample_item();
+    let mut dirty = String::from("시작");
+    for code in (0x00u32..=0x08)
+        .chain([0x0B, 0x0C])
+        .chain(0x0E..=0x1F)
+        .chain([0xFFFE, 0xFFFF])
+    {
+        if let Some(ch) = char::from_u32(code) {
+            dirty.push(ch);
+        }
+    }
+    dirty.push_str("\t탭\n줄바꿈\r끝");
+    item.site_name = dirty;
+
+    export_nearby_heritage_xlsx(&out, &[item]).expect("export sanitized xlsx");
+    let file = std::fs::File::open(&out).expect("open xlsx");
+    let mut archive = zip::ZipArchive::new(file).expect("valid zip");
+    let mut xml = String::new();
+    archive
+        .by_name("xl/worksheets/sheet1.xml")
+        .expect("sheet1")
+        .read_to_string(&mut xml)
+        .expect("read xml");
+
+    assert!(
+        xml.contains("시작\t탭\n줄바꿈\r끝"),
+        "expected valid whitespace preserved and controls/nonchars stripped: {xml}"
+    );
+    assert!(!xml.contains('\u{FFFE}'), "U+FFFE must be stripped");
+    assert!(!xml.contains('\u{FFFF}'), "U+FFFF must be stripped");
+    for code in (0x00u32..=0x08).chain([0x0B, 0x0C]).chain(0x0E..=0x1F) {
+        let ch = char::from_u32(code).expect("valid char");
+        assert!(!xml.contains(ch), "illegal C0 control U+{code:04X} must be stripped");
+    }
+
+    let mut reader = quick_xml::Reader::from_str(&xml);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(quick_xml::events::Event::Eof) => break,
+            Ok(_) => {}
+            Err(e) => panic!("invalid XML after control/nonchar sanitization: {e}"),
+        }
+        buf.clear();
+    }
+}
+
+#[test]
+fn nearby_xlsx_rejects_directory_target_without_leaving_temp_files() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target_dir = dir.path().join("output_folder");
+    std::fs::create_dir(&target_dir).expect("create target dir");
+
+    let res = export_nearby_heritage_xlsx(&target_dir, &[sample_item()]);
+    assert!(res.is_err(), "exporting onto a directory path must return Err");
+    assert!(target_dir.is_dir(), "target directory must remain intact");
+
+    let leftover: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("read parent dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name() != "output_folder")
+        .collect();
+    assert!(leftover.is_empty(), "temp files left behind on directory error: {leftover:?}");
+}
