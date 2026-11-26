@@ -44,6 +44,7 @@ pub(crate) struct PrintTabState {
     pub skipped: BTreeSet<usize>,
     pub(crate) grid_shape: (u32, u32),
     pub(crate) ini_loaded: bool,
+    pub(crate) ini_sheet_set: bool,
     pub saved_tiles_notice: Option<String>,
     pub catalog: CatalogState,
     pub job: PrintJobSlot,
@@ -64,6 +65,7 @@ impl Default for PrintTabState {
             skipped: BTreeSet::new(),
             grid_shape: (0, 0),
             ini_loaded: false,
+            ini_sheet_set: false,
             saved_tiles_notice: None,
             catalog: CatalogState::Unrequested,
             job: PrintJobSlot::default(),
@@ -100,7 +102,7 @@ impl PrintTabState {
             self.selected = printers.iter().find(|p| p.is_default).or_else(|| printers.first()).map(|p| p.name.clone());
         }
         self.catalog = CatalogState::Ready(printers);
-        if first && self.selected_printer().is_some_and(|p| paper_for(p, SheetPaperSize::A3).is_some()) {
+        if first && !self.ini_sheet_set && self.selected_printer().is_some_and(|p| paper_for(p, SheetPaperSize::A3).is_some()) {
             self.paper = SheetPaperSize::A3;
         }
     }
@@ -150,6 +152,7 @@ impl PrintTabState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn plan(&self, drawing: [f64; 2]) -> Result<PrintPlan, String> {
         self.plan_with_scale(drawing, 0.0)
     }
@@ -173,10 +176,11 @@ impl PrintTabState {
             PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview },
             factor,
         )?;
-        apply_skipped(&mut plan, &self.skipped);
+        apply_skipped(&mut plan, &self.skipped)?;
         Ok(plan)
     }
 
+    #[cfg(test)]
     pub(crate) fn request(&self, title: &str, drawing_mm: [f64; 2]) -> Result<PrintRequest, String> {
         self.request_with_scale(title, drawing_mm, 0.0)
     }
@@ -194,7 +198,7 @@ impl PrintTabState {
                 PrintMode::Tiled { overlap_mm: self.overlap_mm, marks: self.marks, overview: self.overview },
                 factor,
             )?;
-            apply_skipped(&mut plan, &self.skipped);
+            apply_skipped(&mut plan, &self.skipped)?;
             plan
         };
         let output = if printer.file_output {
@@ -230,6 +234,7 @@ impl PrintTabState {
             self.selected = Some(settings.printer.clone());
         }
         self.paper = settings.paper_size();
+        self.ini_sheet_set = true;
         self.overlap_mm = settings.overlap;
         self.dpi = settings.dpi;
         self.marks = settings.marks;

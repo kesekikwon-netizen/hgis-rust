@@ -128,3 +128,44 @@ fn print_skip_file_output_errors_and_field_error_on_print_failure() {
     assert_eq!(err.what, "인쇄하지 못했습니다");
     assert!(err.why.contains("프린터 연결 끊김"));
 }
+
+#[test]
+fn print_skip_goldfish_resolve_degenerate_paper_idempotent_skip_and_ini_paper_preserved() {
+    use std::collections::BTreeSet;
+    use super::print_plan::{apply_skipped, build_plan, PrintMode};
+    use super::print_settings_ini::PrintIniSettings;
+
+    // Degenerate paper (<= 2*5mm margins -> 0 printable) must be rejected in Single mode.
+    let tiny = DevicePaper {
+        name: "TINY".to_owned(),
+        width_mm: 8.0,
+        height_mm: 8.0,
+        portrait: [0.0, 0.0, 8.0, 8.0],
+        landscape: [0.0, 0.0, 8.0, 8.0],
+    };
+    assert!(build_plan([210.0, 297.0], &tiny, PrintMode::Single).is_err());
+
+    // apply_skipped must be idempotent and return Err if every tile is skipped.
+    let a4 = DevicePaper::default_with_margins(SheetPaperSize::A4);
+    let mut plan = build_plan([400.0, 300.0], &a4, PrintMode::Tiled { overlap_mm: 10.0, marks: true, overview: true }).expect("plan");
+    let mut skip1 = BTreeSet::from([1usize]);
+    apply_skipped(&mut plan, &skip1).expect("first skip");
+    apply_skipped(&mut plan, &skip1).expect("idempotent second skip");
+    assert_eq!(plan.pages.iter().map(|p| p.sheet_number).collect::<Vec<_>>(), vec![1, 3, 4]);
+    skip1.extend([0, 2, 3]);
+    assert!(apply_skipped(&mut plan, &skip1).is_err(), "all skipped must error");
+
+    // INI-restored A4 sheet must not be overridden to A3 by install_catalog.
+    let mut state = PrintTabState::default();
+    state.apply_ini_settings(&PrintIniSettings { sheet: 0, ..PrintIniSettings::default() });
+    state.install_catalog(vec![Printer {
+        name: "A3-PRINTER".to_owned(),
+        is_default: true,
+        file_output: false,
+        papers: vec![
+            DevicePaper::default_with_margins(SheetPaperSize::A4),
+            DevicePaper::default_with_margins(SheetPaperSize::A3),
+        ],
+    }]);
+    assert_eq!(state.paper, SheetPaperSize::A4);
+}

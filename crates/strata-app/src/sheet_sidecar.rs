@@ -83,7 +83,11 @@ fn atomic_write_json(target: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Err(err) = std::fs::rename(&tmp, target) {
         drop(std::fs::remove_file(&tmp));
         if had_target {
-            drop(std::fs::rename(&backup, target));
+            if let Err(restore_err) = std::fs::rename(&backup, target) {
+                return Err(format!(
+                    "도면 구성 파일 교체({err}) 및 원본 복구({restore_err})에 실패했습니다."
+                ));
+            }
         }
         return Err(err.to_string());
     }

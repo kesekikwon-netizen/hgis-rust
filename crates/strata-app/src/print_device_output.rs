@@ -124,8 +124,16 @@ fn commit_output(staged: &Path, target: &Path, cancel: &AtomicBool) -> Result<()
         }
         if let Ok(meta) = std::fs::metadata(staged) {
             let stamp = (meta.len(), meta.modified().ok());
-            if meta.len() > 0 && stable == Some(stamp) && std::fs::rename(staged, target).is_ok() {
-                return Ok(());
+            if meta.len() > 0 && stable == Some(stamp) {
+                match std::fs::rename(staged, target) {
+                    Ok(()) => return Ok(()),
+                    Err(err)
+                        if err.kind() == std::io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(32 | 33)) => {}
+                    Err(err) => {
+                        return Err(format!("출력 파일을 저장하지 못했습니다: {err}"));
+                    }
+                }
             }
             stable = Some(stamp);
         }

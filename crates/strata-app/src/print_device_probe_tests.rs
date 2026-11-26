@@ -97,7 +97,7 @@ fn managed_probe_renders_skipped_tiles_with_original_sheet_numbers() {
     .expect("plan");
     let mut skipped = BTreeSet::new();
     skipped.insert(1);
-    super::super::print_plan::apply_skipped(&mut plan, &skipped);
+    super::super::print_plan::apply_skipped(&mut plan, &skipped).expect("apply skipped");
     assert_eq!(plan.pages.len(), 3);
     assert!(!plan.overview);
     assert_eq!(plan.pages[1].sheet_number, 3);

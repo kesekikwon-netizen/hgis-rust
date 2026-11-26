@@ -111,3 +111,51 @@ fn collect_keeps_same_name_separate_without_code_and_groups_by_code() {
     assert_eq!(items[2].distance_meters, 200);
     assert_eq!(items[2].report_name, "보고서 B");
 }
+
+#[test]
+fn collect_handles_large_crs_touch_nan_points_single_point_line_and_orphan_hole() {
+    // 10 km square at work-CRS magnitudes (~200_000..600_000 m).
+    let site = vec![unit_square_at(200_000.0, 400_000.0, 10_000.0)];
+    let touching = candidate(
+        20,
+        "경계접촉선",
+        "T1",
+        NearbyShape::Lines(vec![vec![[205_000.0, 410_000.0], [205_000.0, 410_100.0]]]),
+    );
+    let nan_then_valid = candidate(
+        21,
+        "NaN복구유적",
+        "T2",
+        NearbyShape::Points(vec![[f64::NAN, 0.0], [205_000.0, 410_200.0]]),
+    );
+    let single_pt_line = candidate(
+        22,
+        "단점선유적",
+        "T3",
+        NearbyShape::Lines(vec![vec![[205_000.0, 410_300.0]]]),
+    );
+    // Degenerate polygon with empty exterior and an orphan hole near site must be ignored.
+    let orphan_hole = candidate(
+        23,
+        "고아구멍",
+        "T4",
+        NearbyShape::Polygons(vec![vec![
+            vec![],
+            vec![
+                [205_000.0, 410_050.0],
+                [205_010.0, 410_050.0],
+                [205_010.0, 410_060.0],
+                [205_000.0, 410_050.0],
+            ],
+        ]]),
+    );
+
+    let items = collect_nearby_items(&site, &[touching, nan_then_valid, single_pt_line, orphan_hole], 1000.0);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].site_name, "경계접촉선");
+    assert_eq!(items[0].direction, "조사구역 내");
+    assert_eq!(items[1].site_name, "NaN복구유적");
+    assert_eq!(items[1].distance_meters, 200);
+    assert_eq!(items[2].site_name, "단점선유적");
+    assert_eq!(items[2].distance_meters, 300);
+}

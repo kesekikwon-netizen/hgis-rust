@@ -83,6 +83,13 @@ pub(crate) fn build_plan_scaled(drawing: [f64; 2], paper: &DevicePaper, mode: Pr
         PrintMode::Single => {
             let landscape = drawing[0] > drawing[1];
             let (paper_mm, printable) = paper.clamped_printable(landscape);
+            if paper_mm.iter().any(|v| !v.is_finite() || *v <= 0.0)
+                || printable.iter().any(|v| !v.is_finite())
+                || printable[2] <= 0.0
+                || printable[3] <= 0.0
+            {
+                return Err("도면이나 용지 크기를 알 수 없습니다.".to_owned());
+            }
             let actual = drawing[0] <= paper_mm[0] + 0.5 && drawing[1] <= paper_mm[1] + 0.5;
             let ratio = if actual { 1.0 } else { (printable[2] / drawing[0]).min(printable[3] / drawing[1]) };
             let size = drawing.map(|v| v * ratio);
@@ -130,23 +137,30 @@ pub(crate) fn build_plan_scaled(drawing: [f64; 2], paper: &DevicePaper, mode: Pr
     }
 }
 
-/// Filters skipped 0-based tile indices out of `plan`, preserving original `sheet_number` / `total_sheets`
-/// and automatically turning `overview` off when any sheet is skipped (`KaPrintDialog.cpp:403-406`).
-pub(crate) fn apply_skipped(plan: &mut PrintPlan, skipped: &BTreeSet<usize>) {
+/// Filters skipped 0-based tile indices out of `plan` idempotently by original `sheet_number`,
+/// automatically turning `overview` off when any sheet is skipped (`KaPrintDialog.cpp:403-406`).
+/// Returns `Err` if all tiles would be skipped.
+pub(crate) fn apply_skipped(plan: &mut PrintPlan, skipped: &BTreeSet<usize>) -> Result<(), String> {
     if skipped.is_empty() {
-        return;
+        return Ok(());
     }
     let filtered: Vec<Page> = plan
         .pages
         .iter()
-        .enumerate()
-        .filter(|(idx, _)| !skipped.contains(idx))
-        .map(|(_, page)| page.clone())
+        .filter(|page| {
+            usize::try_from(page.sheet_number.saturating_sub(1))
+                .map_or(true, |orig_idx| !skipped.contains(&orig_idx))
+        })
+        .cloned()
         .collect();
-    if !filtered.is_empty() {
+    if filtered.is_empty() {
+        return Err("찍을 장을 하나 이상 고르세요.".to_owned());
+    }
+    if filtered.len() < plan.pages.len() {
         plan.pages = filtered;
         plan.overview = false;
     }
+    Ok(())
 }
 
 impl DevicePaper {

@@ -31,6 +31,9 @@ fn char_width_pt(ch: char, size_pt: f64, face: Option<&EmbeddedFace>) -> f64 {
 }
 
 fn elide_right(text: &str, size_pt: f64, max_w_pt: f64, face: Option<&EmbeddedFace>) -> String {
+    if !max_w_pt.is_finite() || max_w_pt <= 0.0 {
+        return String::new();
+    }
     let full: f64 = text.chars().map(|ch| char_width_pt(ch, size_pt, face)).sum();
     if full <= max_w_pt {
         return text.to_owned();

@@ -82,6 +82,7 @@ impl StrataAppState {
     }
 
     /// Exports collected nearby heritage items directly to `path`, showing `FieldError` on failure.
+    #[cfg(test)]
     pub(crate) fn export_nearby_heritage_excel_to(&mut self, path: &Path) -> bool {
         let target = path.to_path_buf();
         self.export_nearby_heritage_excel_with(|_, _, _| Some(target))
@@ -131,7 +132,7 @@ impl StrataAppState {
                 "주변유적 엑셀 내보내기",
                 "엑셀 파일을 저장하지 못했습니다.",
                 &err.to_string(),
-                "",
+                "파일이 열려 있으면 닫거나 다른 경로를 선택해 다시 저장하세요.",
             ));
             return false;
         }

@@ -43,8 +43,12 @@ pub(crate) fn render_print_preview(app: &mut StrataAppState, ui: &mut egui::Ui, 
 
         let target = if let Some(p) = &plan {
             if app.printing.single_sheet {
-                let [x, y, w, h] = p.pages[0].target_mm.map(|v| v as f32 * px_per_mm);
-                Rect::from_min_size(paper.min + Vec2::new(x, y), Vec2::new(w, h))
+                if let Some(first) = p.pages.first() {
+                    let [x, y, w, h] = first.target_mm.map(|v| v as f32 * px_per_mm);
+                    Rect::from_min_size(paper.min + Vec2::new(x, y), Vec2::new(w, h))
+                } else {
+                    paper
+                }
             } else {
                 paper
             }

@@ -156,6 +156,7 @@ try {
     $script:actualPaper = @()
     $total = $script:request.plan.pages.Count
     if ($script:request.plan.overview) { $total++ }
+    if ($total -le 0) { throw 'No pages to print' }
     try {
         if ($env:STRATA_PRINT_MODE -eq 'Probe') {
             $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($env:STRATA_PRINT_REQUEST))
@@ -177,7 +178,14 @@ try {
                 $document.PrinterSettings.PrinterName = $script:request.printer
                 if (-not $document.PrinterSettings.IsValid) { throw 'Printer is no longer available' }
                 $requested = $script:request.paper
-                $paper = @($document.PrinterSettings.PaperSizes | Where-Object { $_.PaperName -eq $requested.name }) | Select-Object -First 1
+                $paper = @($document.PrinterSettings.PaperSizes | Where-Object {
+                    $w = [Math]::Min($_.Width, $_.Height) * 0.254
+                    $h = [Math]::Max($_.Width, $_.Height) * 0.254
+                    $_.PaperName -eq $requested.name -and [Math]::Abs($w - $requested.width_mm) -le 2 -and [Math]::Abs($h - $requested.height_mm) -le 2
+                }) | Select-Object -First 1
+                if ($null -eq $paper) {
+                    $paper = @($document.PrinterSettings.PaperSizes | Where-Object { $_.PaperName -eq $requested.name }) | Select-Object -First 1
+                }
                 if ($null -eq $paper) { throw 'Printer no longer supports this paper' }
                 $document.DefaultPageSettings.PaperSize = $paper
                 $document.DefaultPageSettings.Landscape = $script:request.plan.landscape
