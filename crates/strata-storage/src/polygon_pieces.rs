@@ -41,16 +41,17 @@ pub fn assign_piece_identifiers(
     if valid_pieces.is_empty() {
         return Vec::new();
     }
-    if valid_pieces.len() == 1 {
-        let (polygon, area_m2) = valid_pieces.into_iter().next().expect("single piece");
-        return vec![PolygonPieceResult {
-            polygon,
-            piece_number: original_feat_no.to_owned(),
-            area_m2,
-        }];
-    }
-
-    let mut sorted = valid_pieces;
+    // D1-C06: avoid `.expect()` by extracting a single piece through `TryFrom` Result.
+    let mut sorted = match <[_; 1]>::try_from(valid_pieces) {
+        Ok([(polygon, area_m2)]) => {
+            return vec![PolygonPieceResult {
+                polygon,
+                piece_number: original_feat_no.to_owned(),
+                area_m2,
+            }];
+        }
+        Err(many) => many,
+    };
     sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
     sorted
@@ -257,5 +258,18 @@ mod tests {
         assert_eq!(undo_stack.redo_depth(), 1);
         let redone = undo_stack.redo().expect("macro redo");
         assert_eq!(redone.macro_label, "겹친 곳 지우기");
+    }
+
+    #[test]
+    fn assign_piece_identifiers_handles_single_and_empty_without_panic() {
+        let single = wkt!(POLYGON((0.0 0.0, 10.0 0.0, 10.0 10.0, 0.0 10.0, 0.0 0.0)));
+        let res = assign_piece_identifiers("5호", &[single], PieceNamingStyle::HyphenNumeric);
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].piece_number, "5호");
+        assert!((res[0].area_m2 - 100.0).abs() < 1e-6);
+
+        let degenerate = wkt!(POLYGON((0.0 0.0, 0.0 0.0, 0.0 0.0, 0.0 0.0)));
+        assert!(assign_piece_identifiers("5호", &[degenerate], PieceNamingStyle::HyphenNumeric).is_empty());
+        assert!(assign_piece_identifiers("5호", &[], PieceNamingStyle::KoreanAlphabet).is_empty());
     }
 }

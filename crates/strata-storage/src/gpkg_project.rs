@@ -97,7 +97,54 @@ pub enum ProjectCreationError {
     DiskWritePermissionDenied,
 }
 
-/// 윈도우 예약 파일명(`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`) 및 금지 특수문자 검증
+/// Windows reserved device stem check covering `CON`, `PRN`, `AUX`, `NUL`,
+/// `COM0..COM9`, `LPT0..LPT9`, and superscript variants `¹`/`²`/`³` (D1-A08).
+fn is_windows_reserved_stem(raw: &str) -> bool {
+    let base = raw
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+        .split('.')
+        .next()
+        .unwrap_or(raw)
+        .trim();
+    let normalized: String = base
+        .chars()
+        .map(|c| match c {
+            '¹' => '1',
+            '²' => '2',
+            '³' => '3',
+            other => other.to_ascii_uppercase(),
+        })
+        .collect();
+    matches!(
+        normalized.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM0"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT0"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+/// 윈도우 예약 파일명(`CON`, `PRN`, `AUX`, `NUL`, `COM0..9`, `LPT0..9`, 위첨자 `¹²³`) 및 금지 특수문자 검증
 /// (C++ `SurveyProjectFactory::isValidProjectName` 1:1 대응)
 #[must_use]
 pub fn is_valid_project_name(name: &str) -> bool {
@@ -108,22 +155,12 @@ pub fn is_valid_project_name(name: &str) -> bool {
     if trimmed.chars().all(|c| c == '.' || c.is_whitespace()) {
         return false;
     }
-    let stem = trimmed
-        .split('.')
-        .next()
-        .unwrap_or(trimmed)
-        .trim()
-        .to_ascii_uppercase();
-    const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
-    if RESERVED.contains(&stem.as_str()) {
+    if is_windows_reserved_stem(trimmed) {
         return false;
     }
     !trimmed
         .chars()
-        .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) < 0x20)
 }
 
 /// C++ `KaNewSurveyDialog::nameProblem` 한글 안내 문구 검증 1:1 대응
@@ -145,17 +182,7 @@ pub fn validate_survey_name_ko(raw: &str) -> Result<String, &'static str> {
     if stem.is_empty() {
         return Err("조사명은 마침표(.)로 끝날 수 없습니다. Windows가 파일 이름 끝의 점을 지웁니다.");
     }
-    let upper = stem
-        .split('.')
-        .next()
-        .unwrap_or(stem)
-        .trim()
-        .to_ascii_uppercase();
-    const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
-    if RESERVED.contains(&upper.as_str()) {
+    if is_windows_reserved_stem(stem) {
         // C++ 는 이름을 넣어 보여 준다. 정적 &str 로는 이름을 끼울 수 없어 같은 뜻의 문장을 쓴다.
         return Err("Windows가 장치 이름으로 쓰는 예약 이름이라 조사명으로 쓸 수 없습니다.");
     }
@@ -191,4 +218,39 @@ pub fn calculate_longitude_ticks(min_lon: f64, max_lon: f64, step_degree: f64) -
     (0..=count)
         .map(|i| min_lon + (i as f64) * step_degree)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// D1-A08: Windows reserved device names include COM0/LPT0 and superscript variants ¹/²/³.
+    #[test]
+    fn windows_reserved_names_reject_com0_lpt0_and_superscripts() {
+        for bad in [
+            "COM0",
+            "com0",
+            "LPT0",
+            "lpt0.gpkg",
+            "COM¹",
+            "COM²",
+            "COM³",
+            "LPT¹",
+            "LPT²",
+            "LPT³",
+            "com².txt",
+            "lpt¹",
+        ] {
+            assert!(
+                !is_valid_project_name(bad),
+                "is_valid_project_name must reject {bad:?}"
+            );
+            assert!(
+                validate_survey_name_ko(bad).is_err(),
+                "validate_survey_name_ko must reject {bad:?}"
+            );
+        }
+        assert!(is_valid_project_name("경주_월성_2026"));
+        assert!(validate_survey_name_ko("경주_월성_2026").is_ok());
+    }
 }
