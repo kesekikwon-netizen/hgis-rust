@@ -63,6 +63,8 @@ pub(crate) struct Download {
     phase: Phase,
     receipts: usize,
     last_receiving_note: String,
+    /// Ensures `warn_field` is shown at most once per heritage download job (`D1-C05`).
+    pub(super) failure_warned: bool,
 }
 
 impl Download {
@@ -128,6 +130,7 @@ impl Download {
             phase: Phase::Receiving,
             receipts: 0,
             last_receiving_note: stage,
+            failure_warned: false,
         }
     }
 

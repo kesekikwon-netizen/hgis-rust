@@ -128,6 +128,7 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
                 ui.checkbox(&mut app.accounts.show_passwords, "비밀번호 표시");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("닫기").clicked() {
+                        app.accounts.pending_portal_retry = None;
                         app.modals.active = None;
                     }
                     let save_b = egui::Button::new(
@@ -136,21 +137,17 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
                     .fill(Color32::from_rgb(181, 87, 58))
                     .corner_radius(6.0)
                     .min_size(Vec2::new(78.0, 30.0));
-                    if ui.add(save_b).clicked() && app.accounts.validate_credentials() {
-                        match app.accounts.save_all_to_disk() {
-                            Ok(()) => {
-                                app.home_map.draw_guide_message = Some(
-                                    "API 키와 사이트 계정(DPAPI 암호화)을 저장했습니다."
-                                        .to_owned(),
-                                );
-                                app.modals.active = None;
-                            }
+                    if ui.add(save_b).clicked() {
+                        if let Err(message) = app.save_accounts_and_sync() {
                             // 암호화하지 못하면 창을 닫지 않고 그 까닭을 보인다.
-                            Err(message) => app.accounts.validation_error = Some(message),
+                            app.accounts.validation_error = Some(message);
                         }
                     }
                 });
             });
+            if !*open {
+                app.accounts.pending_portal_retry = None;
+            }
         });
 }
 

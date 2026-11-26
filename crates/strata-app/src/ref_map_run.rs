@@ -11,7 +11,10 @@ use strata_refmap::transfer::{Prepared, Request, Stopped, TransferFailure, Why};
 use strata_types::crs::CrsCode;
 
 use super::{kept_map, survey_scope, write_scope_note, Prepare, RefMapKind, BUSY, NO_VWORLD_KEY};
+use crate::app_state::user_error::FieldError;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_account::PendingPortalRetry;
+use crate::dialogs_modal::ActiveModalDialog;
 use crate::download_jobs::{DownloadJobHandle, DownloadJobId, DownloadJobState, StopCode};
 use crate::ref_vector::data::LoadSpec;
 
@@ -170,6 +173,8 @@ impl StrataAppState {
             Prepare::VworldKey(_) => (self.ref_maps.vworld_key)(),
         };
         if matches!(kind.prepare, Prepare::VworldKey(_)) && key.trim().is_empty() {
+            self.accounts.pending_portal_retry = Some(PendingPortalRetry::RefMapKey(kind.key));
+            self.modals.active = Some(ActiveModalDialog::AccountSettings);
             self.show_status_message(NO_VWORLD_KEY);
             self.ref_maps.refused = Some((kind.job_title, StopCode::Key1, NO_VWORLD_KEY));
             return;
@@ -189,6 +194,9 @@ impl StrataAppState {
     /// drops such a result by its survey generation (`MainWindowOverlay.cpp:614`, `:633`, `:656`).
     pub(crate) fn drop_reference_map_fetches(&mut self) {
         (self.ref_maps.wanted, self.ref_maps.refused) = (None, None);
+        if matches!(self.accounts.pending_portal_retry, Some(PendingPortalRetry::RefMapKey(_))) {
+            self.accounts.pending_portal_retry = None;
+        }
         if let Some(running) = self.ref_maps.running.take() {
             self.download_jobs.request_cancel(running.id);
             running.job.report_cancelled();
@@ -234,7 +242,9 @@ impl StrataAppState {
             Err(TryRecvError::Empty) => return,
             // The worker ended without an answer: the gauge turns the job into APP-1 by itself.
             Err(TryRecvError::Disconnected) => {
-                self.ref_maps.running = None;
+                if let Some(ended) = self.ref_maps.running.take() {
+                    self.warn_field(FieldError::warn(ended.kind.job_title, &format!("{} 받기가 중단되었습니다.", ended.kind.job_title), crate::download_jobs::APP1_STOP_REASON, "잠시 뒤 다시 시도해 주세요."));
+                }
                 return;
             }
         };
@@ -255,7 +265,16 @@ impl StrataAppState {
                 job.report_cancelled();
                 self.show_status_message(kind.cancelled);
             }
-            Err(Stopped::Failed(why, reason)) => job.report_stopped(stop_code(why), reason),
+            Err(Stopped::Failed(why, reason)) => {
+                let auth = matches!(why, Why::NoKey | Why::KeyRefused);
+                if auth {
+                    self.accounts.pending_portal_retry = Some(PendingPortalRetry::RefMapKey(kind.key));
+                    self.modals.active = Some(ActiveModalDialog::AccountSettings);
+                }
+                let how = if auth { "더보기 → API 키·계정 설정에서 VWorld 키를 확인한 뒤 다시 시도하세요." } else { "인터넷 연결과 조사 범위를 확인한 뒤 다시 시도하세요." };
+                self.warn_field(FieldError::warn(kind.job_title, &format!("{}를 받지 못했습니다.", kind.job_title), &reason, how));
+                job.report_stopped(stop_code(why), reason);
+            }
         }
     }
 }
