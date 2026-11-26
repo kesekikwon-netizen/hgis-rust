@@ -6,11 +6,10 @@ use serde_json::Value;
 use super::address_parcel::parse_parcel_address;
 use super::address_parcel::same_parcel;
 use super::address_parcel::percent_encode;
-use super::address_geocode::http_get_bytes;
+use super::address_geocode::http_get_bytes_until;
 use super::address_geocode::read_json_coord;
 use super::address_geocode::parcel_not_found_msg;
 use super::address_geocode::road_not_found_msg;
-use super::address_geocode::search_nominatim_sync;
 
 use super::*;
 
@@ -19,7 +18,11 @@ pub(super) fn search_vworld_sync(
     parcel: bool,
     road: bool,
     key: &str,
+    give_up: &dyn Fn() -> bool,
 ) -> Result<Vec<LocationHit>, String> {
+    if give_up() {
+        return Err("cancelled".to_owned());
+    }
     let size = if parcel { "1000" } else { "12" };
     let search_type = if parcel || road { "ADDRESS" } else { "place" };
     let category_param = if parcel {
@@ -34,8 +37,9 @@ pub(super) fn search_vworld_sync(
     let url = format!(
         "https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size={size}&page=1&query={q_enc}&type={search_type}{category_param}&format=json&errorformat=json&key={key_enc}"
     );
-    let body = match http_get_bytes(&url) {
+    let body = match http_get_bytes_until(&url, give_up) {
         Ok(b) => b,
+        Err(e) if e == "cancelled" => return Err(e),
         Err(_) => {
             if parcel || road {
                 return Err(if road {
@@ -46,7 +50,8 @@ pub(super) fn search_vworld_sync(
                         .to_owned()
                 });
             }
-            return search_nominatim_sync(query);
+            // Let `execute_location_search_until` perform a single Nominatim fallback.
+            return Err("vworld_fallback".to_owned());
         }
     };
     let root: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
@@ -70,7 +75,7 @@ pub(super) fn search_vworld_sync(
                     .to_owned()
             });
         }
-        return search_nominatim_sync(query);
+        return Err("vworld_fallback".to_owned());
     }
 
     let Some(items) = root
