@@ -83,3 +83,24 @@ fn a_page_in_place_of_an_archive_is_refused() {
     assert_eq!(std::fs::read(dir.path().join("a.zip")).unwrap(), b"PK\x03\x04rest");
     assert!(!part.exists());
 }
+
+/// H-01: keep_archive must separate disk I/O errors (e.g., unreadable/missing part file) from NotZip,
+/// and validate only the 4-byte ZIP magic header.
+#[test]
+fn keep_archive_separates_disk_io_error_from_not_zip() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing_part = dir.path().join("missing.zip.part");
+    assert_eq!(
+        keep_archive(&missing_part, &dir.path().join("out.zip")),
+        Err(PortalFailure::Disk),
+        "missing/unreadable part file is a Disk I/O error, not NotZip"
+    );
+
+    let short_part = dir.path().join("short.zip.part");
+    std::fs::write(&short_part, b"PK\x03").unwrap();
+    assert_eq!(
+        keep_archive(&short_part, &dir.path().join("short.zip")),
+        Err(PortalFailure::NotZip)
+    );
+    assert!(!short_part.exists());
+}

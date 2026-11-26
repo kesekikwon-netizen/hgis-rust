@@ -113,6 +113,18 @@ fn rows(app: &StrataAppState) -> Vec<(String, String, f32, bool)> {
     app.left_layers.entries.iter().filter(|e| e.layer_key.starts_with("ref_dem")).map(|e| (e.layer_key.clone(), e.label_ko.clone(), e.opacity, visible(&e.label_ko))).collect()
 }
 
+fn run_dem_post(app: &mut StrataAppState, received: Vec<(PathBuf, Map<String, Value>)>, job: DownloadJobHandle) {
+    let ctx = eframe::egui::Context::default();
+    app.dem.post = app.begin_dem_post(received, job);
+    assert!(app.dem.post.is_some(), "DEM post-processing runs asynchronously off the UI thread");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.dem.post.is_some() && std::time::Instant::now() < deadline {
+        app.drive_topographic_post(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(app.dem.post.is_none(), "DEM post worker must settle within 5s");
+}
+
 /// A finished DEM run: its sheet is in the list, and the legend has 「지형 음영」 (30 %, as
 /// `BasemapOps.cpp:2084`) directly over 「DEM」, both checked and both read-only reference rows; the
 /// gauge and the status line say so.
@@ -124,7 +136,7 @@ fn a_finished_dem_run_is_listed_and_put_on_the_map() {
     let mut app = app_with_survey(dir.path());
     assert!(!app.dem_shown(), "the button is no switch before there is a DEM (`m_btnDem->setChecked`)");
     let (_, job) = app.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 0.0);
-    assert!(app.begin_dem_post(vec![(zip, record("35901", "2025"))], job).is_none());
+    run_dem_post(&mut app, vec![(zip, record("35901", "2025"))], job);
     assert!(app.dem_shown());
     app.download_jobs.tick(1.0);
     assert_eq!(app.download_jobs.jobs()[0].state, DownloadJobState::Done { result: "DEM을 준비했습니다.".to_owned() });
@@ -164,7 +176,7 @@ fn a_run_without_a_new_file_shows_what_the_survey_has_or_says_there_is_none() {
     let root = dir.path().join("DEM");
     let mut app = app_with_survey(dir.path());
     let (_, job) = app.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 0.0);
-    assert!(app.begin_dem_post(Vec::new(), job).is_none());
+    run_dem_post(&mut app, Vec::new(), job);
     app.download_jobs.tick(1.0);
     assert_eq!(app.download_jobs.jobs()[0].state, DownloadJobState::Done { result: "지도에 올릴 DEM 이 없습니다.".to_owned() });
     assert!(rows(&app).is_empty());
@@ -173,10 +185,11 @@ fn a_run_without_a_new_file_shows_what_the_survey_has_or_says_there_is_none() {
     std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
     std::fs::write(&broken, b"this is no archive").unwrap();
     let (_, job) = app.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 2.0);
-    assert!(app.begin_dem_post(vec![(broken, record("35902", "2025"))], job).is_none());
+    run_dem_post(&mut app, vec![(broken, record("35902", "2025"))], job);
     app.download_jobs.tick(3.0);
     let stopped = app.download_jobs.jobs().iter().find_map(|job| if let DownloadJobState::Stopped { code, reason } = &job.state { Some((*code, reason.clone())) } else { None }).unwrap();
     assert!(stopped.0 == StopCode::Data1 && stopped.1.starts_with("35902 · "), "{stopped:?}");
+    assert!(app.field_error.is_some(), "broken DEM archive must surface explicit UI error");
     assert!(rows(&app).is_empty());
 
     // The survey has a sheet from an earlier run: the portal sent nothing new, the sheet goes on the map.
@@ -184,7 +197,7 @@ fn a_run_without_a_new_file_shows_what_the_survey_has_or_says_there_is_none() {
     std::fs::write(root.join("원본/a/35901.img"), b"x").unwrap();
     add_to_list(&root, &[entry("35901", "2025", "원본/a/35901.img")]).unwrap();
     let (_, job) = app.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 4.0);
-    assert!(app.begin_dem_post(Vec::new(), job).is_none());
+    run_dem_post(&mut app, Vec::new(), job);
     assert_eq!(app.home_map.draw_guide_message.as_deref(), Some("DEM을 준비했습니다. 도엽 1장을 지도에 올렸습니다."));
     assert_eq!(rows(&app).len(), 2);
 }
@@ -203,4 +216,26 @@ fn a_press_shows_the_dem_the_survey_has_without_ordering() {
     assert_eq!(rows(&app).len(), 2, "「지형 음영」 and 「DEM」");
     assert!(app.dem_shown());
     assert!(!app.topographic_download_busy(), "nothing is ordered");
+}
+
+/// M-05: DEM raster detection supports `.tif`, `.tiff`, and `.asc` in addition to `.img`.
+#[test]
+fn entries_of_accepts_tif_tiff_and_asc_rasters() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("DEM");
+    std::fs::create_dir_all(root.join("원본")).unwrap();
+    let mut received = Vec::new();
+    for (idx, ext) in ["tif", "tiff", "asc"].iter().enumerate() {
+        let num = format!("3591{idx}");
+        let zip_path = root.join("원본").join(format!("dem_{num}.zip"));
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        writer.start_file(format!("{num}/{num}.{ext}"), opts).unwrap();
+        writer.write_all(b"dem-data").unwrap();
+        writer.finish().unwrap();
+        received.push((zip_path, record(&num, "2025")));
+    }
+    let (entries, problems) = entries_of(&root, &received);
+    assert!(problems.is_empty(), "unexpected problems: {problems:?}");
+    assert_eq!(entries.len(), 3, "expected tif/tiff/asc entries: {entries:?}");
 }

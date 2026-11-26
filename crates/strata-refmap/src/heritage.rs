@@ -82,13 +82,12 @@ pub fn shapefile_encoding(shp: &Path) -> String {
     if !said.is_empty() {
         return said;
     }
-    // `:393-447`: the first 32 KB of the `.dbf`. UTF-8 only with at least four whole multi-byte characters
-    // and no broken one; Korean public data is CP949 otherwise.
-    let mut sample = std::fs::read(shp.with_extension("dbf")).unwrap_or_default();
-    sample.truncate(32_768);
+    // `:393-447`: stream up to 32 KiB of `.dbf` records (skipping the binary DBF header when present)
+    // and preserve a split trailing multi-byte UTF-8 sequence at the 32 KiB boundary (H-03).
+    const SAMPLE_CAP: usize = 32_768;
+    let (sample, truncated) = read_dbf_sample(&shp.with_extension("dbf"), SAMPLE_CAP);
     let (mut whole, mut at) = (0_u32, 0_usize);
     while at < sample.len() {
-        let follows = |count: usize| sample.get(at + 1..=at + count).is_some_and(|rest| rest.iter().all(|byte| byte & 0xC0 == 0x80));
         let length = match sample[at] {
             0..=127 => 0,
             lead if lead & 0xE0 == 0xC0 && lead >= 0xC2 => 1,
@@ -97,7 +96,19 @@ pub fn shapefile_encoding(shp: &Path) -> String {
             _ => return "CP949".to_owned(),
         };
         if length > 0 {
-            if !follows(length) {
+            if at + length >= sample.len() {
+                // If the 32 KiB window cut mid-character, valid trailing continuation bytes do not invalidate UTF-8.
+                let tail_valid = truncated
+                    && sample[at + 1..]
+                        .iter()
+                        .all(|byte| byte & 0xC0 == 0x80);
+                if tail_valid {
+                    break;
+                }
+                return "CP949".to_owned();
+            }
+            let rest = &sample[at + 1..=at + length];
+            if !rest.iter().all(|byte| byte & 0xC0 == 0x80) {
                 return "CP949".to_owned();
             }
             whole += 1;
@@ -105,6 +116,44 @@ pub fn shapefile_encoding(shp: &Path) -> String {
         at += length + 1;
     }
     if whole >= 4 { "UTF-8" } else { "CP949" }.to_owned()
+}
+
+/// Streams at most `cap` bytes from a `.dbf` file, skipping its binary header when valid (dBASE III+).
+fn read_dbf_sample(dbf: &Path, cap: usize) -> (Vec<u8>, bool) {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut file) = std::fs::File::open(dbf) else {
+        return (Vec::new(), false);
+    };
+    let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut header = [0_u8; 32];
+    let mut skip = 0_u64;
+    if file.read_exact(&mut header).is_ok() {
+        // dBASE III+ fixed header is 32 bytes followed by field descriptors and a 0x0D terminator (>= 33).
+        let header_len = u64::from(u16::from_le_bytes([header[8], header[9]]));
+        if header_len >= 33 && file_len > header_len {
+            let mut term = [0_u8; 1];
+            if file.seek(SeekFrom::Start(header_len - 1)).is_ok()
+                && file.read_exact(&mut term).is_ok()
+                && term[0] == 0x0D
+            {
+                skip = header_len;
+            }
+        }
+    }
+    if file.seek(SeekFrom::Start(skip)).is_err() {
+        return (Vec::new(), false);
+    }
+    let mut buf = Vec::with_capacity(cap.min(4096));
+    let limit = (cap as u64).saturating_add(1);
+    if file.take(limit).read_to_end(&mut buf).is_err() {
+        return (Vec::new(), false);
+    }
+    let truncated = buf.len() > cap;
+    if truncated {
+        buf.truncate(cap);
+    }
+    (buf, truncated)
 }
 
 /// The column that names a site.

@@ -43,10 +43,22 @@ pub(crate) fn held_topographic_merge(survey: Option<&std::path::Path>) -> Option
     files.filter(|path| path.is_file()).filter_map(|path| stamp(&path).map(|at| (at, path))).max_by_key(|(at, _)| *at).map(|(_, path)| path)
 }
 
+/// Outcome returned by background post-processing for either topographic sheets or DEM archives.
+pub(crate) enum PostOutcome {
+    Topo(Result<Posted, MergeStop>),
+    Dem(crate::topo_download::dem::DemPostOutcome),
+}
+
 /// The work on what a run left, while it runs.
 pub(crate) struct TopoPost {
-    result: Receiver<Result<Posted, MergeStop>>,
+    result: Receiver<PostOutcome>,
     job: DownloadJobHandle,
+}
+
+impl TopoPost {
+    pub(crate) fn dem(result: Receiver<PostOutcome>, job: DownloadJobHandle) -> Self {
+        Self { result, job }
+    }
 }
 
 impl std::fmt::Debug for TopoPost {
@@ -105,14 +117,21 @@ impl StrataAppState {
         let (send, result) = channel();
         let worker_job = job.clone();
         std::thread::spawn(move || {
-            let _ = send.send(post_process(&root, &received, &portal, &scope, work_epsg, stamp, &|| worker_job.is_cancelled()));
+            let outcome = post_process(&root, &received, &portal, &scope, work_epsg, stamp, &|| worker_job.is_cancelled());
+            let _ = send.send(PostOutcome::Topo(outcome));
         });
         Some(TopoPost { result, job })
     }
 
-    /// Every frame: takes the outcome of the work when it is there.
+    /// Every frame: takes the outcome of the work when it is there (both topographic sheets and DEM).
     pub(crate) fn drive_topographic_post(&mut self, ctx: &eframe::egui::Context) {
-        let Some(post) = self.topo.post.as_ref() else {
+        self.poll_one_post(ctx, true);
+        self.poll_one_post(ctx, false);
+    }
+
+    fn poll_one_post(&mut self, ctx: &eframe::egui::Context, is_topo: bool) {
+        let slot = if is_topo { &mut self.topo.post } else { &mut self.dem.post };
+        let Some(post) = slot.as_ref() else {
             return;
         };
         let outcome = match post.result.try_recv() {
@@ -124,12 +143,23 @@ impl StrataAppState {
             }
             // The worker ended without an answer: the gauge turns the job into APP-1 by itself.
             Err(TryRecvError::Disconnected) => {
-                self.topo.post = None;
+                *slot = None;
+                if !is_topo {
+                    self.warn_field(crate::app_state::user_error::FieldError::warn(
+                        "DEM 처리 실패",
+                        "DEM 압축 해제 작업이 예기치 않게 종료되었습니다.",
+                        "백그라운드 처리 스레드가 완료 전에 종료되었습니다.",
+                        "다시 시도해 주세요. 문제가 반복되면 받은 원본 ZIP 파일을 확인하세요.",
+                    ));
+                }
                 return;
             }
         };
-        if let Some(post) = self.topo.post.take() {
-            self.finish_topographic_post(&post.job, outcome);
+        if let Some(post) = slot.take() {
+            match outcome {
+                PostOutcome::Topo(res) => self.finish_topographic_post(&post.job, res),
+                PostOutcome::Dem(res) => self.finish_dem_post(&post.job, res),
+            }
         }
     }
 

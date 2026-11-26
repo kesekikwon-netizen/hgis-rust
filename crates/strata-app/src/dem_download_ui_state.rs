@@ -113,6 +113,9 @@ pub(crate) fn apply_result(app: &mut StrataAppState, state: &mut DemDownloadStat
         return;
     }
     // C++ `MainWindowDownloads.cpp:69-96` — 받은 래스터를 참조 지도로 올린다.
+    if let Some(raster_path) = result.raster_uri.as_deref() {
+        app.show_dem_layers(raster_path);
+    }
     for key in DEM_LEGEND_KEYS {
         app.home_map
             .real_survey
@@ -133,21 +136,36 @@ pub(crate) fn poll(app: &mut StrataAppState, ctx: &egui::Context) {
     if let Some(progress) = shared_progress {
         state.progress = progress;
     }
-    let finished = state
+    let recv_status = state
         .receiver
         .as_ref()
-        .and_then(|receiver| receiver.try_recv().ok());
-    if let Some(result) = finished {
-        state.running = false;
-        state.receiver = None;
-        state.progress = if result.is_ready() { 1.0 } else { 0.0 };
-        state.status = if result.is_ready() {
-            dem_success_message_ko(result.downloaded_tiles, result.missing_tiles)
-        } else {
-            result.error.clone()
-        };
-        state.result = Some(result);
-        apply_result(app, &mut state);
+        .map(mpsc::Receiver::try_recv);
+    match recv_status {
+        Some(Ok(result)) => {
+            state.running = false;
+            state.receiver = None;
+            state.progress = if result.is_ready() { 1.0 } else { 0.0 };
+            state.status = if result.is_ready() {
+                dem_success_message_ko(result.downloaded_tiles, result.missing_tiles)
+            } else {
+                result.error.clone()
+            };
+            let err_msg = (!result.is_ready() && !result.error.is_empty()).then(|| result.error.clone());
+            state.result = Some(result);
+            apply_result(app, &mut state);
+            if let Some(err) = err_msg {
+                app.status_bar_hint = err;
+            }
+        }
+        Some(Err(mpsc::TryRecvError::Disconnected)) => {
+            state.running = false;
+            state.receiver = None;
+            state.progress = 0.0;
+            let msg = "DEM 내려받기 작업이 예기치 않게 종료되었습니다.".to_owned();
+            state.status = msg.clone();
+            app.status_bar_hint = msg;
+        }
+        Some(Err(mpsc::TryRecvError::Empty)) | None => {}
     }
     if state.running {
         // 진행률은 작업 스레드가 채운다. 창이 멈추지 않도록 다음 프레임을 예약한다.

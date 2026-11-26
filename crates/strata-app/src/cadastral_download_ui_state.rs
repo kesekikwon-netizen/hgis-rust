@@ -95,29 +95,41 @@ pub(crate) fn poll(app: &mut StrataAppState, ctx: &egui::Context) {
     if let Some(progress) = shared_progress {
         state.progress = progress;
     }
-    let finished = state
+    let recv_status = state
         .receiver
         .as_ref()
-        .and_then(|receiver| receiver.try_recv().ok());
-    if let Some(outcome) = finished {
-        state.running = false;
-        state.receiver = None;
-        state.downloaded = outcome.downloaded.clone();
-        if outcome.ok {
-            state.progress = 1.0;
-            let message =
-                cadastral_success_message_ko(outcome.downloaded.len(), outcome.districts.len());
-            state.status = message.clone();
-            app.status_bar_hint = message;
-            // C++ `MainWindowCadastral.cpp:166-168` — 받은 지적도를 최상위 레이어로 올린다.
-            app.home_map
-                .real_survey
-                .layer_visible
-                .insert("지적도".to_owned(), true);
-        } else {
-            state.progress = 0.0;
-            state.status = outcome.error;
+        .map(mpsc::Receiver::try_recv);
+    match recv_status {
+        Some(Ok(outcome)) => {
+            state.running = false;
+            state.receiver = None;
+            state.downloaded = outcome.downloaded.clone();
+            if outcome.ok {
+                state.progress = 1.0;
+                let message =
+                    cadastral_success_message_ko(outcome.downloaded.len(), outcome.districts.len());
+                state.status = message.clone();
+                app.status_bar_hint = message;
+                // C++ `MainWindowCadastral.cpp:166-168` — 받은 지적도를 최상위 레이어로 올린다.
+                app.home_map
+                    .real_survey
+                    .layer_visible
+                    .insert("지적도".to_owned(), true);
+            } else {
+                state.progress = 0.0;
+                state.status = outcome.error.clone();
+                app.status_bar_hint = outcome.error;
+            }
         }
+        Some(Err(mpsc::TryRecvError::Disconnected)) => {
+            state.running = false;
+            state.receiver = None;
+            state.progress = 0.0;
+            let msg = "지적도 내려받기 작업이 예기치 않게 종료되었습니다.".to_owned();
+            state.status = msg.clone();
+            app.status_bar_hint = msg;
+        }
+        Some(Err(mpsc::TryRecvError::Empty)) | None => {}
     }
     if state.running {
         ctx.request_repaint_after(std::time::Duration::from_millis(120));

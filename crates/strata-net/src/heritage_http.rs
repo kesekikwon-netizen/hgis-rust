@@ -35,7 +35,8 @@ fn curl_binary() -> &'static str {
 }
 
 /// `address_search.rs:758` 의 `http_get_bytes` 와 같은 방식(curl.exe)을 쓰되,
-/// 상태 코드와 쿠키 항아리를 함께 다룬다. 새 크레이트를 넣지 않는다.
+/// 상태 코드와 쿠키 항아리를 함께 다룬다. URL·POST 본문은 `--config -` 표준입력으로 넘기고
+/// 응답 본문은 원시 `Vec<u8>` 로 보존한다(H-07, H-08).
 pub(crate) fn run_curl(url: &str, body: Option<&str>, cookie_jar: Option<&Path>) -> Result<HeritageHttpResponse, String> {
     if !crate::network::is_allowed() {
         return Err("연결 실패(상태 0)".to_owned());
@@ -60,29 +61,51 @@ pub(crate) fn run_curl(url: &str, body: Option<&str>, cookie_jar: Option<&Path>)
         let jar = jar.to_string_lossy().into_owned();
         cmd.args(["-b", &jar, "-c", &jar]);
     }
+    cmd.args(["--config", "-"]);
+    let mut config = crate::curl_stdin::curl_url_config(url);
     if let Some(b) = body {
-        cmd.args(["--data-binary", b]);
+        let escaped = b
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\r', "\\r")
+            .replace('\n', "\\n");
+        config.push_str(&format!("data-binary = \"{escaped}\"\n"));
     }
-    cmd.arg(url);
     strata_types::process::no_window(&mut cmd);
-    let output = crate::network::run_output(&mut cmd)
+    let output = crate::network::run_output_with_stdin(cmd, config.as_bytes())
         .map_err(|e| format!("curl 실행 실패: {e}"))?;
-    let raw = String::from_utf8_lossy(&output.stdout).into_owned();
-    let (payload, status) = raw
-        .rsplit_once("__KA_HTTP_STATUS__:")
+    parse_curl_output(&output.stdout, &output.stderr, output.status.success())
+}
+
+/// Splits the status sentinel from raw curl stdout without lossy UTF-8 conversion (H-08).
+pub(crate) fn parse_curl_output(
+    stdout: &[u8],
+    stderr: &[u8],
+    success: bool,
+) -> Result<HeritageHttpResponse, String> {
+    const MARK: &[u8] = b"__KA_HTTP_STATUS__:";
+    let at = stdout
+        .windows(MARK.len())
+        .rposition(|window| window == MARK)
         .ok_or_else(|| "curl 응답에서 상태 코드를 읽지 못했습니다.".to_owned())?;
-    let status: u16 = status.trim().parse().unwrap_or(0);
-    if !output.status.success() || status == 0 {
-        let why = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let status_bytes = &stdout[at + MARK.len()..];
+    let status: u16 = std::str::from_utf8(status_bytes)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    if !success || status == 0 {
+        let why = String::from_utf8_lossy(stderr).trim().to_owned();
         return Err(if why.is_empty() {
             format!("연결 실패(상태 {status})")
         } else {
             why
         });
     }
+    let payload = &stdout[..at];
+    let payload = payload.strip_suffix(b"\n").unwrap_or(payload);
     Ok(HeritageHttpResponse {
         status,
-        body: payload.trim_end_matches('\n').as_bytes().to_vec(),
+        body: payload.to_vec(),
     })
 }
 
@@ -161,3 +184,7 @@ pub fn search_region(
     }
     Ok((count, html))
 }
+
+#[cfg(test)]
+#[path = "heritage_http_tests.rs"]
+mod tests;

@@ -114,7 +114,12 @@ fn request(jar: &Path, url: &str, form: Option<&str>, file: Option<&Path>) -> (C
     command.args(["--config", "-"]);
     let mut config = crate::curl_stdin::curl_url_config(url);
     if let Some(form) = form {
-        config.push_str(&format!("data = \"{}\"\n", form.replace('\\', "\\\\").replace('"', "\\\"")));
+        let escaped = form
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\r', "\\r")
+            .replace('\n', "\\n");
+        config.push_str(&format!("data = \"{escaped}\"\n"));
     }
     (command, config)
 }
@@ -131,9 +136,23 @@ fn body_of(mut answer: Vec<u8>) -> Result<Vec<u8>, PortalFailure> {
 }
 
 /// What was received takes its place when it begins as an archive does (`:99-101`); else it is taken away.
+/// Reads only the 4-byte ZIP magic header and separates disk I/O errors from non-ZIP responses (H-01).
 fn keep_archive(part: &Path, to: &Path) -> Result<(), PortalFailure> {
-    let begins = std::fs::read(part).map(|bytes| bytes.starts_with(b"PK\x03\x04")).unwrap_or(false);
-    if !begins {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(part).map_err(|_| PortalFailure::Disk)?;
+    let mut magic = [0_u8; 4];
+    let mut read = 0_usize;
+    while read < magic.len() {
+        match file.read(&mut magic[read..]) {
+            Ok(0) => break,
+            Ok(n) => read += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(PortalFailure::Disk),
+        }
+    }
+    drop(file);
+    if read < magic.len() || &magic != b"PK\x03\x04" {
         let _ = std::fs::remove_file(part);
         return Err(PortalFailure::NotZip);
     }
