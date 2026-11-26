@@ -6,6 +6,12 @@
   [int]$WaitMs = 1800
 )
 $ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$targetRoot = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+  $env:CARGO_TARGET_DIR
+} else {
+  Join-Path $root 'target'
+}
 Add-Type -AssemblyName System.Drawing
 if (-not ('W32i' -as [type])) {
   Add-Type @"
@@ -22,9 +28,24 @@ public class W32i {
 }
 "@
 }
-$want = if ($Which -eq 'cpp') { 'hgis\build\Release\ka-hgis.exe' } else { 'hgis\target\debug\ka-hgis.exe' }
+$rawExpected = if ($Which -eq 'cpp') {
+  @((Join-Path $root 'build\Release\ka-hgis.exe'))
+} else {
+  @(
+    (Join-Path $targetRoot 'debug\ka-hgis.exe'),
+    (Join-Path $targetRoot 'release\ka-hgis.exe'),
+    (Join-Path $root 'target\debug\ka-hgis.exe'),
+    (Join-Path $root 'target\release\ka-hgis.exe')
+  )
+}
+$expectedPaths = $rawExpected | ForEach-Object { [System.IO.Path]::GetFullPath($_) }
+
 $p = Get-Process ka-hgis -ErrorAction SilentlyContinue |
-     Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like "*$want" } | Select-Object -First 1
+     Where-Object {
+       $_.MainWindowHandle -ne 0 -and $_.Path -and (
+         $expectedPaths -contains ([System.IO.Path]::GetFullPath($_.Path))
+       )
+     } | Select-Object -First 1
 if (-not $p) { throw "$Which app window not found" }
 $h = $p.MainWindowHandle
 
@@ -56,9 +77,9 @@ if ($Out) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
   $g.Dispose()
-  $full = Join-Path (Split-Path $PSScriptRoot -Parent) $Out
+  $full = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
   $dir = Split-Path $full -Parent
-  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+  if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
   $bmp.Save($full, [System.Drawing.Imaging.ImageFormat]::Png)
   $bmp.Dispose()
   "$Out (${w}x${hh}) fg=$([W32i]::GetForegroundWindow() -eq $h)"
