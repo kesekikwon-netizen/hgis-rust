@@ -80,9 +80,11 @@ fn build_generation(generation: &Path, tables: &[SurveyFileTable], buffer_update
     let tx = conn.unchecked_transaction().map_err(db)?;
     let mut expected = Vec::with_capacity(tables.len());
     for t in tables {
-        let n = apply_table_edits(&tx, t)
-            .map_err(|detail| SaveFailure::Layer { table: t.table.clone(), detail })?;
-        expected.push((t.table.as_str(), n));
+        if let Some(n) = apply_table_edits(&tx, t)
+            .map_err(|detail| SaveFailure::Layer { table: t.table.clone(), detail })?
+        {
+            expected.push((t.table.as_str(), n));
+        }
     }
     crate::survey_gpkg_buffers::write_buffers(&tx, buffer_updates).map_err(SaveFailure::Message)?;
     tx.commit().map_err(db)?;

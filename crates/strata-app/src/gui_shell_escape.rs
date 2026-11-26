@@ -40,6 +40,7 @@ pub(crate) struct PendingCanvasInput {
     owner: (MapToolKind, MainTab),
     action: Option<CanvasAction>,
     history: Option<HistoryAction>,
+    parcel: Option<crate::app_state::parcel_copy_keys::ParcelKeyAction>,
     modal_escape: Option<ActiveModalDialog>,
 }
 
@@ -124,6 +125,7 @@ impl StrataAppState {
             owner: (self.active_tool, self.active_tab),
             action,
             history: None,
+            parcel: None,
             modal_escape,
         }
     }
@@ -157,6 +159,11 @@ impl PendingCanvasInput {
         if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.modal_window_open() && !app.app_popup_menu_open() && !app.ribbon.app_bar.address_popup_open {
             self.history = history;
         }
+        self
+    }
+
+    pub(super) fn with_parcel(mut self, parcel: Option<crate::app_state::parcel_copy_keys::ParcelKeyAction>) -> Self {
+        self.parcel = parcel;
         self
     }
 
@@ -253,6 +260,11 @@ impl PendingCanvasInput {
                 HistoryAction::RedoMap => app.redo_map_action(),
             }
             ctx.request_repaint();
+        }
+        if let Some(parcel) = self.parcel {
+            if app.active_tool == tool && app.active_tab == tab && app.execute_parcel_key_action(ctx, parcel) {
+                ctx.request_repaint();
+            }
         }
     }
 }

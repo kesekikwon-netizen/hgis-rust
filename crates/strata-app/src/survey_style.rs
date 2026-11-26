@@ -151,6 +151,12 @@ pub(crate) fn domain_style_for_key(key: &str) -> DomainStyle {
             s.stroke = [220, 38, 38, 255];
             s.stroke_width_mm = 0.5;
         }
+        "cadastral_copied" => {
+            // CadastralImport.cpp:246-249: 0.2 mm black outline, no fill.
+            s.fill = [0, 0, 0, 0];
+            s.stroke = [0, 0, 0, 255];
+            s.stroke_width_mm = 0.2;
+        }
         _ => {}
     }
     s
@@ -220,6 +226,12 @@ pub(crate) fn detect_name_field(columns: &[(String, String)]) -> String {
 /// `applyDomainDrawStyle`(:225-232)이 처음 정하는 라벨. 도메인이 아닌 표는 저장된 모양이 없을 때
 /// 면만 면적 라벨(`LayerOps.cpp:1907-1908` applyAreaM2Labels).
 pub(crate) fn label_rule(key: &str, kind: GeomKind, columns: &[(String, String)]) -> LabelRule {
+    if key == "cadastral_copied" {
+        return columns
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case("jibun"))
+            .map_or(LabelRule::None, |(n, _)| LabelRule::Field(n.clone()));
+    }
     let domain = strata_types::schema::DomainLayerKey::from_id(key).is_some();
     if !domain {
         return if kind == GeomKind::Polygon { LabelRule::Area2 } else { LabelRule::None };

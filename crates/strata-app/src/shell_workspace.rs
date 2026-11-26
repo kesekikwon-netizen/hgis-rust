@@ -228,15 +228,7 @@ impl StrataAppState {
 
     fn render_status_actions(&mut self, ui: &mut egui::Ui) {
         if self.active_tab == MainTab::Map {
-            // KaStatusBar.cpp:121-134 renderToggle — 지도 다시 그리기를 잠시 멈춘다
-            let render_lbl = if self.map_rendering_enabled { "지도갱신 켜짐" } else { "지도갱신 멈춤" };
-            if ui
-                .add(egui::Button::new(egui::RichText::new(render_lbl).size(11.5).color(Color32::from_rgb(75, 74, 70))).frame(false))
-                .on_hover_text("지도 다시 그리기를 잠시 멈춥니다. 레이어를 여러 개 켜고 끌 때 편합니다.")
-                .clicked()
-            {
-                self.map_rendering_enabled = !self.map_rendering_enabled;
-            }
+            self.render_status_render_toggle(ui);
             ui.separator();
         }
         if ui
@@ -248,7 +240,7 @@ impl StrataAppState {
         }
     }
 
-    fn render_status_readouts(&self, ui: &mut egui::Ui) {
+    fn render_status_readouts(&mut self, ui: &mut egui::Ui) {
         if self.active_tab == MainTab::Map {
             ui.separator();
             // KaStatusBar.cpp:58-64 xyReadout — 폭 240, 오른쪽 맞춤.
@@ -256,6 +248,7 @@ impl StrataAppState {
             ui.allocate_ui_with_layout(Vec2::new(240.0, 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(xy).size(11.5).color(Color32::from_rgb(75, 74, 70))).on_hover_text("지도 위 커서의 작업 좌표입니다.");
             });
+            self.render_status_snap_chip(ui);
             // KaDrawSketchTools.cpp:239-262 toolChip — 지금 도구, 굵게, 좌우 여백 8.
             let tool = self.tool_chip_label();
             if !tool.is_empty() {

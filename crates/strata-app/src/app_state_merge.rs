@@ -77,7 +77,10 @@ impl StrataAppState {
     /// Every selected shape that is still there: those taken with Shift first, the last one taken at the end.
     pub(crate) fn all_selected(&self) -> Vec<(String, i64)> {
         let Some(last) = self.home_map.selected_shape.clone() else { return Vec::new() };
-        let there = |(table, fid): &(String, i64)| self.survey_tables.iter().any(|t| t.table == *table && t.layer.features.iter().any(|f| f.fid == *fid));
+        let there = |(table, fid): &(String, i64)| {
+            self.survey_tables.iter().any(|t| t.table == *table && t.layer.features.iter().any(|f| f.fid == *fid))
+                || (table == crate::ref_vector::cadastral::CADASTRAL_KEY && self.cadastral_parcel_rings(*fid).is_some())
+        };
         self.home_map.also_selected.iter().cloned().chain(std::iter::once(last)).filter(there).collect()
     }
 
@@ -94,9 +97,10 @@ impl StrataAppState {
 
     fn merge_selected(&mut self, confirmed: bool) {
         let all = self.all_selected();
-        let Some((target, _)) = all.first().cloned() else { return self.show_status_message(FEWER) };
-        let ids: Vec<i64> = all.iter().filter(|(table, _)| *table == target).map(|(_, fid)| *fid).collect();
-        let others: Vec<String> = all.iter().filter(|(table, _)| *table != target).map(|(table, _)| self.layer_label_of(table)).collect();
+        let editable: Vec<(String, i64)> = all.into_iter().filter(|(table, _)| self.is_editable_survey_layer_key(table)).collect();
+        let Some((target, _)) = editable.first().cloned() else { return self.show_status_message(FEWER) };
+        let ids: Vec<i64> = editable.iter().filter(|(table, _)| *table == target).map(|(_, fid)| *fid).collect();
+        let others: Vec<String> = editable.iter().filter(|(table, _)| *table != target).map(|(table, _)| self.layer_label_of(table)).collect();
         if ids.len() < 2 {
             return self.show_status_message(FEWER);
         }

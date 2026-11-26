@@ -55,25 +55,107 @@ pub(crate) fn pick_candidates(layers: &[PickLayer], xy: [f64; 2], tolerance: f64
 }
 
 impl StrataAppState {
-    /// 보이는 조사 레이어를 범례 차례로, 점·허용치는 그 표의 좌표계로 옮겨(C++ toLayer.transform) 고른다.
+    fn pick_cadastral_ref_layer(&self, xy: [f64; 2], tol: f64, work: u32) -> Option<(PickLayer, [f64; 2], f64)> {
+        use crate::app_state::parcel_clipboard::polygon_wkt;
+        use crate::ref_vector::cadastral::CADASTRAL_KEY;
+        use crate::ref_vector::snap::GeometrySnapshot;
+        if let GeometrySnapshot::Ready(epsg, data) = self.ref_vectors.geometry_snapshot(CADASTRAL_KEY) {
+            let (q, q_tol) = if epsg == work {
+                (xy, tol)
+            } else {
+                let tr = strata_engine::Transformer::new(work, epsg).ok()?;
+                let p = tr.transform(xy).ok()?;
+                let edge = tr.transform([xy[0] + tol, xy[1]]).ok()?;
+                (p, (edge[0] - p[0]).hypot(edge[1] - p[1]))
+            };
+            let ox = q[0] - data.origin[0];
+            let oy = q[1] - data.origin[1];
+            let mut features = Vec::new();
+            for (idx, item) in data.items.iter().enumerate() {
+                if ox < f64::from(item.bbox[0]) - q_tol
+                    || ox > f64::from(item.bbox[2]) + q_tol
+                    || oy < f64::from(item.bbox[1]) - q_tol
+                    || oy > f64::from(item.bbox[3]) + q_tol
+                {
+                    continue;
+                }
+                let start = item.first_run as usize;
+                let end = start.saturating_add(item.run_count as usize);
+                let Some(runs) = data.runs.get(start..end) else { continue };
+                let mut rings = Vec::new();
+                for run in runs {
+                    let rs = run.start as usize;
+                    let re = rs.saturating_add(run.len as usize);
+                    let Some(slice) = data.coords.get(rs..re) else { continue };
+                    rings.push(slice.iter().map(|p| [data.origin[0] + f64::from(p[0]), data.origin[1] + f64::from(p[1])]).collect());
+                }
+                if !rings.is_empty() {
+                    if let Ok(fid) = i64::try_from(idx + 1) {
+                        features.push((fid, polygon_wkt(&rings)));
+                    }
+                }
+            }
+            return (!features.is_empty()).then_some((
+                PickLayer { key: CADASTRAL_KEY.to_owned(), survey: false, polygons: true, features },
+                q,
+                q_tol,
+            ));
+        }
+        let mut features = Vec::new();
+        for (idx, parcel) in self.home_map.real_survey.cadastral_parcels.iter().enumerate() {
+            let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+            for p in &parcel.ring {
+                b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+            }
+            if xy[0] >= b[0] - tol && xy[0] <= b[2] + tol && xy[1] >= b[1] - tol && xy[1] <= b[3] + tol {
+                if let Ok(fid) = i64::try_from(idx + 1) {
+                    features.push((fid, polygon_wkt(std::slice::from_ref(&parcel.ring))));
+                }
+            }
+        }
+        (!features.is_empty()).then_some((
+            PickLayer { key: CADASTRAL_KEY.to_owned(), survey: false, polygons: true, features },
+            xy,
+            tol,
+        ))
+    }
+
+    /// 보이는 조사·지적 레이어를 범례 차례로, 점·허용치는 그 표의 좌표계로 옮겨(C++ toLayer.transform) 고른다.
     pub(crate) fn pick_at_work_xy(&self, xy: [f64; 2]) -> Vec<(String, i64)> {
+        use crate::ref_vector::cadastral::CADASTRAL_KEY;
         let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
         let tol = self.home_map.viewport.meters_per_pixel * PICK_PX;
         let mut layers: Vec<(PickLayer, [f64; 2], f64)> = Vec::new();
+        let mut checked_cadastral = false;
         for e in self.left_layers.entries.iter().filter(|e| self.home_map.real_survey.is_layer_visible(&e.label_ko)) {
-            let Some(t) = self.survey_tables.iter().find(|t| t.table == e.layer_key) else { continue };
-            // target/cpp-ref/src/app/KaVertexEditTool.cpp:110-116: only equal known CRSs permit identity.
-            let Ok(src) = u32::try_from(t.srs_id) else { continue };
-            let (p, t_tol) = if src == work {
-                (xy, tol)
-            } else {
-                let Ok(tr) = strata_engine::Transformer::new(work, src) else { continue };
-                let (Ok(p), Ok(edge)) = (tr.transform(xy), tr.transform([xy[0] + tol, xy[1]])) else { continue };
-                (p, (edge[0] - p[0]).hypot(edge[1] - p[1]))
-            };
-            let features = t.layer.features.iter().filter(|f| !f.wkt_geom.trim().is_empty()).map(|f| (f.fid, f.wkt_geom.clone())).collect();
-            let polygons = t.geometry_type.to_ascii_uppercase().contains("POLYGON");
-            layers.push((PickLayer { key: t.table.clone(), survey: true, polygons, features }, p, t_tol));
+            if let Some(t) = self.survey_tables.iter().find(|t| t.table == e.layer_key) {
+                // target/cpp-ref/src/app/KaVertexEditTool.cpp:110-116: only equal known CRSs permit identity.
+                let Ok(src) = u32::try_from(t.srs_id) else { continue };
+                let (p, t_tol) = if src == work {
+                    (xy, tol)
+                } else {
+                    let Ok(tr) = strata_engine::Transformer::new(work, src) else { continue };
+                    let (Ok(p), Ok(edge)) = (tr.transform(xy), tr.transform([xy[0] + tol, xy[1]])) else { continue };
+                    (p, (edge[0] - p[0]).hypot(edge[1] - p[1]))
+                };
+                let features = t.layer.features.iter().filter(|f| !f.wkt_geom.trim().is_empty()).map(|f| (f.fid, f.wkt_geom.clone())).collect();
+                let polygons = t.geometry_type.to_ascii_uppercase().contains("POLYGON");
+                let survey = e.group != strata_types::schema::LegendGroup::Cadastral;
+                layers.push((PickLayer { key: t.table.clone(), survey, polygons, features }, p, t_tol));
+            } else if e.layer_key == CADASTRAL_KEY {
+                checked_cadastral = true;
+                if let Some(item) = self.pick_cadastral_ref_layer(xy, tol, work) {
+                    layers.push(item);
+                }
+            }
+        }
+        if !checked_cadastral
+            && self.home_map.real_survey.is_layer_visible("지적도 · 조사 주변 5km")
+            && !self.home_map.real_survey.cadastral_parcels.is_empty()
+        {
+            if let Some(item) = self.pick_cadastral_ref_layer(xy, tol, work) {
+                layers.push(item);
+            }
         }
         ranked_hits(layers.iter().map(|(l, p, t)| (l, *p, *t)))
     }
@@ -137,7 +219,6 @@ impl StrataAppState {
         } else if candidates.len() > 1 {
             self.show_status_message(format!("겹친 도형 {}/{} — 같은 자리를 다시 누르면 다음 도형을 고릅니다.", pick + 1, candidates.len()));
         }
-        // 한 개만 골랐을 때 C++ 은 「수정점이 나왔습니다…」라고 하지만 꼭짓점 편집이 아직 없어 말하지 않는다.
         !candidates.is_empty()
     }
 }

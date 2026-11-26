@@ -70,6 +70,10 @@ mod dlg_user_error;
 pub(crate) mod drawn_erase;
 #[path = "shapefile_encoding.rs"]
 mod shapefile_encoding;
+#[path = "parcel_clipboard.rs"]
+pub(crate) mod parcel_clipboard;
+#[path = "parcel_copy_keys.rs"]
+pub(crate) mod parcel_copy_keys;
 
 pub use app_state_types::*;
 

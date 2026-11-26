@@ -125,6 +125,7 @@ pub(crate) fn saved_gpkg_layer_title(table: &str) -> String {
         "control_points" => "기준점",
         "artifact_point" => "유물",
         "trial_trench" => "시굴격자",
+        crate::app_state::parcel_clipboard::CADASTRAL_COPY_KEY => crate::app_state::parcel_clipboard::CADASTRAL_COPY_TITLE,
         t if t.starts_with("user_poly_") => "면",
         t => t,
     }
@@ -138,13 +139,14 @@ fn add_saved_layer_on_top(panel: &mut LeftLayerPanel, table: &str, count: usize)
     if let Some(key) = DomainLayerKey::from_id(table) {
         panel.ensure_domain_layer(key);
     } else if !panel.entries.iter().any(|e| e.layer_key == table) {
+        let is_cadastral_copy = table == crate::app_state::parcel_clipboard::CADASTRAL_COPY_KEY;
         panel.entries.push(LayerTreeEntry {
             layer_key: table.to_owned(),
             label_ko: String::new(),
-            group: LegendGroup::SurveyData,
+            group: if is_cadastral_copy { LegendGroup::Cadastral } else { LegendGroup::SurveyData },
             visible: true,
             opacity: 1.0,
-            read_only: false,
+            read_only: is_cadastral_copy,
             snap_enabled: true,
             feature_count: 0,
         });

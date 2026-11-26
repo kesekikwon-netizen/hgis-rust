@@ -72,7 +72,8 @@ impl StrataAppState {
         self.home_map.viewport.screen_size_px =
             [f64::from(rect.width()), f64::from(rect.height())];
         self.apply_pending_align_view(ctx);
-        let flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp)) };
+        let hover_world = response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp));
+        let mut flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: hover_world };
         let rail_guide = self.map_guide_band_spec(flags).is_some();
         let rail_pointer = self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
@@ -82,26 +83,20 @@ impl StrataAppState {
 
         // C++ 은 그리기 줄을 열어도 도구가 이동 그대로다 — 그릴 대상을 눌러야 그리기 도구가 켜진다.
         let effective_tool = self.active_tool;
-        let capture = rail_pointer || self.handle_align_map_input(ui, &response, rect);
+        if let Some(wxy) = hover_world {
+            self.home_map.cursor_world_xy = wxy;
+            self.home_map.cursor_seen = true;
+        }
+        self.update_map_snap_hover(effective_tool, (!rail_pointer).then_some(hover_world).flatten());
+        flags.cursor_world = hover_world.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
+        let paused = !self.map_rendering_enabled;
+        let capture = rail_pointer || paused || self.handle_align_map_input(ui, &response, rect);
         let capture = capture || self.handle_polygon_capture_input(ui, &response, rect);
         // A held handle of the selected shape: the map does not pan and the click selects nothing new.
         let capture = capture || self.handle_vertex_handles(ui, &response, rect);
         // A drag on bare map in 「도형선택」 draws the selection box.
         let capture = capture || self.handle_select_box(ui, &response, rect);
-
-        if let Some(hp) = response.hover_pos() {
-            self.home_map.cursor_world_xy = s2w(rect, &self.home_map.viewport, hp);
-            self.home_map.cursor_seen = true;
-            if matches!(
-                effective_tool,
-                MapToolKind::DrawPolygon | MapToolKind::DrawLine | MapToolKind::PlacePoint
-            ) {
-                self.home_map.update_cursor_snap_preview();
-            } else {
-                self.home_map.cad.preview_markers_world.clear();
-            }
-        }
-        if !rail_pointer && response.hovered() {
+        if !rail_pointer && !paused && response.hovered() {
             crate::map_wheel_zoom::apply_map_wheel_zoom(
                 ui,
                 rect,
@@ -112,7 +107,7 @@ impl StrataAppState {
         }
         let capture_owns_drag = (capture || self.modal_window_open())
             && response.dragged_by(egui::PointerButton::Primary);
-        if response.dragged() && !capture_owns_drag && !rail_pointer {
+        if response.dragged() && !capture_owns_drag && !rail_pointer && !paused {
             let d = response.drag_delta();
             self.home_map
                 .viewport
@@ -125,12 +120,10 @@ impl StrataAppState {
                     // Polygon, line, and point capture are handled by handle_polygon_capture_input
                     // (target/cpp-ref/src/app/KaCaptureMapTool.cpp:260-314).
                     MapToolKind::Measure => {
-                        let cur_layer = self.right_inspector.selected_layer_key.clone();
-                        self.home_map.on_canvas_left_click_on_layer(
-                            wxy,
-                            effective_tool,
-                            cur_layer.as_deref(),
-                        );
+                        let hit = self.resolve_map_snap(wxy);
+                        let pt = hit.map_or(wxy, |h| h.point);
+                        self.home_map.snap_hit = hit;
+                        self.home_map.cad.push_measure_point(pt, hit.is_some(), &mut self.home_map.scene);
                     }
                     MapToolKind::TrenchPlace => {
                         let len_m = self.modals.trench_length.meters();
@@ -244,37 +237,34 @@ impl StrataAppState {
         // 레이어 밝기와 상관없이 언제나 흰 바탕이다(KaThemeColors.cpp:152).
         p.rect_filled(rect, 0.0, Color32::WHITE);
 
-        // 배경지도 타일(위성·일반도). C++ 은 QGIS 가 그리지만 Rust 는 직접 받아 칠한다.
-        {
-            let _perf =
-                crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::BackgroundTiles);
-            self.paint_basemap_layer(ctx, &p, rect);
-            self.paint_reference_tile_layers(ctx, &p, rect);
+        if self.map_rendering_enabled {
+            // 배경지도 타일(위성·일반도). C++ 은 QGIS 가 그리지만 Rust 는 직접 받아 칠한다.
+            {
+                let _perf = crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::BackgroundTiles);
+                self.paint_basemap_layer(ctx, &p, rect);
+                self.paint_reference_tile_layers(ctx, &p, rect);
+            }
+            // Pictures of the user over the background, under the cadastral lines (picture_layers.rs).
+            self.paint_picture_layers(ctx, &p, rect);
+            {
+                let _perf = crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::CadastralTiles);
+                self.paint_cadastral_layer(ctx, &p, rect);
+            }
+            self.paint_reference_vector_layers(ctx, &p, rect);
+            self.paint_gyeongju_heritage_canvas(ctx, &p, rect, is_trench || is_measure || is_style);
+            self.paint_selected_shape(&p, rect);
+            self.paint_vertex_handles(&p, rect);
+            self.paint_select_box(&p);
+            self.paint_polygon_sketch(&p, rect, response.hover_pos());
+            self.paint_align_marks(&p, rect);
+        } else {
+            self.basemap_tiles_painted = 0;
+            self.paint_map_render_paused(&p, rect);
         }
-        // Pictures of the user over the background, under the cadastral lines (picture_layers.rs).
-        self.paint_picture_layers(ctx, &p, rect);
-        {
-            let _perf =
-                crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::CadastralTiles);
-            self.paint_cadastral_layer(ctx, &p, rect);
-        }
-        self.paint_reference_vector_layers(ctx, &p, rect);
-
-        self.paint_gyeongju_heritage_canvas(ctx, &p, rect, is_trench || is_measure || is_style);
-        self.paint_map_hud(
-            ui,
-            &p,
-            rect,
-            flags,
-        );
+        self.paint_map_hud(ui, &p, rect, flags);
         self.paint_map_overlays(ctx, ui, &p, rect);
-        self.paint_selected_shape(&p, rect);
-        self.paint_vertex_handles(&p, rect);
-        self.paint_select_box(&p);
         self.render_vertex_menu(ctx);
         self.render_merge_ask(ctx);
-        self.paint_polygon_sketch(&p, rect, response.hover_pos());
-        self.paint_align_marks(&p, rect);
         self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide);
     }
 }
