@@ -152,7 +152,7 @@ pub fn is_valid_project_name(name: &str) -> bool {
     if trimmed.is_empty() || trimmed.chars().count() > HGIS_MAX_PROJECT_NAME_LEN {
         return false;
     }
-    if trimmed.chars().all(|c| c == '.' || c.is_whitespace()) {
+    if trimmed.ends_with('.') || trimmed.chars().all(|c| c == '.' || c.is_whitespace()) {
         return false;
     }
     if is_windows_reserved_stem(trimmed) {
@@ -252,5 +252,14 @@ mod tests {
         }
         assert!(is_valid_project_name("경주_월성_2026"));
         assert!(validate_survey_name_ko("경주_월성_2026").is_ok());
+    }
+
+    /// P2-4: `is_valid_project_name` must reject trailing periods consistently with `validate_survey_name_ko`.
+    #[test]
+    fn p2_4_project_name_rejects_trailing_period() {
+        for bad in ["survey.", "경주_2026.", "a.b.", "survey.   "] {
+            assert!(!is_valid_project_name(bad), "is_valid_project_name must reject {bad:?}");
+            assert!(validate_survey_name_ko(bad).is_err(), "validate_survey_name_ko must reject {bad:?}");
+        }
     }
 }

@@ -189,3 +189,92 @@ fn async_location_search_handles_disconnected_worker_gracefully() {
     );
     assert!(!app.is_location_search_pending());
 }
+
+/// P2-2: `search_region_locator_address` must not switch to Map or claim movement when
+/// no parcel/tile target could be resolved or reprojected.
+#[test]
+fn p2_2_region_locator_does_not_claim_moved_when_target_unresolved() {
+    let mut app = StrataAppState::new_startup();
+    app.active_tab = MainTab::Home;
+    let initial_center = app.home_map.viewport.center_xy;
+    app.ribbon.app_bar.selected_sido = "존재하지않는시도".to_owned();
+    app.search_region_locator_address();
+    assert_eq!(app.active_tab, MainTab::Home, "failed move must not switch tab to Map");
+    assert_eq!(app.home_map.viewport.center_xy, initial_center);
+    let msg = app.home_map.draw_guide_message.as_deref().unwrap_or_default();
+    assert!(!msg.contains("이동했습니다"), "must not emit false moved notice: {msg}");
+
+    assert!(!app.apply_region_tile_move(999_999, [200_000.0, 350_000.0]));
+    assert!(!app.apply_region_tile_move(5187, [f64::NAN, 0.0]));
+    assert_eq!(app.active_tab, MainTab::Home, "PROJ failure must not switch tab to Map");
+    assert_eq!(app.home_map.viewport.center_xy, initial_center);
+    let msg2 = app.home_map.draw_guide_message.as_deref().unwrap_or_default();
+    assert!(!msg2.contains("이동했습니다"), "PROJ failure must not emit false moved notice: {msg2}");
+}
+
+/// P2-2: survey switch (`drop_topographic_post`) cancels and invalidates in-flight location search.
+#[test]
+fn p2_2_drop_topographic_post_cancels_inflight_location_search() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut app = StrataAppState::new_startup();
+    let ctx = egui::Context::default();
+    let gate = Arc::new(Barrier::new(2));
+    let worker_gate = Arc::clone(&gate);
+    let saw_cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&saw_cancel);
+
+    app.start_async_location_search_with("전환전검색", move |cancel| {
+        worker_gate.wait();
+        worker_cancel.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+        Ok(vec![gyeongju_hit()])
+    });
+    assert!(app.is_location_search_pending());
+
+    app.drop_topographic_post();
+    assert!(!app.is_location_search_pending(), "survey switch must clear pending search");
+
+    gate.wait();
+    std::thread::sleep(Duration::from_millis(40));
+    app.poll_location_search(&ctx);
+    assert!(saw_cancel.load(Ordering::Relaxed), "in-flight search cancel flag must be set");
+    assert_ne!(app.home_map.draw_guide_message.as_deref(), Some("위치 이동: 경주시 인왕동 76"));
+}
+
+/// P2-2: rapid repeated location searches must cap concurrent OS threads instead of spawning unboundedly.
+#[test]
+fn p2_2_rapid_location_search_caps_concurrent_threads() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    let mut app = StrataAppState::new_startup();
+    let spawned = Arc::new(AtomicUsize::new(0));
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let mut releasers = Vec::new();
+
+    for i in 0..8 {
+        let (rel_tx, rel_rx) = mpsc::channel::<()>();
+        releasers.push(rel_tx);
+        let cnt = Arc::clone(&spawned);
+        let done = done_tx.clone();
+        app.start_async_location_search_with(&format!("연속검색-{i}"), move |_cancel| {
+            cnt.fetch_add(1, Ordering::SeqCst);
+            let _ = rel_rx.recv_timeout(Duration::from_secs(2));
+            let _ = done.send(());
+            Err("cancelled".to_owned())
+        });
+    }
+    std::thread::sleep(Duration::from_millis(60));
+    let live = spawned.load(Ordering::SeqCst);
+    assert!(live <= 4, "concurrent location-search threads must be capped (got {live})");
+    assert!(
+        app.ribbon.app_bar.search_error_modal.is_some(),
+        "overflow search must show an explicit busy notice"
+    );
+    drop(releasers);
+    for _ in 0..live {
+        let _ = done_rx.recv_timeout(Duration::from_secs(2));
+    }
+    // Wait briefly so worker slot guards drop before later tests on the same thread.
+    std::thread::sleep(Duration::from_millis(30));
+}

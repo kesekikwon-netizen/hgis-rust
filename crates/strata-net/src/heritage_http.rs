@@ -62,14 +62,12 @@ pub(crate) fn run_curl(url: &str, body: Option<&str>, cookie_jar: Option<&Path>)
         cmd.args(["-b", &jar, "-c", &jar]);
     }
     cmd.args(["--config", "-"]);
-    let mut config = crate::curl_stdin::curl_url_config(url);
+    let mut config = crate::curl_stdin::try_curl_url_config(url)
+        .map_err(|_| "요청 주소에 허용되지 않는 제어 문자가 포함되어 있습니다.".to_owned())?;
     if let Some(b) = body {
-        let escaped = b
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\r', "\\r")
-            .replace('\n', "\\n");
-        config.push_str(&format!("data-binary = \"{escaped}\"\n"));
+        let data_line = crate::curl_stdin::curl_data_config_line("data-binary", b)
+            .map_err(|_| "요청 본문에 허용되지 않는 제어 문자가 포함되어 있습니다.".to_owned())?;
+        config.push_str(&data_line);
     }
     strata_types::process::no_window(&mut cmd);
     let output = crate::network::run_output_with_stdin(cmd, config.as_bytes())

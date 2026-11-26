@@ -68,9 +68,7 @@ impl AccountDialogState {
             Ok(k) if !k.is_empty() => k,
             Ok(_) => VworldSettings::load_history_gis_api_key(),
             Err(_) => {
-                if load_errors.is_empty() {
-                    load_errors.push("역사지리정보DB 키 설정 파일을 읽지 못했습니다.");
-                }
+                load_errors.push("역사지리정보DB 키 설정 파일을 읽지 못했습니다.");
                 VworldSettings::load_history_gis_api_key()
             }
         };
@@ -156,12 +154,33 @@ impl AccountDialogState {
         self.status_summary_ko = SecretMask::redact(&raw_summary, &[]);
     }
 
+    /// Redacts API keys, site usernames, and passwords from error text before displaying (P2-3).
+    #[must_use]
+    pub(crate) fn redact_error(&self, raw: &str) -> String {
+        let secrets = [
+            self.vworld_key.as_str(),
+            self.history_gis_key.as_str(),
+            self.cadastral_creds.username.as_str(),
+            self.cadastral_creds.password.as_str(),
+            self.ngii_creds.username.as_str(),
+            self.ngii_creds.password.as_str(),
+            self.heritage_creds.username.as_str(),
+            self.heritage_creds.password.as_str(),
+        ];
+        SecretMask::redact(raw, &secrets)
+    }
+
     /// 저장 — 계정 비밀번호를 암호화하지 못하면 그 파일은 쓰지 않고 C++ 의 알림 글을 돌려준다
     /// (KaSecretStore.cpp:156-158, TopographicSettings.cpp:83).
     ///
     /// # Errors
     /// 처음 실패한 계정의 알림 글.
     pub fn save_all_to_disk(&mut self) -> Result<(), String> {
+        self.vworld_key = self.vworld_key.trim().to_owned();
+        self.history_gis_key = self.history_gis_key.trim().to_owned();
+        self.cadastral_creds.username = self.cadastral_creds.username.trim().to_owned();
+        self.ngii_creds.username = self.ngii_creds.username.trim().to_owned();
+        self.heritage_creds.username = self.heritage_creds.username.trim().to_owned();
         let dir = if self.config_dir.as_os_str().is_empty() {
             AccountSettings::user_config_dir()
         } else {
@@ -193,14 +212,7 @@ impl AccountDialogState {
         if errors.is_empty() {
             Ok(())
         } else {
-            let secrets = [
-                self.vworld_key.as_str(),
-                self.history_gis_key.as_str(),
-                self.cadastral_creds.password.as_str(),
-                self.ngii_creds.password.as_str(),
-                self.heritage_creds.password.as_str(),
-            ];
-            Err(SecretMask::redact(&errors.join(" "), &secrets))
+            Err(self.redact_error(&errors.join(" ")))
         }
     }
 }
@@ -243,7 +255,7 @@ impl crate::app_state::StrataAppState {
         }
         match retry {
             PendingPortalRetry::Cadastral => {
-                if self.accounts.vworld_configured || self.accounts.cadastral_configured {
+                if self.accounts.vworld_configured && self.accounts.cadastral_configured {
                     self.press_cadastral();
                 }
             }

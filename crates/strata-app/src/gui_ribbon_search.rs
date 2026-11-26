@@ -5,37 +5,16 @@
 //! D1-B06: All WGS84 (EPSG:4326) and preset EPSG:5187 coordinates reproject into `work_crs`
 //! through PROJ (`strata_engine::Transformer`).
 
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
 
-use eframe::egui;
 use strata_net::address_search::LocationHit;
 use strata_types::crs::WorkCrs;
 
 use crate::app_state::{MainTab, StrataAppState};
 use crate::ribbon::PENINSULA_REGION_TILES;
 
-type SearchOutcome = Result<Vec<LocationHit>, String>;
-
-struct PendingLocationSearch {
-    cancel: Arc<AtomicBool>,
-    receiver: Receiver<(u64, SearchOutcome)>,
-}
-
-#[derive(Default)]
-struct LocationSearchWorker {
-    generation: u64,
-    pending: Option<PendingLocationSearch>,
-}
-
-thread_local! {
-    // Kept here so `app_state.rs` stays unmodified; isolated per thread.
-    static LOCATION_SEARCH: RefCell<LocationSearchWorker> =
-        RefCell::new(LocationSearchWorker::default());
-}
+#[path = "gui_ribbon_search_worker.rs"]
+mod worker;
 
 fn reproject_to_work(from_epsg: u32, work_crs: WorkCrs, xy: [f64; 2]) -> Option<[f64; 2]> {
     let to_epsg = work_crs.epsg_code();
@@ -149,94 +128,23 @@ impl StrataAppState {
         });
     }
 
-    pub(crate) fn start_async_location_search_with<F>(&mut self, query: &str, job: F)
-    where
-        F: FnOnce(Arc<AtomicBool>) -> SearchOutcome + Send + 'static,
-    {
-        self.ribbon.app_bar.search_results_modal.clear();
-        self.ribbon.app_bar.search_error_modal = None;
-        self.home_map.draw_guide_message = Some(format!("위치 검색 중: {query}"));
-
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::channel();
-        let gen_id = LOCATION_SEARCH.with(|slot| {
-            let mut worker = slot.borrow_mut();
-            if let Some(prev) = worker.pending.take() {
-                prev.cancel.store(true, Ordering::Relaxed);
-            }
-            worker.generation = worker.generation.wrapping_add(1);
-            let next_gen = worker.generation;
-            worker.pending = Some(PendingLocationSearch { cancel: Arc::clone(&cancel), receiver: rx });
-            next_gen
-        });
-        if std::thread::Builder::new()
-            .name("location-search".to_owned())
-            .spawn(move || {
-                let outcome = job(cancel);
-                let _ = tx.send((gen_id, outcome));
-            })
-            .is_err()
-        {
-            LOCATION_SEARCH.with(|slot| {
-                let mut worker = slot.borrow_mut();
-                if worker.generation == gen_id {
-                    worker.pending = None;
-                }
-            });
-            let msg = "위치 검색 스레드를 시작하지 못했습니다.".to_owned();
-            self.home_map.draw_guide_message = Some(msg.clone());
-            self.ribbon.app_bar.search_error_modal = Some(msg);
-        }
-    }
-
-    /// Polls the background location-search channel each frame, discarding stale generations.
-    pub(crate) fn poll_location_search(&mut self, ctx: &egui::Context) {
-        enum PollState { Idle, Waiting, Ready(SearchOutcome), Disconnected }
-        let state = LOCATION_SEARCH.with(|slot| {
-            let mut worker = slot.borrow_mut();
-            let Some(pending) = worker.pending.as_ref() else { return PollState::Idle; };
-            match pending.receiver.try_recv() {
-                Ok((reply_gen, outcome)) => {
-                    let expected = worker.generation;
-                    worker.pending = None;
-                    if reply_gen == expected { PollState::Ready(outcome) } else { PollState::Idle }
-                }
-                Err(TryRecvError::Empty) => PollState::Waiting,
-                Err(TryRecvError::Disconnected) => {
-                    worker.pending = None;
-                    PollState::Disconnected
-                }
-            }
-        });
-        match state {
-            PollState::Idle => {}
-            PollState::Waiting => ctx.request_repaint_after(Duration::from_millis(50)),
-            PollState::Ready(outcome) => self.apply_location_search_outcome(outcome),
-            PollState::Disconnected => {
-                let msg = "위치 검색 작업이 예기치 않게 종료되었습니다.".to_owned();
-                self.home_map.draw_guide_message = Some(msg.clone());
-                self.ribbon.app_bar.search_error_modal = Some(msg);
-            }
-        }
-    }
-
-    fn apply_location_search_outcome(&mut self, outcome: SearchOutcome) {
-        match outcome {
-            Ok(hits) if hits.len() == 1 => self.zoom_to_location_hit(&hits[0]),
-            Ok(hits) if hits.len() > 1 => {
-                self.ribbon.app_bar.selected_hit_idx = 0;
-                self.ribbon.app_bar.search_results_modal = hits;
-            }
-            Ok(_) => {
-                self.home_map.draw_guide_message = Some("검색 결과 없음".to_owned());
-                self.ribbon.app_bar.search_error_modal = Some("검색 결과 없음".to_owned());
-            }
-            Err(msg) if msg == "cancelled" => {}
-            Err(msg) => {
-                self.home_map.draw_guide_message = Some(msg.clone());
-                self.ribbon.app_bar.search_error_modal = Some(msg);
-            }
-        }
+    /// Reprojects a preset region tile center into `work_crs`, failing closed on PROJ/NaN errors (P2-2).
+    pub(crate) fn apply_region_tile_move(&mut self, from_epsg: u32, center_xy: [f64; 2]) -> bool {
+        let Some(xy) = reproject_to_work(from_epsg, self.work_crs, center_xy) else {
+            self.home_map.draw_guide_message = Some(format!(
+                "위치 좌표를 작업 좌표계(EPSG:{})로 변환하지 못했습니다.",
+                self.work_crs.epsg_code()
+            ));
+            self.ribbon.app_bar.region_popup_open = false;
+            self.ribbon.app_bar.address_popup_open = false;
+            return false;
+        };
+        self.home_map.viewport.center_xy = xy;
+        self.active_tab = MainTab::Map;
+        self.home_map.draw_guide_message = Some(format!("지역·지번 「{}」 위치로 이동했습니다.", self.ribbon.app_bar.query));
+        self.ribbon.app_bar.region_popup_open = false;
+        self.ribbon.app_bar.address_popup_open = false;
+        true
     }
 
     /// `KaRegionLocator::emitSearch` 오프라인/단위시험 경로 (`gui_shell.rs:820-842`)
@@ -253,31 +161,16 @@ impl StrataAppState {
         if let Some(parcel) = self.home_map.real_survey.cadastral_parcels.iter().find(|p| !lot.is_empty() && p.jibun.contains(lot)) {
             self.home_map.viewport.center_xy = parcel.center;
             self.home_map.viewport.meters_per_pixel = 1.25;
+            self.active_tab = MainTab::Map;
+            self.home_map.draw_guide_message = Some(format!("지역·지번 「{}」 위치로 이동했습니다.", self.ribbon.app_bar.query));
         } else if let Some(tile) = PENINSULA_REGION_TILES.iter().find(|t| t.name == self.ribbon.app_bar.selected_sido) {
-            if let Some(xy) = reproject_to_work(5187, self.work_crs, tile.center_5187) {
-                self.home_map.viewport.center_xy = xy;
-            }
+            self.apply_region_tile_move(5187, tile.center_5187);
+            return;
+        } else {
+            self.home_map.draw_guide_message = Some(format!("지역·지번 「{}」 위치를 찾지 못했습니다.", self.ribbon.app_bar.query));
         }
-        self.active_tab = MainTab::Map;
-        self.home_map.draw_guide_message = Some(format!("지역·지번 「{}」 위치로 이동했습니다.", self.ribbon.app_bar.query));
         self.ribbon.app_bar.region_popup_open = false;
         self.ribbon.app_bar.address_popup_open = false;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inject_disconnected_location_search_for_test(&mut self) {
-        let (tx, rx) = mpsc::channel::<(u64, SearchOutcome)>();
-        drop(tx);
-        LOCATION_SEARCH.with(|slot| {
-            let mut worker = slot.borrow_mut();
-            worker.generation = worker.generation.wrapping_add(1);
-            worker.pending = Some(PendingLocationSearch { cancel: Arc::new(AtomicBool::new(false)), receiver: rx });
-        });
-    }
-
-    #[cfg(test)]
-    pub(crate) fn is_location_search_pending(&self) -> bool {
-        LOCATION_SEARCH.with(|slot| slot.borrow().pending.is_some())
     }
 }
 

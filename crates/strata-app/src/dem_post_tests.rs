@@ -239,3 +239,55 @@ fn entries_of_accepts_tif_tiff_and_asc_rasters() {
     assert!(problems.is_empty(), "unexpected problems: {problems:?}");
     assert_eq!(entries.len(), 3, "expected tif/tiff/asc entries: {entries:?}");
 }
+
+/// P2-1: `finish_dem_post` must respect post-worker cancellation and survey root mismatch,
+/// never showing DEM layers or reporting `DEM_READY` for stale/cancelled outcomes.
+#[test]
+fn p2_1_finish_dem_post_respects_cancel_and_survey_root_mismatch() {
+    let dir1 = tempfile::tempdir().unwrap();
+    let mut app = app_with_survey(dir1.path());
+    let (id, job) = app.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 0.0);
+    app.download_jobs.request_cancel(id);
+    app.finish_dem_post(&job, DemPostOutcome {
+        root: dir1.path().join("DEM"),
+        sheets: 1,
+        entries_count: 1,
+        problems: Vec::new(),
+        save_failed: false,
+        cancelled: false,
+    });
+    app.download_jobs.tick(1.0);
+    assert!(!app.dem_shown(), "cancelled job must not show DEM layers");
+    assert!(rows(&app).is_empty());
+    assert_eq!(app.download_jobs.jobs()[0].state, DownloadJobState::Cancelled);
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let mut app2 = app_with_survey(dir2.path());
+    let (_, job2) = app2.download_jobs.add_job("DEM", DownloadJobState::Running { fraction: None, stage: None }, 0.0);
+    app2.finish_dem_post(&job2, DemPostOutcome {
+        root: dir1.path().join("DEM"),
+        sheets: 1,
+        entries_count: 1,
+        problems: Vec::new(),
+        save_failed: false,
+        cancelled: false,
+    });
+    app2.download_jobs.tick(1.0);
+    assert!(!app2.dem_shown(), "mismatched survey DEM root must not pollute active survey");
+    assert!(rows(&app2).is_empty());
+}
+
+/// P2-1: archive preparation cancellation must not be misreported as `NO_RASTER`.
+#[test]
+fn p2_1_cancelled_archive_prepare_is_not_reported_as_no_raster() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("DEM");
+    let zip = portal_zip(&root.join("원본/a"), "35901");
+    let calls = AtomicUsize::new(0);
+    let (entries, problems) = entries_of_until(&root, &[(zip, record("35901", "2025"))], &|| {
+        calls.fetch_add(1, Ordering::Relaxed) >= 1
+    });
+    assert!(entries.is_empty());
+    assert!(problems.is_empty(), "cancellation must not be reported as NO_RASTER: {problems:?}");
+}

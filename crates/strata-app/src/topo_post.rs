@@ -125,6 +125,11 @@ impl StrataAppState {
 
     /// Every frame: takes the outcome of the work when it is there (both topographic sheets and DEM).
     pub(crate) fn drive_topographic_post(&mut self, ctx: &eframe::egui::Context) {
+        if self.accounts.pending_portal_retry.is_some()
+            && self.modals.active != Some(crate::dialogs_modal::ActiveModalDialog::AccountSettings)
+        {
+            self.accounts.pending_portal_retry = None;
+        }
         self.poll_one_post(ctx, true);
         self.poll_one_post(ctx, false);
     }
@@ -166,6 +171,16 @@ impl StrataAppState {
     /// An order and the work after it belong to the survey they were started for: when another survey
     /// takes its place they are told to stop and their outcome is not waited for.
     pub(crate) fn drop_topographic_post(&mut self) {
+        if matches!(
+            self.accounts.pending_portal_retry,
+            Some(
+                crate::dialogs_account::PendingPortalRetry::NgiiSheets
+                    | crate::dialogs_account::PendingPortalRetry::NgiiDem
+            )
+        ) {
+            self.accounts.pending_portal_retry = None;
+        }
+        self.cancel_location_search();
         for post in [self.topo.abandon(), self.dem.abandon()].into_iter().flatten() {
             self.download_jobs.request_cancel(post.job.id());
             post.job.report_cancelled();

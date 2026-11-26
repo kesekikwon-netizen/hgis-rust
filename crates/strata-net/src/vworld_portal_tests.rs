@@ -104,3 +104,28 @@ fn keep_archive_separates_disk_io_error_from_not_zip() {
     );
     assert!(!short_part.exists());
 }
+
+/// P1-2: CurlPortal rejects URLs with C0/DEL control characters, rejects NUL bytes in POST
+/// bodies, and neutralizes leading `@` so curl never reads local files.
+#[test]
+fn p1_2_portal_rejects_url_control_chars_and_nul_and_neutralizes_at_body() {
+    let mut portal = CurlPortal::open().unwrap();
+    let mut url_res = Ok(Vec::new());
+    let mut nul_res = Ok(Vec::new());
+    let (bad_launches, bad_cmds) = crate::network::probe_dry_run(true, || {
+        url_res = portal.get("https://www.vworld.kr/page\noutput = \"pwned\"", &|| false);
+        nul_res = portal.post_form("https://www.vworld.kr/v4po_usrlogin_a004.do", "a=1\0b=2", &|| false);
+    });
+    assert_eq!(url_res, Err(PortalFailure::Network));
+    assert_eq!(nul_res, Err(PortalFailure::Network));
+    assert_eq!(bad_launches, 0);
+    assert!(bad_cmds.is_empty());
+
+    let (_launches, cmds) = crate::network::probe_dry_run(true, || {
+        let _ = portal.post_form("https://www.vworld.kr/v4po_usrlogin_a004.do", "@/etc/passwd", &|| false);
+    });
+    assert_eq!(cmds.len(), 1);
+    let stdin_text = String::from_utf8_lossy(&cmds[0].stdin);
+    assert!(!stdin_text.contains("data = \"@"), "leading @ must be neutralized: {stdin_text}");
+    assert!(stdin_text.contains("data = \"%40/etc/passwd\""), "got: {stdin_text}");
+}

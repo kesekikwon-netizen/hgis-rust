@@ -145,10 +145,15 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
                     }
                 });
             });
-            if !*open {
-                app.accounts.pending_portal_retry = None;
-            }
         });
+    if !ctx.memory(|m| m.any_popup_open())
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        *open = false;
+    }
+    if !*open {
+        app.accounts.pending_portal_retry = None;
+    }
 }
 
 #[cfg(test)]

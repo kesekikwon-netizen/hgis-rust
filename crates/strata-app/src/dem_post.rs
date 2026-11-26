@@ -124,16 +124,19 @@ fn is_raster(file: &Path) -> bool {
 }
 
 /// The raster of a received file: the file itself, or the raster of the archive it came in, unpacked under
-/// the DEM folder (the archive is left as it came).
-fn raster_of(root: &Path, received: &Path, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+/// the DEM folder (the archive is left as it came). Returns `Ok(None)` when cancelled.
+fn raster_of(root: &Path, received: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<PathBuf>, String> {
     if is_raster(received) {
-        return Ok(received.to_path_buf());
+        return Ok(Some(received.to_path_buf()));
     }
     let prepared = prepare(received, &root.join(UNPACKED), &Limits::default(), cancelled);
+    if prepared.canceled || cancelled() {
+        return Ok(None);
+    }
     if !prepared.error.is_empty() {
         return Err(prepared.error);
     }
-    prepared.files.into_iter().find(|file| is_raster(file)).ok_or_else(|| NO_RASTER.to_owned())
+    prepared.files.into_iter().find(|file| is_raster(file)).map(Some).ok_or_else(|| NO_RASTER.to_owned())
 }
 
 /// What a download handed on, as entries of the list, and what could not be made ready, said by sheet
@@ -157,10 +160,11 @@ fn entries_of_until(
             break;
         }
         match raster_of(root, path, cancelled) {
-            Ok(raster) => {
+            Ok(Some(raster)) => {
                 let file = raster.strip_prefix(&full_root).or_else(|_| raster.strip_prefix(root)).unwrap_or(&raster).to_path_buf();
                 entries.push(DemEntry { num: text(record, "num"), name: text(record, "name"), year: text(record, "year"), file });
             }
+            Ok(None) => break,
             Err(reason) => problems.push(format!("{} · {reason}", text(record, "num"))),
         }
     }
@@ -254,7 +258,8 @@ impl StrataAppState {
 
     /// Applies the completed background DEM unpacking result to the map, gauge, and error UI.
     pub(crate) fn finish_dem_post(&mut self, job: &DownloadJobHandle, outcome: DemPostOutcome) {
-        if outcome.cancelled {
+        let active_root = crate::survey_folder::survey_folder(self.survey_path.as_deref()).map(|folder| folder.join("DEM"));
+        if outcome.cancelled || job.is_cancelled() || active_root.as_deref() != Some(outcome.root.as_path()) {
             job.report_cancelled();
             return;
         }
