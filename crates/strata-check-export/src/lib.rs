@@ -11,6 +11,7 @@ pub mod check_geometry;
 pub mod check_harris;
 pub mod check_rules;
 pub mod check_sheet;
+pub mod nearby_collect;
 pub mod nearby_xlsx;
 pub mod submit_package;
 pub mod submit_audit;
