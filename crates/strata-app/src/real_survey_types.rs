@@ -50,6 +50,8 @@ pub struct RealSurveyData {
     pub placed_trench_signatures: Vec<String>,
     /// Pending confirmation to overwrite a hand-adjusted `trial_trench` grid (`KaTrenchDialogPlan.cpp:199`).
     pub trench_replace_ask: Option<PendingTrenchReplace>,
+    /// Cached / async terrain upslope state for `TrenchGenerator` (`trench_slope_job.rs`).
+    pub(crate) trench_slope_cache: crate::trench_place::slope_job::TrenchSlopeCache,
     /// Synced projected coordinate-grid settings for `TrenchGridSnap` (`KaTrenchDialogPlan.cpp:43`).
     pub coord_grid_step_m: f64,
     pub coord_grid_rotation_deg: f64,

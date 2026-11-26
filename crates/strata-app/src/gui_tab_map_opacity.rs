@@ -73,6 +73,9 @@ impl StrataAppState {
     /// (`MainWindow.cpp:989-1000` `LayerOps::applyLayerOpacity`), the same property the legend menu sets
     /// (`MainWindowContextMenus.cpp:381`). A title with no legend row is left alone (`canAdjustOpacity` is false).
     pub(crate) fn apply_rail_opacity(&mut self, title: &str, t: f32) {
+        if !t.is_finite() {
+            return;
+        }
         let Some(i) = self.legend_row_index(title) else {
             return;
         };
@@ -85,6 +88,9 @@ impl StrataAppState {
 
     /// The 밝기 rail was moved to `t` (`0.0..=1.0`) for the selected row (`KaLayerOpacityRail.cpp:156-177`).
     pub(crate) fn apply_rail_brightness(&mut self, title: &str, t: f32) {
+        if !t.is_finite() {
+            return;
+        }
         let Some(i) = self.legend_row_index(title) else {
             return;
         };

@@ -20,6 +20,7 @@ impl RealSurveyData {
             trenches: Vec::new(),
             placed_trench_signatures: Vec::new(),
             trench_replace_ask: None,
+            trench_slope_cache: crate::trench_place::slope_job::TrenchSlopeCache::default(),
             coord_grid_step_m: 20.0,
             coord_grid_rotation_deg: 0.0,
             coord_grid_origin: [0.0, 0.0],

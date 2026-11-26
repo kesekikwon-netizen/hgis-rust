@@ -60,11 +60,12 @@ if manual {
         )
     };
     let target = if kind == 1 { 2.0_f64 } else { 10.0_f64 };
+    let eff_az = crate::trench_place::guard::effective_trench_azimuth(app);
     let summary_text = format!(
         "{} · {shape_desc} · 폭 2 m · 둑 {:.0} m ·\n총 {total_trench_area:.2}㎡ · 비율 {ratio_pct:.1}% (목표 {target:.0}%) · 방위 {:.0}°",
         KIND_LABELS[kind],
         app.modals.trench_balk_m,
-        app.modals.trench_azimuth_deg
+        eff_az
     );
     egui::Frame::NONE
         .fill(Color32::from_rgb(225, 240, 218))

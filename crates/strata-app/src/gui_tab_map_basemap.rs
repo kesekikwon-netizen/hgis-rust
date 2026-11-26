@@ -42,19 +42,27 @@ impl StrataAppState {
     /// 그 배경지도 줄의 투명도(applyLayerOpacity) — 타일 색에 곱한다.
     fn basemap_opacity(&self, kind: TileKind) -> f32 {
         let key = if kind == TileKind::Satellite { "vworld_satellite" } else { "vworld_base" };
-        self.left_layers.entries.iter().find(|e| e.layer_key == key).map_or(1.0, |e| e.opacity.clamp(0.0, 1.0))
+        self.left_layers
+            .entries
+            .iter()
+            .find(|e| e.layer_key == key)
+            .map_or(1.0, |e| if e.opacity.is_finite() { e.opacity.clamp(0.0, 1.0) } else { 1.0 })
     }
 
     /// 그 배경지도 줄의 밝기(`-1.0..=1.0`, 기본 `0.0`).
     fn basemap_brightness(&self, kind: TileKind) -> f32 {
         let key = if kind == TileKind::Satellite { "vworld_satellite" } else { "vworld_base" };
-        self.left_layers.entries.iter().find(|e| e.layer_key == key).map_or(0.0, |e| e.brightness.clamp(-1.0, 1.0))
+        self.left_layers
+            .entries
+            .iter()
+            .find(|e| e.layer_key == key)
+            .map_or(0.0, |e| if e.brightness.is_finite() { e.brightness.clamp(-1.0, 1.0) } else { 0.0 })
     }
 
     /// Premultiplied tile tint for `(opacity, brightness)` (`brightness < 0` darkens RGB).
     pub(crate) fn basemap_tile_tint(opacity: f32, brightness: f32) -> Color32 {
-        let op = opacity.clamp(0.0, 1.0);
-        let br = brightness.clamp(-1.0, 1.0);
+        let op = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 1.0 };
+        let br = if brightness.is_finite() { brightness.clamp(-1.0, 1.0) } else { 0.0 };
         let shade = if br < 0.0 { (1.0 + br).clamp(0.0, 1.0) } else { 1.0 };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let c = (255.0 * shade).round().clamp(0.0, 255.0) as u8;
@@ -129,6 +137,8 @@ impl StrataAppState {
         let op = self.basemap_opacity(kind);
         let br = self.basemap_brightness(kind);
         let tint = Self::basemap_tile_tint(op, br);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let lift = if br > 0.0 { (br * op * 255.0).round().clamp(0.0, 255.0) as u8 } else { 0 };
         let n = crate::basemap_paint::paint_basemap_tiles_with(
             ctx,
             p,
@@ -139,15 +149,9 @@ impl StrataAppState {
             &mut self.basemap_textures,
             &self.basemap_fetch,
             tint,
+            lift,
             |tk, tz, tx, ty| make_job(tk, &api_key, tz, tx, ty),
         );
-        if n > 0 && br > 0.0 {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let lift = (br * op * 255.0).round().clamp(0.0, 255.0) as u8;
-            if lift > 0 {
-                p.rect_filled(rect, 0.0, Color32::from_white_alpha(lift));
-            }
-        }
         self.basemap_tiles_painted = n;
     }
 
@@ -246,6 +250,7 @@ impl StrataAppState {
                     &pts,
                     crate::basemap_cadastral::CADASTRAL_MAX_ZOOM,
                     cad_tint,
+                    0,
                     |sz, sx, sy| {
                         let sk = (sz, sx, sy);
                         self.cadastral_cells.get(&sk).map(|h| {

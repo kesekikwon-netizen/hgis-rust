@@ -43,7 +43,7 @@ ui.horizontal(|ui| {
     "시굴은 조사구역의 10%, 표본은 2%로 배치합니다. 폭 2 m·길이 20 m 이내에서 길이와 둑 간격을 맞추며, 모든 격자가 구역 안에 들어갑니다.",
 );
 
-let aspect = crate::trench_place::guard::compute_trench_slope(app);
+let aspect = crate::trench_place::slope_job::poll_trench_slope(app, Some(ui.ctx()));
 if !aspect.valid {
     app.modals.trench_slope_align = false;
 }
@@ -177,10 +177,14 @@ if manual || kind == 2 {
     });
 }
 
-// KaAzimuthDial.cpp:24-49 회전(방위) 다이얼
+// KaAzimuthDial.cpp:24-49, KaTrenchDialogPlan.cpp:79-83 회전(방위) 다이얼
+let az_enabled = !(app.modals.trench_slope_align && aspect.valid)
+    && crate::trench_place::guard::grid_lock(app).is_none();
+let eff_az = crate::trench_place::guard::effective_trench_azimuth(app);
 ui.horizontal(|ui| {
     ui.label(egui::RichText::new("회전(방위)").size(13.0));
-    ui.add(
+    ui.add_enabled(
+        az_enabled,
         egui::DragValue::new(&mut app.modals.trench_azimuth_deg)
             .range(0.0..=360.0)
             .speed(1.0)
@@ -197,14 +201,14 @@ ui.horizontal(|ui| {
         9.0,
         Stroke::new(1.2, Color32::from_rgb(120, 118, 110)),
     );
-    let rad = (app.modals.trench_azimuth_deg as f32).to_radians();
+    let rad = (eff_az as f32).to_radians();
     let tip = Pos2::new(
         cr.center().x + rad.sin() * 8.0,
         cr.center().y - rad.cos() * 8.0,
     );
     cp.line_segment([cr.center(), tip], Stroke::new(1.8, Color32::BLACK));
     cp.circle_filled(cr.center(), 2.0, Color32::BLACK);
-    let turn = app.modals.trench_azimuth_deg.rem_euclid(360.0);
+    let turn = eff_az.rem_euclid(360.0);
     let dial_note = if turn < 0.5 || (360.0 - turn) < 0.5 {
         "위가 북쪽입니다".to_owned()
     } else {

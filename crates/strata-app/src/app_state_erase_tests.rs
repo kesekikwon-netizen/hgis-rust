@@ -210,3 +210,6 @@ fn erase_multi_select() {
     assert!((area(&app, "survey_area", outer) - 10_000.0).abs() < 1e-6);
     assert_eq!(count(&app, "feature_poly"), 1);
 }
+
+#[path = "app_state_erase_resolve_tests.rs"]
+mod resolve_tests;

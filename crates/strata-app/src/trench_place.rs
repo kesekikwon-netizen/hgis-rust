@@ -22,6 +22,8 @@ mod geom;
 pub(crate) mod guard;
 #[path = "trench_place_job.rs"]
 mod job;
+#[path = "trench_slope_job.rs"]
+pub(crate) mod slope_job;
 use geom::{auth_of, cell_feature, cells_center, extent_center, geometry_from_wkt, same_layout};
 pub(crate) use job::{poll_trench_place, TrenchPlaceJob};
 
@@ -271,3 +273,7 @@ mod tests;
 #[cfg(test)]
 #[path = "trench_place_lshape_tests.rs"]
 mod lshape_tests;
+
+#[cfg(test)]
+#[path = "trench_resolve_tests.rs"]
+mod resolve_tests;

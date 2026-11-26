@@ -57,8 +57,17 @@ impl StrataAppState {
                 self.home_map.legend_drag = Some(crate::app_state_layer_remove::order::LegendDrag { key: spec.key.clone(), onto: None });
             }
 
+            let live = spec
+                .right_label
+                .and_then(|_| self.layer_menu_input(&spec.key))
+                .filter(|i| i.has_labeling)
+                .map(|i| i.label.caption);
+            // On the sheet a heritage row has the switch 「번호」 (`LayerLabelControls.cpp:98-102`).
+            let numbers = self.is_sheet_numbers_row(&spec.key);
+            let right_caption = if numbers { Some("번호") } else { live.as_deref().or(spec.right_label) };
+            let has_label_toggle = right_caption.is_some();
             if resp.clicked() {
-                self.on_layer_row_clicked(&spec.name, full_r, &resp, right_col_x);
+                self.on_layer_row_clicked(&spec.name, &spec.key, has_label_toggle, full_r, &resp, right_col_x);
             }
             if resp.secondary_clicked() {
                 self.on_layer_row_secondary(spec, full_r, &resp, band_h);
@@ -136,10 +145,7 @@ impl StrataAppState {
                 );
             }
             // 글자 칸은 그 레이어의 지금 라벨 글자(LayerLabelControls::describe — 메뉴로 항목·면적을 바꾸면 따라간다).
-            let live = spec.right_label.and_then(|_| self.layer_menu_input(&spec.key)).filter(|i| i.has_labeling).map(|i| i.label.caption);
-            // On the sheet a heritage row has the switch 「번호」 (`LayerLabelControls.cpp:98-102`).
-            let numbers = self.is_sheet_numbers_row(&spec.key);
-            if let Some(rl) = if numbers { Some("번호") } else { live.as_deref().or(spec.right_label) } {
+            if let Some(rl) = right_caption {
                 let lbl_vis = if numbers { self.sheet_numbers_on(&spec.name) } else { self.home_map.real_survey.is_label_visible(&spec.name) };
                 paint_checkbox_state(
                     &p,
@@ -180,6 +186,8 @@ impl StrataAppState {
     fn on_layer_row_clicked(
         &mut self,
         name: &str,
+        key: &str,
+        has_label_toggle: bool,
         full_r: Rect,
         resp: &egui::Response,
         right_col_x: f32,
@@ -192,9 +200,8 @@ impl StrataAppState {
                 self.home_map.real_survey.toggle_layer_visible(name);
                 self.is_dirty = true;
                 newly_selected = Some(name.to_owned());
-            } else if pos.x >= right_col_x {
-                let key = self.left_layers.entries.iter().find(|e| e.label_ko == name).map(|e| e.layer_key.clone()).unwrap_or_default();
-                if self.is_sheet_numbers_row(&key) {
+            } else if pos.x >= right_col_x && has_label_toggle {
+                if self.is_sheet_numbers_row(key) {
                     self.toggle_sheet_numbers(name);
                 } else {
                     self.home_map.real_survey.toggle_label_visible(name);

@@ -121,3 +121,20 @@ fn trench_grid_snap_fine_grid_clearance_and_tiny_area_safe() {
     assert!(none.cells.is_empty());
     assert!(!none.error.is_empty());
 }
+
+#[test]
+fn trench_grid_snap_tiny_step_does_not_hang_or_overflow() {
+    for step in [1e-4_f64, 1e-12_f64] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let area = square_geom(200_000.0, 450_000.0, 200_100.0, 450_100.0);
+            let grid = Grid { origin_x: 0.0, origin_y: 0.0, rotation_deg: 0.0, step };
+            let _ = tx.send(build_for_target_ratio(Some(&area), 10.0, 2.0, 15.0, 0, grid));
+        });
+        let plan = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or_else(|_| panic!("step={step} hung or overflowed (> 2s)"));
+        assert!(plan.cells.is_empty(), "step={step} must not invent cells");
+        assert!(!plan.error.is_empty(), "step={step} must return a clear error");
+    }
+}

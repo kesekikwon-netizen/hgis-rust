@@ -1,11 +1,14 @@
 //! Coordinate-grid snapped L-shape trench planner (`target/cpp-ref/src/core/TrenchGridSnap.cpp:1-239`).
 
-use geo::{Area, BoundingRect, Contains, Distance, Euclidean, Geometry, MultiPolygon};
+use geo::{Area, Geometry};
 
-use crate::trench_lshape::{build as build_lshape, polygon_of};
-use crate::trench_plan::{total_area, Cell, RatioFill, Spec, MAX_CELLS};
+use crate::trench_plan::{total_area, RatioFill};
 use crate::trench_plan_area::{area_problem, as_multipolygon, AREA_NOT_POLYGON};
 use crate::trench_plan_ratio::{fmt_qstring_arg, number_from_high_side};
+
+#[path = "trench_grid_snap_clearance.rs"]
+mod clearance_mod;
+use clearance_mod::{clearance, fill, nodes_for, Lattice, Placer};
 
 /// Projected coordinate grid (`target/cpp-ref/src/core/TrenchGridSnap.h:14-19`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,162 +31,6 @@ pub const MIN_BALK: f64 = 1.0;
 const EXTRA_PITCH: f64 = 40.0;
 const MAX_CELLS_APART: i32 = 60;
 const MAX_SHIFTED: i32 = 8;
-
-#[derive(Clone, Copy)]
-struct Lattice {
-    a: i32,
-    b: i32,
-    s: i32,
-}
-
-struct Placer {
-    grid: Grid,
-    c: f64,
-    s: f64,
-    width: f64,
-    arm: f64,
-    bend: i32,
-    east: bool,
-    north: bool,
-}
-
-impl Placer {
-    fn new(grid: Grid, width: f64, arm: f64, bend: i32) -> Self {
-        let rad = grid.rotation_deg * std::f64::consts::PI / 180.0;
-        Self {
-            grid,
-            c: rad.cos(),
-            s: rad.sin(),
-            width,
-            arm,
-            bend,
-            east: bend == 1 || bend == 2,
-            north: bend == 1 || bend == 3,
-        }
-    }
-
-    /// `CanvasGridMath::toGrid` (`CanvasGridMath.h:53-60`).
-    fn to_grid(&self, x: f64, y: f64) -> (f64, f64) {
-        let (dx, dy) = (x - self.grid.origin_x, y - self.grid.origin_y);
-        (dx * self.c - dy * self.s, dx * self.s + dy * self.c)
-    }
-
-    /// `CanvasGridMath::toMap` (`CanvasGridMath.h:62-67`).
-    fn to_map(&self, u: f64, v: f64) -> (f64, f64) {
-        (
-            self.grid.origin_x + u * self.c + v * self.s,
-            self.grid.origin_y - u * self.s + v * self.c,
-        )
-    }
-
-    fn at(&self, cu: i64, cv: i64) -> Option<Cell> {
-        let u = (cu as f64) * self.grid.step - if self.east { self.arm } else { 0.0 };
-        let v = (cv as f64) * self.grid.step - if self.north { self.arm } else { 0.0 };
-        let (ox, oy) = self.to_map(u, v);
-        let spec = Spec {
-            origin_x: ox,
-            origin_y: oy,
-            trench_width: self.width,
-            arm_length: self.arm,
-            arm_bend: self.bend,
-            azimuth_deg: self.grid.rotation_deg,
-            ..Spec::default()
-        };
-        build_lshape(&spec).into_iter().next()
-    }
-}
-
-fn clearance(placer: &Placer, lattice: Lattice) -> f64 {
-    let Some(base_cell) = placer.at(0, 0) else { return 0.0 };
-    let base = polygon_of(&base_cell);
-    let reach = placer.arm + MIN_BALK;
-    let m_max = (reach / (f64::from(lattice.b) * placer.grid.step)).ceil() as i64;
-    let a_step = f64::from(lattice.a) * placer.grid.step;
-    let mut closest = f64::INFINITY;
-    for m in -m_max..=m_max {
-        let dv = m * i64::from(lattice.b);
-        let shift = (m * i64::from(lattice.s)) as f64 * placer.grid.step;
-        let n_lo = ((-reach - shift) / a_step).floor() as i64;
-        let n_hi = ((reach - shift) / a_step).ceil() as i64;
-        for n in n_lo..=n_hi {
-            let du = n * i64::from(lattice.a) + m * i64::from(lattice.s);
-            if (du == 0 && dv == 0)
-                || (du.abs() as f64) * placer.grid.step >= reach
-                || (dv.abs() as f64) * placer.grid.step >= reach
-            {
-                continue;
-            }
-            let Some(other_cell) = placer.at(du, dv) else { return 0.0 };
-            closest = closest.min(Euclidean.distance(&base, &polygon_of(&other_cell)));
-            if closest < MIN_BALK - 1e-9 {
-                return closest;
-            }
-        }
-    }
-    closest
-}
-
-struct Nodes {
-    area_mp: MultiPolygon<f64>,
-    cu_min: i64,
-    cu_max: i64,
-    cv_min: i64,
-    cv_max: i64,
-}
-
-fn nodes_for(area_mp: MultiPolygon<f64>, placer: &Placer) -> Option<Nodes> {
-    let env = area_mp.bounding_rect()?;
-    let (mut u_min, mut u_max, mut v_min, mut v_max) =
-        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-    for x in [env.min().x, env.max().x] {
-        for y in [env.min().y, env.max().y] {
-            let (u, v) = placer.to_grid(x, y);
-            u_min = u_min.min(u);
-            u_max = u_max.max(u);
-            v_min = v_min.min(v);
-            v_max = v_max.max(v);
-        }
-    }
-    let step = placer.grid.step;
-    let du = if placer.east { placer.arm } else { 0.0 };
-    let dv = if placer.north { placer.arm } else { 0.0 };
-    Some(Nodes {
-        area_mp,
-        cu_min: ((u_min + du) / step).ceil() as i64,
-        cu_max: ((u_max - placer.arm + du) / step).floor() as i64,
-        cv_min: ((v_min + dv) / step).ceil() as i64,
-        cv_max: ((v_max - placer.arm + dv) / step).floor() as i64,
-    })
-}
-
-fn fill(placer: &Placer, nodes: &Nodes, lattice: Lattice) -> Result<Vec<Cell>, ()> {
-    if nodes.cv_max < nodes.cv_min || nodes.cu_max < nodes.cu_min {
-        return Ok(Vec::new());
-    }
-    let rows = (nodes.cv_max - nodes.cv_min) as f64 / f64::from(lattice.b) + 1.0;
-    let per_row = (nodes.cu_max - nodes.cu_min) as f64 / f64::from(lattice.a) + 1.0;
-    if rows * per_row > MAX_CELLS as f64 {
-        return Err(());
-    }
-    let mut out = Vec::new();
-    let mut m = 0_i64;
-    while nodes.cv_min + m * i64::from(lattice.b) <= nodes.cv_max {
-        let shift = (m * i64::from(lattice.s)) % i64::from(lattice.a);
-        let mut cu = nodes.cu_min + shift;
-        let cv = nodes.cv_min + m * i64::from(lattice.b);
-        while cu <= nodes.cu_max {
-            if let Some(cell) = placer.at(cu, cv) {
-                let poly = polygon_of(&cell);
-                if nodes.area_mp.contains(&poly) {
-                    out.push(cell);
-                }
-            }
-            cu += i64::from(lattice.a);
-        }
-        m += 1;
-    }
-    Ok(out)
-}
 
 /// Plans whole L-shaped trenches snapped to `grid` (`TrenchGridSnap.cpp:146-237`).
 #[must_use]
@@ -235,6 +82,10 @@ pub fn build_for_target_ratio(
 
     let (mut best_area, mut best_spread, mut most_below) = (f64::INFINITY, 0.0_f64, 0.0_f64);
     for a in 1..=max_apart {
+        // Horizontal neighbor `(a, 0)` always lies `a * step` away: impossible to clear `width + MIN_BALK`.
+        if f64::from(a) * grid.step < width + MIN_BALK - 1e-9 {
+            continue;
+        }
         let s_limit = if a <= MAX_SHIFTED { a } else { 1 };
         for s in 0..s_limit {
             for b in 1..=max_apart {

@@ -1,27 +1,28 @@
-//! Terrain slope sampling, coordinate-grid lock, and hand-edit overwrite protection for `trial_trench`
-//! (`target/cpp-ref/src/core/TrenchTerrain.cpp:24-74`, `TrenchLayerEdit.cpp:30-100,194-207`,
+//! Coordinate-grid lock and hand-edit overwrite protection for `trial_trench`
+//! (`target/cpp-ref/src/core/TrenchLayerEdit.cpp:30-100,194-207`,
 //! `KaTrenchDialogPlan.cpp:43-51,199-214`).
 
 use eframe::egui;
-use geo::BoundingRect;
 use strata_geo::trench_grid_snap::Grid;
-use strata_geo::trench_plan::{upslope_aspect, ElevSample, SlopeAspect, DEFAULT_MIN_SLOPE_PCT};
-use strata_paleo::terrain_edt_tpi::HGIS_NODATA_FLOAT;
 use strata_storage::survey_gpkg_read::SurveyFileTable;
 use strata_storage::wkb_codec::WkbGeometry;
 
 use crate::app_state::StrataAppState;
 use crate::gui_tab_map::ShellGridConfig;
 
-use super::{commit_cells_confirmed, picked_area, trench_index};
+use super::{commit_cells_confirmed, trench_index};
+
+#[path = "trench_slope_sample.rs"]
+mod slope_sample;
+#[cfg(test)]
+pub(crate) use slope_sample::compute_trench_slope;
+pub(super) use slope_sample::{sample_in_memory_dem, survey_area_work_bbox};
 
 /// Standard L-shape arm length (15 m) and trench width (2 m) (`KaTrenchDialog.cpp:253-255`).
 pub(crate) const L_ARM_M: f64 = 15.0;
 pub(crate) const TRENCH_WIDTH_M: f64 = 2.0;
 
 const PLACED_HISTORY: usize = 8;
-const TERRAIN_REACH_M: f64 = 30.0;
-const MAX_DEM_SAMPLES: usize = 4000;
 
 /// Syncs projected coordinate-grid settings from egui temp state when the dialog renders.
 pub(crate) fn sync_coord_grid_from_ctx(app: &mut StrataAppState, ctx: &egui::Context) {
@@ -58,106 +59,13 @@ pub(crate) fn grid_lock(app: &StrataAppState) -> Option<Grid> {
     })
 }
 
-/// Computes actual terrain upslope aspect from `home_map.dem_grid`, loaded DEM `ref_vectors`,
-/// or contour `elevation` lines (`TrenchTerrain.cpp:24-74`).
-pub(crate) fn compute_trench_slope(app: &StrataAppState) -> SlopeAspect {
-    let picked = picked_area(app);
-    let Some(area) = picked.area else {
-        return SlopeAspect::default();
-    };
-    let Some(env) = area.bounding_rect() else {
-        return SlopeAspect::default();
-    };
-    let bbox = [
-        env.min().x - TERRAIN_REACH_M,
-        env.min().y - TERRAIN_REACH_M,
-        env.max().x + TERRAIN_REACH_M,
-        env.max().y + TERRAIN_REACH_M,
-    ];
-    let mut samples = sample_home_dem(app, bbox);
-    if samples.len() < 3 {
-        samples = sample_ref_dem(app, bbox);
-    }
-    if samples.len() < 3 {
-        samples = app.ref_vectors.contour_elevation_samples(bbox);
-    }
-    upslope_aspect(&samples, DEFAULT_MIN_SLOPE_PCT)
-}
-
-fn sample_home_dem(app: &StrataAppState, bbox: [f64; 4]) -> Vec<ElevSample> {
-    let Some((tf, heights)) = &app.home_map.dem_grid else {
-        return Vec::new();
-    };
-    if tf.width == 0 || tf.height == 0 || tf.cell_size <= 0.0 || heights.len() < tf.width * tf.height {
-        return Vec::new();
-    }
-    let c0 = (((bbox[0] - tf.origin_x) / tf.cell_size).floor().max(0.0) as usize).min(tf.width);
-    let c1 = (((bbox[2] - tf.origin_x) / tf.cell_size).ceil().max(0.0) as usize).min(tf.width);
-    let r0 = (((tf.origin_y - bbox[3]) / tf.cell_size).floor().max(0.0) as usize).min(tf.height);
-    let r1 = (((tf.origin_y - bbox[1]) / tf.cell_size).ceil().max(0.0) as usize).min(tf.height);
-    if c0 >= c1 || r0 >= r1 {
-        return Vec::new();
-    }
-    let total = (r1 - r0) * (c1 - c0);
-    let stride = ((total as f64 / MAX_DEM_SAMPLES as f64).sqrt().ceil() as usize).max(1);
-    let mut out = Vec::new();
-    let mut r = r0;
-    while r < r1 {
-        let mut c = c0;
-        while c < c1 {
-            let z = heights[r * tf.width + c];
-            if z.is_finite() && (z - HGIS_NODATA_FLOAT).abs() > 1e-3 && z > -9000.0 {
-                let [x, y] = tf.pixel_to_world(r, c);
-                out.push(ElevSample { x, y, z });
-            }
-            c += stride;
-        }
-        r += stride;
-    }
-    out
-}
-
-fn sample_ref_dem(app: &StrataAppState, bbox: [f64; 4]) -> Vec<ElevSample> {
-    let Some(grid) = app.ref_vectors.elevation_grid(crate::topo_download::dem::DEM_KEY) else {
-        return Vec::new();
-    };
-    if grid.width == 0 || grid.height == 0 || grid.cell <= 0.0 || grid.heights.len() < grid.width * grid.height {
-        return Vec::new();
-    }
-    let c0 = (((bbox[0] - grid.left) / grid.cell).floor().max(0.0) as usize).min(grid.width);
-    let c1 = (((bbox[2] - grid.left) / grid.cell).ceil().max(0.0) as usize).min(grid.width);
-    let r0 = (((grid.top - bbox[3]) / grid.cell).floor().max(0.0) as usize).min(grid.height);
-    let r1 = (((grid.top - bbox[1]) / grid.cell).ceil().max(0.0) as usize).min(grid.height);
-    if c0 >= c1 || r0 >= r1 {
-        return Vec::new();
-    }
-    let total = (r1 - r0) * (c1 - c0);
-    let stride = ((total as f64 / MAX_DEM_SAMPLES as f64).sqrt().ceil() as usize).max(1);
-    let mut out = Vec::new();
-    let mut r = r0;
-    while r < r1 {
-        let mut c = c0;
-        while c < c1 {
-            let z = f64::from(grid.heights[r * grid.width + c]);
-            if z.is_finite() && (z - HGIS_NODATA_FLOAT).abs() > 1e-3 && z > -9000.0 {
-                let x = grid.left + (c as f64 + 0.5) * grid.cell;
-                let y = grid.top - (r as f64 + 0.5) * grid.cell;
-                out.push(ElevSample { x, y, z });
-            }
-            c += stride;
-        }
-        r += stride;
-    }
-    out
-}
-
 /// Effective azimuth (`KaTrenchDialog.cpp:247-249`): grid lock > terrain upslope > manual spin.
 pub(crate) fn effective_trench_azimuth(app: &StrataAppState) -> f64 {
     if let Some(grid) = grid_lock(app) {
         return grid.rotation_deg;
     }
     if app.modals.trench_slope_align {
-        let aspect = compute_trench_slope(app);
+        let aspect = super::slope_job::cached_or_dem_slope(app);
         if aspect.valid {
             return aspect.azimuth_deg;
         }
@@ -202,7 +110,11 @@ fn fnv1a_128_hex(text: &str) -> String {
 
 fn differs_from_placed(app: &StrataAppState, table: &SurveyFileTable) -> bool {
     let placed = &app.home_map.real_survey.placed_trench_signatures;
-    placed.is_empty() || !placed.iter().any(|sig| sig == &layout_signature(table))
+    if placed.is_empty() {
+        return true;
+    }
+    let current = layout_signature(table);
+    !placed.iter().any(|sig| sig == &current)
 }
 
 /// Records the current `trial_trench` layout signature (keeps up to 8; `TrenchLayerEdit.cpp:83-91`).
@@ -251,8 +163,8 @@ pub(crate) fn render_trench_replace_ask(app: &mut StrataAppState, ctx: &egui::Co
                 replace = ui.button("새 격자로 바꾸기").clicked();
                 keep = ui.button("그대로 두기").clicked();
             });
-            keep |= ui.input(|i| i.key_pressed(egui::Key::Escape));
         });
+    keep |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if replace {
         if let Some(pending) = app.home_map.real_survey.trench_replace_ask.take() {
             commit_cells_confirmed(app, &pending.cells, pending.area_m2, pending.target_pct);

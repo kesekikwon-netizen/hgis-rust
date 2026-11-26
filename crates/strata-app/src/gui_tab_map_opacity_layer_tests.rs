@@ -129,3 +129,6 @@ fn layer_dirty_and_opacity() {
     app.apply_rail_opacity("지적WMS-이름변경", 0.4);
     assert!((app.cadastral_opacity() - 0.4).abs() < 1e-6);
 }
+
+#[path = "gui_tab_map_opacity_resolve_tests.rs"]
+mod resolve_tests;

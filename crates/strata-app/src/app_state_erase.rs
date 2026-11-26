@@ -6,14 +6,17 @@
 use std::collections::BTreeMap;
 
 use strata_geo::polygon_erase::{erased, overlap_with_area, Rings};
-use strata_storage::gpkg_wkt::wkt_to_parts;
 use strata_storage::survey_gpkg_read::SurveyFileTable;
 use strata_storage::wkb_codec::WkbGeometry;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
 use crate::app_state_layer_remove::UndoStep;
-use crate::checklist_state_geometry::{moved, parts_wkt};
+use crate::checklist_state_geometry::parts_wkt;
+
+#[path = "app_state_erase_crs.rs"]
+mod crs;
+use crs::{area_of, polygons, CRS_TRANSFORM_ERR};
 
 type ShapeId = (String, i64);
 
@@ -23,19 +26,6 @@ struct LayerEdit {
     changes: Vec<(i64, String)>,
     additions: Vec<(String, BTreeMap<String, String>)>,
     deletions: Vec<i64>,
-}
-
-fn polygons(wkt: &str) -> Option<Vec<Rings>> {
-    let parts = wkt_to_parts(wkt).ok()?;
-    let rings: Vec<Rings> = parts
-        .into_iter()
-        .filter_map(|part| if let WkbGeometry::Polygon(rings) = part { Some(rings) } else { None })
-        .collect();
-    (!rings.is_empty()).then_some(rings)
-}
-
-fn area_of(wkt: &str) -> f64 {
-    strata_engine::wkt_area(wkt).map_or(0.0, f64::abs)
 }
 
 impl StrataAppState {
@@ -53,29 +43,12 @@ impl StrataAppState {
         polygons(&self.table(key)?.layer.features.iter().find(|f| f.fid == *fid)?.wkt_geom)
     }
 
-    fn shape_area(&self, (key, fid): &ShapeId) -> f64 {
-        self.table(key)
-            .and_then(|t| t.layer.features.iter().find(|f| f.fid == *fid))
-            .map_or(0.0, |f| area_of(&f.wkt_geom))
-    }
-
-    /// The cutter as the layer `to` holds its shapes (`moved`): carried into that layer's CRS (Fail-Closed).
-    fn carried(&self, cutter: &[Rings], from: &str, to: &str) -> Option<Vec<Rings>> {
-        let (from, to) = (self.table(from)?.srs_id, self.table(to)?.srs_id);
-        if from <= 0 || to <= 0 {
-            return None;
-        }
-        if from == to {
-            return Some(cutter.to_vec());
-        }
-        let carry = strata_engine::Transformer::new(u32::try_from(from).ok()?, u32::try_from(to).ok()?).ok()?;
-        let parts: Vec<WkbGeometry> = cutter.iter().cloned().map(WkbGeometry::Polygon).collect();
-        Some(
-            moved(&parts, &carry)?
-                .into_iter()
-                .filter_map(|part| if let WkbGeometry::Polygon(rings) = part { Some(rings) } else { None })
-                .collect(),
-        )
+    fn shape_area(&self, id: &ShapeId) -> f64 {
+        self.shape_area_in_work_crs(id).unwrap_or_else(|_| {
+            self.table(&id.0)
+                .and_then(|t| t.layer.features.iter().find(|f| f.fid == id.1))
+                .map_or(0.0, |f| area_of(&f.wkt_geom))
+        })
     }
 
     /// The shapes of a layer under the cutter, each with whether something of it remains (`shapesUnder`).
@@ -138,11 +111,11 @@ impl StrataAppState {
             };
         }
 
-        // Two or more shapes selected (`PolygonErase.cpp:226-260`): largest area is target, smaller overlapping ones cut it.
+        // Two or more shapes selected (`PolygonErase.cpp:226-260`): largest area (in work_crs m²) is target.
         let mut big = 0usize;
         let mut big_area = -1.0_f64;
         for (i, (id, _)) in picked.iter().enumerate() {
-            let area = self.shape_area(id);
+            let area = self.shape_area_in_work_crs(id)?;
             if area > big_area {
                 big_area = area;
                 big = i;
@@ -155,7 +128,9 @@ impl StrataAppState {
             if i == big || rest.is_empty() {
                 continue;
             }
-            let Some(in_target) = self.carried(shape, &id.0, &target_id.0) else { continue };
+            let Some(in_target) = self.carried(shape, &id.0, &target_id.0) else {
+                return Err(CRS_TRANSFORM_ERR.to_owned());
+            };
             if !overlap_with_area(target_poly, &in_target) {
                 continue;
             }

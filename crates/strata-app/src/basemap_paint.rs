@@ -7,7 +7,7 @@
 //!   화면 px → work-CRS 미터(TM) → 경위도(WGS84) → XYZ 타일 번호
 //! 타일은 `basemap_mesh` 로 기울기까지 따라 펴서 그린다(이음매 없음).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use eframe::egui::{self, Color32, Pos2, Rect};
 use strata_geo::crs_transform::TmParams;
@@ -16,8 +16,12 @@ use crate::basemap_cadastral_jobs::{
     BasemapFetcher, CadKey, RestDecision, TexKey, MAX_UPLOADS_PER_FRAME,
 };
 use crate::basemap_fetch::tile_filename_key;
-use crate::basemap_mesh::{paint_tile_mesh, screen_tile_range, tile_mesh_points};
+use crate::basemap_mesh::{paint_tile_mesh, paint_tile_overlay, screen_tile_range, tile_mesh_points};
 use crate::basemap_tiles::TileKind;
+
+#[path = "basemap_cache.rs"]
+mod cache;
+pub use cache::{CadastralCellCache, TileTextureCache};
 
 /// Keep up to 512 256x256 RGBA tile textures (~0.26 MB each, ~134 MB total) before trimming
 /// unused off-screen entries, leaving headroom for several screens and stand-in zoom levels.
@@ -25,49 +29,6 @@ pub const BASEMAP_TEXTURE_LIMIT: usize = 512;
 
 /// Highest XYZ zoom level used by `basemap_zoom_for` (`5..=19`).
 pub const BASEMAP_MAX_ZOOM: u8 = 19;
-
-/// 타일 텍스처 캐시. egui::TextureHandle 은 Debug 가 아니므로 직접 구현한다.
-#[derive(Clone, Default)]
-pub struct TileTextureCache(pub HashMap<TexKey, egui::TextureHandle>);
-
-impl std::fmt::Debug for TileTextureCache {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TileTextureCache").field("len", &self.0.len()).finish()
-    }
-}
-
-impl TileTextureCache {
-    #[must_use]
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-    #[must_use]
-    pub fn len(&self) -> usize { self.0.len() }
-    #[must_use]
-    pub fn get(&self, k: &TexKey) -> Option<&egui::TextureHandle> { self.0.get(k) }
-    pub fn insert(&mut self, k: TexKey, v: egui::TextureHandle) { self.0.insert(k, v); }
-    /// Drops the textures of the given kinds that are not in `keep`. The other kinds share this store and stay.
-    pub fn retain_kinds(&mut self, kinds: &[TileKind], keep: &HashSet<TexKey>) { self.0.retain(|k, _| !kinds.contains(&k.0) || keep.contains(k)); }
-}
-
-/// 지적 타일 `(z, x, y)` 별 텍스처 캐시.
-#[derive(Clone, Default)]
-pub struct CadastralCellCache(pub HashMap<CadKey, egui::TextureHandle>);
-
-impl std::fmt::Debug for CadastralCellCache {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CadastralCellCache").field("len", &self.0.len()).finish()
-    }
-}
-
-impl CadastralCellCache {
-    #[must_use]
-    pub fn get(&self, k: &CadKey) -> Option<&egui::TextureHandle> { self.0.get(k) }
-    pub fn insert(&mut self, k: CadKey, v: egui::TextureHandle) { self.0.insert(k, v); }
-    #[must_use]
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-    #[must_use]
-    pub fn len(&self) -> usize { self.0.len() }
-    pub fn retain_keys(&mut self, keep: &HashSet<CadKey>) { self.0.retain(|k, _| keep.contains(k)); }
-}
 
 /// Draws ready XYZ tiles, fills missing slots from other zoom levels in memory, and schedules
 /// missing tiles nearest to the view centre on `fetcher` (target/cpp-ref/src/app/MainWindow.cpp:514,526).
@@ -82,6 +43,7 @@ pub fn paint_basemap_tiles_with<M, F>(
     textures: &mut TileTextureCache,
     fetcher: &BasemapFetcher,
     tint: Color32,
+    lift: u8,
     mut make_job: M,
 ) -> usize
 where
@@ -131,6 +93,9 @@ where
             let k = (kind, z, tx, ty);
             if let Some(h) = textures.get(&k) {
                 paint_tile_mesh(painter, h.id(), &pts, FULL_UV, tint);
+                if lift > 0 {
+                    paint_tile_overlay(painter, &pts, Color32::from_white_alpha(lift));
+                }
                 used.insert(k);
                 painted += 1;
                 continue;
@@ -144,6 +109,7 @@ where
                 &pts,
                 BASEMAP_MAX_ZOOM,
                 tint,
+                lift,
                 |sz, sx, sy| {
                     let sk = (kind, sz, sx, sy);
                     textures.get(&sk).map(|h| {
@@ -194,6 +160,7 @@ pub(crate) fn paint_tile_stand_in(
     pts: &[Pos2],
     max_zoom: u8,
     tint: Color32,
+    lift: u8,
     mut use_tile: impl FnMut(u8, u32, u32) -> Option<egui::TextureId>,
 ) {
     for up in 1..=3_u8 {
@@ -207,6 +174,9 @@ pub(crate) fn paint_tile_stand_in(
             let v0 = (ty - (py << up)) as f32 * frac;
             let uv = Rect::from_min_size(Pos2::new(u0, v0), egui::vec2(frac, frac));
             paint_tile_mesh(painter, tex_id, pts, uv, tint);
+            if lift > 0 {
+                paint_tile_overlay(painter, pts, Color32::from_white_alpha(lift));
+            }
             return;
         }
     }
@@ -220,6 +190,9 @@ pub(crate) fn paint_tile_stand_in(
         };
         if let Some(cpts) = tile_mesh_points(view, params, rect, cz, cx, cy) {
             paint_tile_mesh(painter, tex_id, &cpts, FULL_UV, tint);
+            if lift > 0 {
+                paint_tile_overlay(painter, &cpts, Color32::from_white_alpha(lift));
+            }
         }
     }
 }
