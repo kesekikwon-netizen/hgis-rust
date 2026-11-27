@@ -58,7 +58,7 @@ pub(crate) fn dispatch(mut request: PrintRequest, raster: RasterInput, cancel: A
     let target = request.output.as_deref().map(std::path::absolute).transpose().map_err(|why| why.to_string())?;
     if let Some(target) = &target {
         if target.exists() {
-            return Err("Print output already exists; choose another file".to_owned());
+            return Err("같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.".to_owned());
         }
         let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let staged = parent.join(format!(".strata-print-{}.{}", uuid::Uuid::new_v4(), target.extension().and_then(|v| v.to_str()).unwrap_or("prn")));
@@ -73,7 +73,17 @@ pub(crate) fn dispatch(mut request: PrintRequest, raster: RasterInput, cancel: A
         }
         let path = files.directory.join(format!("tile-{index:04}.png"));
         files.pages.push(path.clone());
-        write_picture(&path, raster.region_mm(page.source_mm, (f64::from(request.dpi) * request.plan.ratio) as f32))?;
+        let scale = if request.plan.ratio.is_finite() && request.plan.ratio > 0.0 {
+            request.plan.ratio
+        } else {
+            1.0
+        };
+        let drawing_region = if request.plan.tiled {
+            page.source_mm.map(|v| v / scale)
+        } else {
+            page.source_mm
+        };
+        write_picture(&path, raster.region_mm(drawing_region, (f64::from(request.dpi) * scale) as f32))?;
     }
     let json = serde_json::to_vec(&Payload { version: 1, image: &files.image, request: &request, page_images: &files.pages }).map_err(|why| why.to_string())?;
     std::fs::write(&files.request, json).map_err(|why| why.to_string())?;
@@ -110,12 +120,20 @@ fn commit_output(staged: &Path, target: &Path, cancel: &AtomicBool) -> Result<()
             return Err("인쇄를 멈췄습니다. 이미 넘어간 쪽은 프린터에 따라 나올 수 있습니다.".to_owned());
         }
         if target.exists() {
-            return Err("Print output already exists; original file was preserved".to_owned());
+            return Err("같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.".to_owned());
         }
         if let Ok(meta) = std::fs::metadata(staged) {
             let stamp = (meta.len(), meta.modified().ok());
-            if meta.len() > 0 && stable == Some(stamp) && std::fs::rename(staged, target).is_ok() {
-                return Ok(());
+            if meta.len() > 0 && stable == Some(stamp) {
+                match std::fs::rename(staged, target) {
+                    Ok(()) => return Ok(()),
+                    Err(err)
+                        if err.kind() == std::io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(32 | 33)) => {}
+                    Err(err) => {
+                        return Err(format!("출력 파일을 저장하지 못했습니다: {err}"));
+                    }
+                }
             }
             stable = Some(stamp);
         }

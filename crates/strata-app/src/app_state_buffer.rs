@@ -17,7 +17,7 @@ fn is_polygon_table(t: &SurveyFileTable) -> bool {
 
 impl StrataAppState {
     /// resolveSourceLayer — 고른 범례 레이어가 쓸 수 있는 면 레이어면 그것, 아니면 보이는 조사구역, 아니면 처음 쓸 수 있는 조사구역.
-    fn buffer_source(&self) -> Option<&SurveyFileTable> {
+    pub(super) fn buffer_source(&self) -> Option<&SurveyFileTable> {
         let usable = |e: &LayerTreeEntry| -> Option<&SurveyFileTable> {
             if e.group != LegendGroup::SurveyData || e.layer_key.starts_with("user:buffer_") {
                 return None;
@@ -104,15 +104,27 @@ impl StrataAppState {
         }
     }
 
-    /// 버퍼 줄 「500m」·「1000m」 — runSiteBuffer500/1000. 주변유적 수는 유산 자료가 진짜가 되면 붙인다(C++ 은 그때만 센다).
+    /// 버퍼 줄 「500m」·「1000m」 — runSiteBuffer500/1000 (`MainWindowRibbon.cpp:816-839`).
     pub(crate) fn run_site_buffer(&mut self, meters: u32) {
         match self.add_distance_ring(meters) {
-            Ok(()) => self.show_status_message(format!("주변 {meters}m 경계를 그렸습니다")),
+            Ok(()) => {
+                let msg = match self.collect_nearby_heritage(Some(f64::from(meters))) {
+                    Ok(near) => format!(
+                        "주변 {meters}m 경계를 그렸습니다 — 포함 주변유적 {}곳 (「엑셀 내보내기」로 저장)",
+                        near.items.len()
+                    ),
+                    Err(_) => format!("주변 {meters}m 경계를 그렸습니다"),
+                };
+                self.show_status_message(msg);
+            }
             // C++ 은 알림 창(「주변유적경계」)이다 — 창이 생기기 전까지 상태줄에.
             Err(why) => self.show_status_message(format!("{meters}m 경계를 그리지 못했습니다. {why}")),
         }
     }
 }
+
+#[path = "app_state_buffer_excel.rs"]
+pub(crate) mod app_state_buffer_excel;
 
 #[cfg(test)]
 #[path = "app_state_buffer_tests.rs"]

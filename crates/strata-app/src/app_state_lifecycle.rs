@@ -134,6 +134,7 @@ impl StrataAppState {
     pub fn open_studio_tab(&mut self, tab: MainTab) {
         if tab == MainTab::Print {
             self.printing.ensure_catalog();
+            self.prepare_print_tab_open();
         } else if tab == MainTab::Paleo {
             self.paleo_3d.ensure_sample_initialized();
         }

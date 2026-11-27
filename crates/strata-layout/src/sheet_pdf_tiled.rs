@@ -13,6 +13,7 @@ use crate::sheet_pdf_vector::{append_runs, encode, font, sheet_runs_and_body, Ru
 
 #[path = "sheet_pdf_tiled_marks.rs"]
 mod marks;
+pub use marks::format_decimal_1;
 
 const TILED_CANCELLED: &str = "인쇄를 멈췄습니다.";
 
@@ -100,11 +101,11 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
             return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
         }
     }
-    for (index, page) in plan.pages.iter().enumerate() {
+    for page in plan.pages {
         if is_cancelled(cancel) {
             return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
         }
-        page_parts.push(marks::build_tile_page(doc, plan, index, page));
+        page_parts.push(marks::build_tile_page(doc, plan, page));
         done += 1;
         if !progress(done, total) || is_cancelled(cancel) {
             return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
@@ -199,3 +200,7 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
 #[cfg(test)]
 #[path = "sheet_pdf_tiled_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sheet_pdf_tiled_tests_b.rs"]
+mod tests_b;

@@ -9,8 +9,20 @@ const LABEL_BAND_MM: f64 = 6.0;
 const CHECK_BAR_MM: f64 = 50.0;
 const ELLIPSIS: char = '…';
 
-fn format_cm(mm: f64) -> String {
-    let text = format!("{:.1}", mm / 10.0);
+fn grid_sheet_number(plan: &TiledPdfPlan<'_>, page: &TiledPdfPage) -> u32 {
+    page.row * plan.cols.max(1) + page.col + 1
+}
+
+fn grid_total_sheets(plan: &TiledPdfPlan<'_>) -> u32 {
+    let grid = plan.rows.saturating_mul(plan.cols);
+    if grid > 0 { grid } else { u32::try_from(plan.pages.len()).unwrap_or(1) }
+}
+
+/// Formats `value` to 1 decimal place, stripping a trailing `.0`
+/// (`TilePrint.cpp:192`, `KaPrintDialog.cpp:64`).
+#[must_use]
+pub fn format_decimal_1(value: f64) -> String {
+    let text = format!("{value:.1}");
     text.strip_suffix(".0").unwrap_or(&text).to_owned()
 }
 
@@ -22,6 +34,9 @@ fn char_width_pt(ch: char, size_pt: f64, face: Option<&EmbeddedFace>) -> f64 {
 }
 
 fn elide_right(text: &str, size_pt: f64, max_w_pt: f64, face: Option<&EmbeddedFace>) -> String {
+    if !max_w_pt.is_finite() || max_w_pt <= 0.0 {
+        return String::new();
+    }
     let full: f64 = text.chars().map(|ch| char_width_pt(ch, size_pt, face)).sum();
     if full <= max_w_pt {
         return text.to_owned();
@@ -75,8 +90,8 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
         plan.pages.len(),
         plan.cols,
         plan.rows,
-        format_cm(out_w),
-        format_cm(out_h)
+        format_decimal_1(out_w / 10.0),
+        format_decimal_1(out_h / 10.0)
     );
     if !plan.paper_scale_text.is_empty() {
         summary.push_str(" · 종이 위 축척 ");
@@ -111,7 +126,7 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
         body.push_str(&format!("q {cx:.2} {cy:.2} {cw:.2} {ch:.2} re W n {draw_s:.6} 0 0 {draw_s:.6} {dx:.2} {dy:.2} cm /Fm0 Do Q\n"));
         let pen_w = mm_to_pdf_points(0.4);
         body.push_str(&format!("q {pen_w:.2} w 0.145 0.388 0.922 RG\n"));
-        for (i, tile) in plan.pages.iter().enumerate() {
+        for tile in plan.pages {
             let rx = ox + tile.source_mm[0] * k;
             let ry = oy + tile.source_mm[1] * k;
             let rw = tile.source_mm[2] * k;
@@ -124,7 +139,8 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
                 mm_to_pdf_points(rh)
             ));
             let num_mm = (rw.min(rh) * 0.3).clamp(4.0, 12.0);
-            text_at(&mut runs, paper_h, rx + rw * 0.5 - num_mm * 0.3, ry + (rh - num_mm) * 0.5, mm_to_pdf_points(num_mm), &(i + 1).to_string());
+            let sheet_no = grid_sheet_number(plan, tile);
+            text_at(&mut runs, paper_h, rx + rw * 0.5 - num_mm * 0.3, ry + (rh - num_mm) * 0.5, mm_to_pdf_points(num_mm), &sheet_no.to_string());
         }
         body.push_str("Q\n");
     }
@@ -135,7 +151,7 @@ pub(super) fn build_overview_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<
 }
 
 // target/cpp-ref/src/core/TilePrint.cpp:104-178, 435-454
-pub(super) fn build_tile_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<'_>, index: usize, page: &TiledPdfPage) -> (String, Vec<Run>) {
+pub(super) fn build_tile_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<'_>, page: &TiledPdfPage) -> (String, Vec<Run>) {
     let mut body = String::new();
     let mut runs = Vec::new();
     let paper_h = plan.paper_mm[1];
@@ -157,7 +173,7 @@ pub(super) fn build_tile_page(doc: &VectorSheetPdf<'_>, plan: &TiledPdfPlan<'_>,
     }
     if plan.marks {
         draw_cut_marks(&mut body, paper_h, plan, page);
-        draw_band(&mut body, &mut runs, paper_h, doc.title, plan, index, page);
+        draw_band(&mut body, &mut runs, paper_h, doc.title, plan, page);
     }
     (body, runs)
 }
@@ -190,7 +206,7 @@ fn draw_cut_marks(body: &mut String, paper_h: f64, plan: &TiledPdfPlan<'_>, page
     body.push_str("Q\n");
 }
 
-fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, plan: &TiledPdfPlan<'_>, index: usize, page: &TiledPdfPage) {
+fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, plan: &TiledPdfPlan<'_>, page: &TiledPdfPage) {
     let [tx, ty, cw, ch] = page.target_mm;
     let top = ty + ch + 0.6;
     let h = LABEL_BAND_MM - 0.6;
@@ -227,7 +243,9 @@ fn draw_band(body: &mut String, runs: &mut Vec<Run>, paper_h: f64, title: &str, 
         text_right = x0 - 3.0;
     }
     body.push_str("Q\n");
-    let mut text = format!("{}번 장 ({}행 {}열) / 전체 {}장", index + 1, page.row + 1, page.col + 1, plan.pages.len());
+    let sheet_no = grid_sheet_number(plan, page);
+    let total = grid_total_sheets(plan);
+    let mut text = format!("{sheet_no}번 장 ({}행 {}열) / 전체 {total}장", page.row + 1, page.col + 1);
     if !plan.paper_scale_text.is_empty() {
         text.push_str(" · 종이 위 축척 ");
         text.push_str(plan.paper_scale_text);

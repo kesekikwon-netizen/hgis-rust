@@ -93,13 +93,10 @@ impl StrataAppState {
         self.finish_vector_style(false);
         self.project_title = name.to_owned();
         self.layer_sets = Default::default();
-        self.drawing.stored_sheets.clear();
-        self.drawing.sheet_ask = None;
-        self.drawing.sheet_set_menu_open = false;
-        self.drawing.user_composed = false;
-        // Project-owned layout commands leave with the old survey (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:137-139).
-        self.drawing.undo = Default::default();
-        self.drawing.context_menu_pos = None;
+        // Project-owned drawing state and any active PDF job leave with the old survey
+        // (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:137-139).
+        self.drop_sheet_pdf();
+        self.drawing = crate::tab_drawing::DrawingTabState::default();
         self.survey_path = None;
         self.survey_tables.clear();
         // C++ newSurvey·openSurveyGpkg 의 m_editLayer = nullptr — 이전 조사의 그리기 대상을 남기지 않는다.
@@ -119,7 +116,6 @@ impl StrataAppState {
         self.drop_cadastral_run();
         self.drop_topographic_post();
         self.drop_heritage_run();
-        self.drop_sheet_pdf();
         (self.dem_look, self.dem_follow, self.dem_zoom_wanted) = Default::default();
         self.right_inspector = crate::right_inspector::RightInspectorState::new_default();
         self.home_map.scene = strata_canvas2d::painter_scene::MapSceneModel::default();

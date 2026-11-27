@@ -135,7 +135,8 @@ impl StrataAppState {
             return;
         }
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
-        if let Err(why) = self.printing.tiled_plan(paper_mm) {
+        let scale = f64::from(self.drawing.sheet.scale_denominator);
+        if let Err(why) = self.printing.filtered_tiled_plan(paper_mm, scale) {
             self.warn_field(FieldError::warn("나눈 장 PDF", "나눈 장을 PDF로 저장하지 못했습니다", &why, ""));
             return;
         }
@@ -157,7 +158,8 @@ impl StrataAppState {
 
     pub(crate) fn start_tiled_sheet_pdf(&mut self, target: PathBuf) -> Result<(), String> {
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
-        let plan = self.printing.tiled_plan(paper_mm)?;
+        let scale = f64::from(self.drawing.sheet.scale_denominator);
+        let plan = self.printing.filtered_tiled_plan(paper_mm, scale)?;
         let sheet_name = self.printing.paper.label_ko();
         let px_per_mm = self.drawing.screen_px_per_mm.unwrap_or(DESIGN_PX_PER_MM);
         let dpi = print_dpi(paper_mm).min(self.printing.dpi as f32);
@@ -228,6 +230,7 @@ impl StrataAppState {
         if let Some(tiled) = job.tiled {
             match ended {
                 Ok(_) => {
+                    self.save_print_settings_to_ini();
                     let pages = tiled.page_count();
                     self.printing.saved_tiles_notice = Some(format!(
                         "{pages}쪽을 저장했습니다.\n{}\n\n다른 PC나 출력소에서 찍을 때는 꼭 「실제 크기(100%)」로 찍으세요. 「용지에 맞춤」으로 찍으면 축척이 틀어집니다. 각 장 아래 5 cm 확인선을 자로 재어 확인할 수 있습니다.",

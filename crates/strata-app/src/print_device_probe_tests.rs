@@ -74,3 +74,50 @@ fn opt_in_virtual_pdf_file_output_of_the_actual_sheet() {
     assert!(bytes.starts_with(b"%PDF-") && bytes.windows(5).any(|v| v == b"%%EOF"), "unfinished virtual PDF");
     println!("VIRTUAL_FILE_ONLY_OK bytes={} actual_page_count=1", bytes.len());
 }
+
+#[test]
+fn managed_probe_renders_skipped_tiles_with_original_sheet_numbers() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let image_path = dir.path().join("sheet.png");
+    let rgb = vec![240u8; 400 * 300 * 3];
+    image::save_buffer(&image_path, &rgb, 400, 300, image::ColorType::Rgb8).expect("png");
+    let paper = DevicePaper {
+        name: "FAKE-A4".to_owned(),
+        width_mm: 210.0,
+        height_mm: 297.0,
+        portrait: [5.0, 5.0, 200.0, 287.0],
+        landscape: [5.0, 5.0, 287.0, 200.0],
+    };
+    let mut plan = build_plan(
+        [400.0, 300.0],
+        &paper,
+        PrintMode::Tiled { overlap_mm: 10.0, marks: true, overview: true },
+    )
+    .expect("plan");
+    let mut skipped = BTreeSet::new();
+    skipped.insert(1);
+    super::super::print_plan::apply_skipped(&mut plan, &skipped).expect("apply skipped");
+    assert_eq!(plan.pages.len(), 3);
+    assert!(!plan.overview);
+    assert_eq!(plan.pages[1].sheet_number, 3);
+    assert_eq!(plan.pages[1].total_sheets, 4);
+
+    let request = PrintRequest {
+        printer: "FAKE-NO-PHYSICAL-PRINTER".to_owned(),
+        title: "Skipped tiles".to_owned(),
+        paper,
+        plan,
+        drawing_mm: [400.0, 300.0],
+        dpi: 300,
+        output: None,
+    };
+    let request_path = dir.path().join("request.json");
+    let json = super::print_device_output::request_bytes(&request, &image_path).expect("json");
+    let json_text = std::str::from_utf8(&json).expect("utf8");
+    assert!(json_text.contains("\"sheet_number\":3") && json_text.contains("\"total_sheets\":4"));
+    std::fs::write(&request_path, &json).expect("write json");
+    let bytes = super::print_device_process::run("Probe", Some(&request_path), &AtomicBool::new(false))
+        .expect("probe run");
+    assert_eq!(validate_receipt(&request, &bytes).expect("receipt").pages, 3);
+}

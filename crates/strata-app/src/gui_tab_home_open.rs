@@ -74,8 +74,9 @@ impl StrataAppState {
         }
         self.left_layers.apply_default_basemaps();
         self.survey_path = Some(target.clone());
-        // The received maps it had when it was saved (survey_map_list.rs).
+        // The received maps and drawing sheets it had when it was saved (survey_map_list.rs, sheet_sidecar.rs).
         self.restore_survey_maps();
+        self.restore_survey_sheet_sidecar();
         // The survey area comes into view, as in the C++ open with its workspace (`MainWindowSession.cpp:
         // 186-188` zoomToProjectDataLayers, else all of Korea); owner 2026-11-15: 「모든도면은 조사구역이
         // 중심이되게하라」. The size of the map frame is known at the next map frame: the view is set there.

@@ -1,5 +1,6 @@
 //! Physical page planning, target/cpp-ref/src/core/TilePrint.cpp:261-338
 //! and default 5 mm margins, target/cpp-ref/src/app/KaPrintDialog.cpp:36,363-378.
+use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use strata_layout::sheet_composer::SheetPaperSize;
 
@@ -30,10 +31,13 @@ pub(crate) struct Page {
     pub target_mm: [f64; 4],
     pub row: u32,
     pub col: u32,
+    pub sheet_number: u32,
+    pub total_sheets: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PrintPlan {
+    pub tiled: bool,
     pub landscape: bool,
     pub paper_mm: [f64; 2],
     pub printable_mm: [f64; 4],
@@ -68,13 +72,24 @@ impl PrintPlan {
 }
 
 pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode) -> Result<PrintPlan, String> {
-    if drawing.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+    build_plan_scaled(drawing, paper, mode, 1.0)
+}
+
+pub(crate) fn build_plan_scaled(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode, scale: f64) -> Result<PrintPlan, String> {
+    if drawing.iter().any(|v| !v.is_finite() || *v <= 0.0) || !scale.is_finite() || scale <= 0.0 {
         return Err("도면이나 용지 크기를 알 수 없습니다.".to_owned());
     }
     match mode {
         PrintMode::Single => {
             let landscape = drawing[0] > drawing[1];
             let (paper_mm, printable) = paper.clamped_printable(landscape);
+            if paper_mm.iter().any(|v| !v.is_finite() || *v <= 0.0)
+                || printable.iter().any(|v| !v.is_finite())
+                || printable[2] <= 0.0
+                || printable[3] <= 0.0
+            {
+                return Err("도면이나 용지 크기를 알 수 없습니다.".to_owned());
+            }
             let actual = drawing[0] <= paper_mm[0] + 0.5 && drawing[1] <= paper_mm[1] + 0.5;
             let ratio = if actual { 1.0 } else { (printable[2] / drawing[0]).min(printable[3] / drawing[1]) };
             let size = drawing.map(|v| v * ratio);
@@ -93,6 +108,7 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
                 [printable[0] + (printable[2] - size[0]) * 0.5, printable[1] + (printable[3] - size[1]) * 0.5, size[0], size[1]]
             };
             Ok(PrintPlan {
+                tiled: false,
                 landscape,
                 paper_mm,
                 printable_mm: printable,
@@ -103,15 +119,15 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
                 cols: 1,
                 marks: false,
                 overview: false,
-                pages: vec![Page { source_mm: [0.0, 0.0, drawing[0], drawing[1]], target_mm, row: 0, col: 0 }],
+                pages: vec![Page { source_mm: [0.0, 0.0, drawing[0], drawing[1]], target_mm, row: 0, col: 0, sheet_number: 1, total_sheets: 1 }],
             })
         }
         PrintMode::Tiled { overlap_mm, marks, overview } => {
             if !overlap_mm.is_finite() || overlap_mm < 0.0 {
                 return Err("겹침과 여백이 용지보다 큽니다. 겹침을 줄여 주세요.".to_owned());
             }
-            let portrait = tiled(drawing, paper, false, overlap_mm, marks, overview);
-            let landscape = tiled(drawing, paper, true, overlap_mm, marks, overview);
+            let portrait = tiled(drawing, paper, false, overlap_mm, marks, overview, scale);
+            let landscape = tiled(drawing, paper, true, overlap_mm, marks, overview, scale);
             match (portrait, landscape) {
                 (Ok(a), Ok(b)) => Ok(if b.pages.len() < a.pages.len() { b } else { a }),
                 (Ok(plan), Err(_)) | (Err(_), Ok(plan)) => Ok(plan),
@@ -119,6 +135,32 @@ pub(crate) fn build_plan(drawing: [f64; 2], paper: &DevicePaper, mode: PrintMode
             }
         }
     }
+}
+
+/// Filters skipped 0-based tile indices out of `plan` idempotently by original `sheet_number`,
+/// automatically turning `overview` off when any sheet is skipped (`KaPrintDialog.cpp:403-406`).
+/// Returns `Err` if all tiles would be skipped.
+pub(crate) fn apply_skipped(plan: &mut PrintPlan, skipped: &BTreeSet<usize>) -> Result<(), String> {
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    let filtered: Vec<Page> = plan
+        .pages
+        .iter()
+        .filter(|page| {
+            usize::try_from(page.sheet_number.saturating_sub(1))
+                .map_or(true, |orig_idx| !skipped.contains(&orig_idx))
+        })
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        return Err("찍을 장을 하나 이상 고르세요.".to_owned());
+    }
+    if filtered.len() < plan.pages.len() {
+        plan.pages = filtered;
+        plan.overview = false;
+    }
+    Ok(())
 }
 
 impl DevicePaper {
@@ -156,19 +198,21 @@ impl DevicePaper {
 }
 
 // C++ sheetsAlong and bestPlan, target/cpp-ref/src/core/TilePrint.cpp:39-42,261-310. O(rows * cols).
-fn tiled(drawing: [f64; 2], paper: &DevicePaper, landscape: bool, overlap: f64, marks: bool, overview: bool) -> Result<PrintPlan, String> {
+fn tiled(drawing: [f64; 2], paper: &DevicePaper, landscape: bool, overlap: f64, marks: bool, overview: bool, scale: f64) -> Result<PrintPlan, String> {
     let (paper_mm, printable) = paper.clamped_printable(landscape);
     let content = [printable[2], printable[3] - if marks { LABEL_BAND_MM } else { 0.0 }];
     if content.iter().any(|v| !v.is_finite() || *v <= overlap + 1.0) {
         return Err("겹침과 여백이 용지보다 큽니다. 겹침을 줄여 주세요.".to_owned());
     }
+    let output = [drawing[0] * scale, drawing[1] * scale];
     let along = |length: f64, side: f64| if length <= side + 1e-6 { 1.0 } else { ((length - overlap) / (side - overlap) - 1e-9).ceil() };
-    let counts = [along(drawing[0], content[0]), along(drawing[1], content[1])];
+    let counts = [along(output[0], content[0]), along(output[1], content[1])];
     if counts[0] * counts[1] > 10_000.0 {
         return Err("인쇄 장수가 너무 많습니다.".to_owned());
     }
     let [cols, rows] = counts.map(|v| v as u32);
     let mut pages = Vec::with_capacity((cols * rows) as usize);
+    let total = cols * rows;
     for row in 0..rows {
         for col in 0..cols {
             pages.push(Page {
@@ -176,10 +220,12 @@ fn tiled(drawing: [f64; 2], paper: &DevicePaper, landscape: bool, overlap: f64, 
                 target_mm: [printable[0], printable[1], content[0], content[1]],
                 row,
                 col,
+                sheet_number: row * cols + col + 1,
+                total_sheets: total,
             });
         }
     }
-    Ok(PrintPlan { landscape, paper_mm, printable_mm: printable, ratio: 1.0, edge_may_clip: false, overlap_mm: overlap, rows, cols, marks, overview, pages })
+    Ok(PrintPlan { tiled: true, landscape, paper_mm, printable_mm: printable, ratio: scale, edge_may_clip: false, overlap_mm: overlap, rows, cols, marks, overview, pages })
 }
 
 #[cfg(test)]
