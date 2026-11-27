@@ -169,3 +169,23 @@ fn test_measure_tool_azimuth_0_90_270_and_unit_formatting_1500m_25000m2() {
         "X: 198,421.35m\nY: 541,208.92m\nEL: 45.32m"
     );
 }
+
+#[test]
+fn cad_session_sets_snap_marker_only_on_actual_hit() {
+    let mut cad = CadSessionController::default();
+    let mut scene = MapSceneModel::default();
+    let refs = vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]];
+
+    // Hit near (10, 0) sets snap_marker_world
+    cad.on_left_click_with_refs([10.5, 0.2], MapToolKind::Measure, &mut scene, &refs, 0.5);
+    assert_eq!(scene.snap_marker_world, Some([10.0, 0.0]));
+
+    // Miss far away clears snap_marker_world
+    cad.on_left_click_with_refs([500.0, 500.0], MapToolKind::Measure, &mut scene, &refs, 0.5);
+    assert_eq!(scene.snap_marker_world, None, "miss must clear snap_marker_world");
+
+    // Disabled snap clears snap_marker_world even right on a vertex
+    cad.snap_enabled = false;
+    cad.on_left_click_with_refs([10.0, 0.0], MapToolKind::Measure, &mut scene, &refs, 0.5);
+    assert_eq!(scene.snap_marker_world, None, "disabled snap must not set snap_marker_world");
+}

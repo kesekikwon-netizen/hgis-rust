@@ -108,8 +108,9 @@ impl StrataAppState {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
             }
         }
+        let parcel = self.poll_parcel_copy_key(ctx);
         if paper_requested { crate::modal_paper_account::paper_keyboard_entry(ctx); }
-        let pending = pending.with_history(self, ctx, history);
+        let pending = pending.with_history(self, ctx, history).with_parcel(parcel);
         if open_requested {
             self.open_survey_file_dialog();
         }

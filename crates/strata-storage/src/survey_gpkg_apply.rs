@@ -97,10 +97,111 @@ fn insert(conn: &Connection, t: &str, info: &TableInfo, fid: Option<i64>, geom: 
         .map_err(|e| e.to_string())
 }
 
+fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
+    let n: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(n > 0)
+}
+
+fn ensure_srs_row(conn: &Connection, srs_id: u32) -> Result<(), String> {
+    let has: i64 = conn
+        .query_row("SELECT count(*) FROM gpkg_spatial_ref_sys WHERE srs_id = ?1", [srs_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if has > 0 {
+        return Ok(());
+    }
+    let (name, wkt) = match srs_id {
+        5186 => ("KGD2002 / Central Belt 2010", crate::survey_gpkg_ddl::WKT_5186),
+        5187 => ("KGD2002 / East Belt 2010", crate::survey_gpkg_ddl::WKT_5187),
+        _ => return Err(format!("알 수 없는 좌표계 EPSG:{srs_id} 입니다.")),
+    };
+    conn.execute(
+        "INSERT INTO gpkg_spatial_ref_sys VALUES (?1, ?2, 'EPSG', ?2, ?3, NULL)",
+        rusqlite::params![name, srs_id, wkt],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+fn create_missing_table(conn: &Connection, t: &SurveyFileTable) -> Result<(), String> {
+    let srs_id = u32::try_from(t.srs_id).ok().filter(|&s| s > 0).ok_or_else(|| format!("알 수 없는 좌표계 EPSG:{}", t.srs_id))?;
+    ensure_srs_row(conn, srs_id)?;
+    let has_ext = table_exists(conn, "gpkg_extensions")?;
+    let has_ogr = table_exists(conn, "gpkg_ogr_contents")?;
+    let geom = if t.geometry_type.is_empty() { "POLYGON" } else { t.geometry_type.as_str() };
+    let mut cols = String::new();
+    for (name, ty) in &t.columns {
+        if name.eq_ignore_ascii_case("fid") || name.eq_ignore_ascii_case("geom") || name.eq_ignore_ascii_case("geometry") {
+            continue;
+        }
+        let upper = ty.to_ascii_uppercase();
+        let decl = if upper.contains("REAL") || upper.contains("DOUB") || upper.contains("FLOA") {
+            "REAL"
+        } else if upper.contains("INT") {
+            "INTEGER"
+        } else {
+            "TEXT"
+        };
+        cols.push_str(&format!(", {} {decl}", q(name)));
+    }
+    let tbl_q = q(&t.table);
+    let tbl_lit = t.table.replace('\'', "''");
+    let g = format!("rtree_{}_geom", t.table);
+    let g_q = q(&g);
+    let ins = r#"VALUES (NEW."fid",ST_MinX(NEW."geom"), ST_MaxX(NEW."geom"),ST_MinY(NEW."geom"), ST_MaxY(NEW."geom"));"#;
+    let mut sql = format!(
+        "CREATE TABLE {tbl_q} (\"fid\" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, \"geom\" {geom}{cols});\n\
+         INSERT INTO gpkg_contents (table_name, data_type, identifier, description, srs_id) VALUES ('{tbl_lit}', 'features', '{tbl_lit}', '', {srs_id});\n\
+         INSERT INTO gpkg_geometry_columns VALUES ('{tbl_lit}', 'geom', '{geom}', {srs_id}, 0, 0);\n"
+    );
+    if !has_ext {
+        sql.push_str(crate::survey_gpkg_ddl::GPKG_EXTENSIONS_DDL);
+    }
+    sql.push_str(&format!(
+        "INSERT INTO gpkg_extensions VALUES ('{tbl_lit}', 'geom', 'gpkg_rtree_index', 'http://www.geopackage.org/spec120/#extension_rtree', 'write-only');\n\
+         CREATE VIRTUAL TABLE {g_q} USING rtree(id, minx, maxx, miny, maxy);\n\
+         CREATE TRIGGER {} AFTER INSERT ON {tbl_q} WHEN (new.\"geom\" NOT NULL AND NOT ST_IsEmpty(NEW.\"geom\")) BEGIN INSERT OR REPLACE INTO {g_q} {ins} END;\n\
+         CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) AND (OLD.\"geom\" NOTNULL AND NOT ST_IsEmpty(OLD.\"geom\")) BEGIN UPDATE {g_q} SET minx = ST_MinX(NEW.\"geom\"), maxx = ST_MaxX(NEW.\"geom\"),miny = ST_MinY(NEW.\"geom\"), maxy = ST_MaxY(NEW.\"geom\") WHERE id = NEW.\"fid\";END;\n\
+         CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) AND (OLD.\"geom\" ISNULL OR ST_IsEmpty(OLD.\"geom\")) BEGIN INSERT INTO {g_q} {ins} END;\n\
+         CREATE TRIGGER {} AFTER UPDATE OF \"geom\" ON {tbl_q} WHEN OLD.\"fid\" = NEW.\"fid\" AND (NEW.\"geom\" ISNULL OR ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; END;\n\
+         CREATE TRIGGER {} AFTER UPDATE ON {tbl_q} WHEN OLD.\"fid\" != NEW.\"fid\" AND (NEW.\"geom\" NOTNULL AND NOT ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; INSERT OR REPLACE INTO {g_q} {ins} END;\n\
+         CREATE TRIGGER {} AFTER UPDATE ON {tbl_q} WHEN OLD.\"fid\" != NEW.\"fid\" AND (NEW.\"geom\" ISNULL OR ST_IsEmpty(NEW.\"geom\")) BEGIN DELETE FROM {g_q} WHERE id IN (OLD.\"fid\", NEW.\"fid\"); END;\n\
+         CREATE TRIGGER {} AFTER DELETE ON {tbl_q} WHEN old.\"geom\" NOT NULL BEGIN DELETE FROM {g_q} WHERE id = OLD.\"fid\"; END;\n",
+        q(&format!("{g}_insert")),
+        q(&format!("{g}_update6")),
+        q(&format!("{g}_update7")),
+        q(&format!("{g}_update2")),
+        q(&format!("{g}_update5")),
+        q(&format!("{g}_update4")),
+        q(&format!("{g}_delete")),
+    ));
+    if has_ogr {
+        sql.push_str(&format!(
+            "INSERT INTO gpkg_ogr_contents VALUES ('{tbl_lit}', 0);\n\
+             CREATE TRIGGER {} AFTER INSERT ON {tbl_q} BEGIN UPDATE gpkg_ogr_contents SET feature_count = feature_count + 1 WHERE lower(table_name) = lower('{tbl_lit}'); END;\n\
+             CREATE TRIGGER {} AFTER DELETE ON {tbl_q} BEGIN UPDATE gpkg_ogr_contents SET feature_count = feature_count - 1 WHERE lower(table_name) = lower('{tbl_lit}'); END;\n",
+            q(&format!("trigger_insert_feature_count_{}", t.table)),
+            q(&format!("trigger_delete_feature_count_{}", t.table)),
+        ));
+    }
+    conn.execute_batch(&sql).map_err(|e| e.to_string())
+}
+
 /// 표 하나의 편집을 쓴다. 쓴 뒤 그 표에 있어야 할 도형 수를 돌려준다(확인용).
-pub(crate) fn apply_table_edits(conn: &Connection, t: &SurveyFileTable) -> Result<usize, String> {
-    if t.layer.features.as_slice() == t.baseline.as_slice() {
-        return Ok(t.baseline.len());
+/// 표가 파일에 아직 없고 도형도 비어 있으면 표를 만들지 않고 `Ok(None)` 을 돌려준다.
+pub(crate) fn apply_table_edits(conn: &Connection, t: &SurveyFileTable) -> Result<Option<usize>, String> {
+    if !table_exists(conn, &t.table)? {
+        if t.layer.features.is_empty() && t.baseline.is_empty() {
+            return Ok(None);
+        }
+        create_missing_table(conn, t)?;
+    } else if t.layer.features.as_slice() == t.baseline.as_slice() {
+        return Ok(Some(t.baseline.len()));
     }
     let info = table_info(conn, &t.table)?;
     let baseline: BTreeMap<i64, &FeatureRecord> = t.baseline.iter().map(|f| (f.fid, f)).collect();
@@ -164,5 +265,9 @@ pub(crate) fn apply_table_edits(conn: &Connection, t: &SurveyFileTable) -> Resul
         )
         .map_err(|e| e.to_string())?;
     }
-    Ok(expected)
+    Ok(Some(expected))
 }
+
+#[cfg(test)]
+#[path = "survey_gpkg_apply_resolve_tests.rs"]
+mod resolve_tests;

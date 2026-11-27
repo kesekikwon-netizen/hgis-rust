@@ -26,15 +26,30 @@ impl StrataAppState {
     /// The pointer of 「도형선택」 on bare map. `true` while a box is drawn and in the frame it is let go: the map
     /// does not pan then.
     pub(crate) fn handle_select_box(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) -> bool {
-        if self.active_tool != MapToolKind::Select || self.modal_window_open() || self.home_map.held_vertex.is_some() {
+        if self.active_tool != MapToolKind::Select || self.modal_window_open() || self.modals.active.is_some() || self.home_map.held_vertex.is_some() {
             self.home_map.select_box = None;
             return false;
         }
-        let (pressed, down, at, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.shift));
-        if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
-            self.home_map.select_box = Some(SelectBox { from: at, to: at, moved: false });
+        let (pressed, down, at, shift, focused, escape) = ui.input(|i| {
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.interact_pos(),
+                i.modifiers.shift,
+                i.focused,
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if focused && !escape {
+            if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
+                self.home_map.select_box = Some(SelectBox { from: at, to: at, moved: false });
+            }
         }
         let Some(mut drawn) = self.home_map.select_box.take() else { return false };
+        // PERF-15(1): cancel in-flight selection box drag on focus loss (Alt+Tab) or Escape without selecting.
+        if !focused || escape {
+            return true;
+        }
         if let Some(at) = at {
             drawn.to = at;
             drawn.moved |= (at.x - drawn.from.x).abs() + (at.y - drawn.from.y).abs() > CLICK_SLOP_PX;
@@ -74,7 +89,8 @@ impl StrataAppState {
             let Some(corners) = carried else { continue };
             let min = [corners.iter().map(|c| c[0]).fold(f64::INFINITY, f64::min), corners.iter().map(|c| c[1]).fold(f64::INFINITY, f64::min)];
             let max = [corners.iter().map(|c| c[0]).fold(f64::NEG_INFINITY, f64::max), corners.iter().map(|c| c[1]).fold(f64::NEG_INFINITY, f64::max)];
-            for f in &t.layer.features {
+            for idx in self.feature_bbox_cache.candidate_indices(t, min, max) {
+                let Some(f) = t.layer.features.get(idx) else { continue };
                 let Ok(parts) = wkt_to_parts(&f.wkt_geom) else { continue };
                 let (mut polygons, mut lines, mut points) = (Vec::new(), Vec::new(), Vec::new());
                 for part in parts {

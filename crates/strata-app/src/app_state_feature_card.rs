@@ -96,6 +96,9 @@ impl StrataAppState {
             return false;
         }
         let Some(c) = self.home_map.card.clone() else { return false };
+        if !self.is_editable_survey_layer_key(&c.table) {
+            return false;
+        }
         let Some(idx) = self.survey_tables.iter().position(|t| t.table == c.table) else { return false };
         match card_value(&self.survey_tables[idx], c.fid, field, text) {
             Ok(None) => false,

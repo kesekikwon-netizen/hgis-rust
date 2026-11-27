@@ -17,7 +17,11 @@ impl StrataAppState {
     // Route canvas presses and double-clicks to polygon, line, and point capture
     // (target/cpp-ref/src/app/KaCaptureMapTool.cpp:260-314).
     pub(crate) fn handle_polygon_capture_input(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) -> bool {
-        if !self.capture_active() {
+        if !self.capture_active()
+            || !self.map_rendering_enabled
+            || self.modals.active.is_some()
+            || self.modal_window_open()
+        {
             return false;
         }
         let presses_id = response.id.with("ka_capture_presses");
@@ -37,7 +41,8 @@ impl StrataAppState {
                         let (_, last) = d.get_temp::<Presses>(presses_id).unwrap_or_default();
                         d.insert_temp(presses_id, (last, Some(pos)));
                     });
-                    self.sketch_press(s2w(rect, &self.home_map.viewport, pos));
+                    let snapped = self.resolve_map_snap_point(s2w(rect, &self.home_map.viewport, pos));
+                    self.sketch_press(snapped);
                 }
             }
         }
@@ -46,31 +51,35 @@ impl StrataAppState {
             let (prev, last) = ui.data(|d| d.get_temp::<Presses>(presses_id).unwrap_or_default());
             let same_spot = matches!((prev, last), (Some(a), Some(b)) if a.distance(b) <= 4.0);
             if let (true, Some(pos)) = (same_spot, response.interact_pointer_pos()) {
-                self.sketch_double_click(s2w(rect, &self.home_map.viewport, pos));
+                let snapped = self.resolve_map_snap_point(s2w(rect, &self.home_map.viewport, pos));
+                self.sketch_double_click(snapped);
             }
         }
         true
     }
 
-    // Paint capture rubberband: closed with fill for >= 3 polygon points, open polyline without fill for lines
-    // (target/cpp-ref/src/app/KaCaptureMapTool.cpp:192-217).
+    // Paint capture rubberband and snap hit marker (target/cpp-ref/src/app/KaCaptureMapTool.cpp:120-217).
     pub(crate) fn paint_polygon_sketch(&self, p: &egui::Painter, rect: Rect, cursor: Option<Pos2>) {
-        if !self.capture_active() || self.draw_sketch.points.is_empty() {
+        if !self.capture_active() {
             return;
         }
         let vp = &self.home_map.viewport;
-        let mut pts: Vec<Pos2> = self.draw_sketch.points.iter().map(|xy| w2s(rect, vp, *xy)).collect();
-        if let Some(c) = cursor.filter(|c| rect.contains(*c)) {
-            pts.push(c);
+        if !self.draw_sketch.points.is_empty() {
+            let mut pts: Vec<Pos2> = self.draw_sketch.points.iter().map(|xy| w2s(rect, vp, *xy)).collect();
+            if let Some(c) = cursor.filter(|c| rect.contains(*c)) {
+                let tip = self.home_map.snap_hit.map_or(c, |h| w2s(rect, vp, h.point));
+                pts.push(tip);
+            }
+            let closed = self.polygon_capture_active() && pts.len() >= 3;
+            if closed {
+                p.add(fill_mesh(std::slice::from_ref(&pts), Color32::from_rgba_unmultiplied(30, 103, 198, 80)));
+            }
+            for (width, color) in [(5.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), (3.0, Color32::from_rgb(30, 103, 198))] {
+                let stroke = Stroke::new(width, color);
+                p.add(if closed { egui::Shape::closed_line(pts.clone(), stroke) } else { egui::Shape::line(pts.clone(), stroke) });
+            }
         }
-        let closed = self.polygon_capture_active() && pts.len() >= 3;
-        if closed {
-            p.add(fill_mesh(std::slice::from_ref(&pts), Color32::from_rgba_unmultiplied(30, 103, 198, 80)));
-        }
-        for (width, color) in [(5.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), (3.0, Color32::from_rgb(30, 103, 198))] {
-            let stroke = Stroke::new(width, color);
-            p.add(if closed { egui::Shape::closed_line(pts.clone(), stroke) } else { egui::Shape::line(pts.clone(), stroke) });
-        }
+        self.paint_map_snap_marker(p, rect);
     }
 }
 
@@ -85,21 +94,31 @@ impl StrataAppState {
 
     fn paint_one_selected_shape(&self, p: &egui::Painter, rect: Rect, table: &str, fid: i64) {
         use strata_storage::wkb_codec::WkbGeometry;
+        let sel = Color32::from_rgba_unmultiplied(255, 235, 59, 45);
+        let vp = &self.home_map.viewport;
+        let to = |pts: &[[f64; 2]]| pts.iter().map(|xy| w2s(rect, vp, *xy)).collect::<Vec<Pos2>>();
+        if table == crate::ref_vector::cadastral::CADASTRAL_KEY && !self.survey_tables.iter().any(|t| t.table == table) {
+            if let Some(rings) = self.cadastral_parcel_rings(fid) {
+                let screen: Vec<Vec<Pos2>> = rings.iter().map(|r| to(r)).collect();
+                p.add(fill_mesh(&screen, sel));
+            }
+            return;
+        }
         let fid = &fid;
         let Some(t) = self.survey_tables.iter().find(|t| t.table == table) else { return };
         let Some(f) = t.layer.features.iter().find(|f| f.fid == *fid) else { return };
         let Ok(parts) = strata_storage::gpkg_wkt::wkt_to_parts(&f.wkt_geom) else { return };
         let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
-        let parts = match u32::try_from(t.srs_id).ok().filter(|s| *s > 0 && *s != work) {
-            Some(src) => match strata_engine::Transformer::new(src, work).ok().and_then(|tr| crate::checklist_state_geometry::moved(&parts, &tr)) {
+        let Ok(src) = u32::try_from(t.srs_id).map(|s| (s > 0).then_some(s)) else { return };
+        let Some(src) = src else { return };
+        let parts = if src == work {
+            parts
+        } else {
+            match strata_engine::Transformer::new(src, work).ok().and_then(|tr| crate::checklist_state_geometry::moved(&parts, &tr)) {
                 Some(moved) => moved,
                 None => return,
-            },
-            None => parts,
+            }
         };
-        let sel = Color32::from_rgba_unmultiplied(255, 235, 59, 45);
-        let vp = &self.home_map.viewport;
-        let to = |pts: &[[f64; 2]]| pts.iter().map(|xy| w2s(rect, vp, *xy)).collect::<Vec<Pos2>>();
         for part in &parts {
             match part {
                 WkbGeometry::Polygon(rings) => {

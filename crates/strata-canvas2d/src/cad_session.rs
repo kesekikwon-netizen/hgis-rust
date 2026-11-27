@@ -42,18 +42,45 @@ impl CadSessionController {
 
     #[must_use]
     pub fn snap_world_point(world_xy: [f64; 2], scene: &MapSceneModel, tol_m: f64) -> [f64; 2] {
-        let mut best = world_xy;
+        Self::snap_world_point_hit(world_xy, scene, &[], tol_m).unwrap_or(world_xy)
+    }
+
+    #[must_use]
+    fn snap_world_point_hit(
+        world_xy: [f64; 2],
+        scene: &MapSceneModel,
+        extra_rings: &[Vec<[f64; 2]>],
+        tol_m: f64,
+    ) -> Option<[f64; 2]> {
+        let mut best: Option<[f64; 2]> = None;
         let mut best_d = tol_m;
         for item in &scene.polygons {
             for &pt in &item.world_pts {
                 let d = (pt[0] - world_xy[0]).hypot(pt[1] - world_xy[1]);
                 if d < best_d {
                     best_d = d;
-                    best = pt;
+                    best = Some(pt);
+                }
+            }
+        }
+        for ring in extra_rings {
+            for &pt in ring {
+                let d = (pt[0] - world_xy[0]).hypot(pt[1] - world_xy[1]);
+                if d < best_d {
+                    best_d = d;
+                    best = Some(pt);
                 }
             }
         }
         best
+    }
+
+    /// Append one pre-resolved measure point without re-snapping; sets `snap_marker_world`
+    /// only when snap is enabled and an actual snap hit occurred (`KaMeasureMapTool.cpp:192-239`).
+    pub fn push_measure_point(&mut self, pt: [f64; 2], snapped: bool, scene: &mut MapSceneModel) {
+        scene.snap_marker_world = (self.snap_enabled && snapped).then_some(pt);
+        scene.active_rubberband.push(pt);
+        self.recompute_measure(&scene.active_rubberband);
     }
 
     pub fn on_left_click(
@@ -113,12 +140,13 @@ impl CadSessionController {
             0.0
         };
         let snap_rings = self.snap_rings_for(scene, extra_rings, current_layer_key);
-        let snapped = if self.snap_enabled {
-            Self::snap_world_point_with_rings(world_xy, scene, &snap_rings, tol_m)
+        let snap_hit = if self.snap_enabled {
+            Self::snap_world_point_hit(world_xy, scene, &snap_rings, tol_m)
         } else {
-            world_xy
+            None
         };
-        scene.snap_marker_world = Some(snapped);
+        let snapped = snap_hit.unwrap_or(world_xy);
+        scene.snap_marker_world = snap_hit;
         match tool {
             MapToolKind::DrawPolygon | MapToolKind::DrawLine => {
                 if self.snap_enabled && self.snap_trace_enabled {
@@ -174,21 +202,7 @@ impl CadSessionController {
         extra_rings: &[Vec<[f64; 2]>],
         tol_m: f64,
     ) -> [f64; 2] {
-        let mut best = Self::snap_world_point(world_xy, scene, tol_m);
-        let mut best_d = (best[0] - world_xy[0]).hypot(best[1] - world_xy[1]);
-        if best == world_xy {
-            best_d = tol_m;
-        }
-        for ring in extra_rings {
-            for &pt in ring {
-                let d = (pt[0] - world_xy[0]).hypot(pt[1] - world_xy[1]);
-                if d < best_d {
-                    best_d = d;
-                    best = pt;
-                }
-            }
-        }
-        best
+        Self::snap_world_point_hit(world_xy, scene, extra_rings, tol_m).unwrap_or(world_xy)
     }
 
     pub fn on_right_click(&mut self, tool: MapToolKind, scene: &mut MapSceneModel) -> bool {

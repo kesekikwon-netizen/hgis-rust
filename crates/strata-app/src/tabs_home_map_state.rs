@@ -99,6 +99,12 @@ pub struct HomeMapTabState {
     pub scene: MapSceneModel,
     pub selected_sido_idx: usize,
     pub cad: CadSessionController,
+    /// Active live snap hit (capture or measure) — `None` on miss or snap disabled.
+    pub(crate) snap_hit: Option<crate::gui_tab_map::map_snap::MapSnapHit>,
+    /// Copied cadastral parcels for Ctrl+C / Ctrl+V (`KaParcelCopyKeys.cpp`).
+    pub(crate) parcel_clipboard: Vec<crate::app_state::parcel_clipboard::CopiedParcel>,
+    pub(crate) parcel_copy_held: bool,
+    pub(crate) parcel_paste_held: bool,
     pub active_basemap: BasemapSource,
     pub basemap_opacity: f32,
     pub basemap_brightness: f32,
@@ -170,6 +176,10 @@ impl Default for HomeMapTabState {
             scene: MapSceneModel::default(),
             selected_sido_idx: 0,
             cad: CadSessionController::default(),
+            snap_hit: None,
+            parcel_clipboard: Vec::new(),
+            parcel_copy_held: false,
+            parcel_paste_held: false,
             active_basemap: BasemapSource::VworldSatellite,
             basemap_opacity: HGIS_BASEMAP_DEFAULT_OPACITY,
             basemap_brightness: HGIS_BASEMAP_DEFAULT_BRIGHTNESS,
@@ -215,22 +225,21 @@ impl HomeMapTabState {
     #[must_use]
     pub fn snap_reference_rings(&self, around_xy: [f64; 2], radius_m: f64) -> Vec<Vec<[f64; 2]>> {
         let r_sq = radius_m * radius_m;
-        let mut out = Vec::new();
-        for p in &self.real_survey.cadastral_parcels {
-            if p.ring.first().is_some_and(|pt| {
+        let near = |ring: &[[f64; 2]]| {
+            ring.iter().any(|pt| {
                 let dx = pt[0] - around_xy[0];
                 let dy = pt[1] - around_xy[1];
                 dx * dx + dy * dy <= r_sq
-            }) {
+            })
+        };
+        let mut out = Vec::new();
+        for p in &self.real_survey.cadastral_parcels {
+            if near(&p.ring) {
                 out.push(p.ring.clone());
             }
         }
         for h in &self.real_survey.heritage_polys {
-            if h.ring.first().is_some_and(|pt| {
-                let dx = pt[0] - around_xy[0];
-                let dy = pt[1] - around_xy[1];
-                dx * dx + dy * dy <= r_sq
-            }) {
+            if near(&h.ring) {
                 out.push(h.ring.clone());
             }
         }

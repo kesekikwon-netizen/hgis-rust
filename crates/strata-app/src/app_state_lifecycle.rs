@@ -109,6 +109,7 @@ impl StrataAppState {
             submit_parent_override: None,
             convert_5179_target_override: None,
             trench_place_job: None,
+            feature_bbox_cache: crate::app_state::feature_bbox::FeatureBboxCache::default(),
         };
         // C++ `MainWindow.cpp:1493-1507` ensureStartupViewReady — 지도 탭을 처음 볼 때 한반도 전체.
         app.home_map.zoom_to_korea(app.work_crs);

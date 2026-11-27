@@ -140,6 +140,9 @@ impl StrataAppState {
         }
         let (mut done, mut count): (Vec<String>, usize) = (Vec::new(), 0);
         for key in keys {
+            if !self.is_editable_survey_layer_key(key) {
+                continue;
+            }
             let fids: Vec<i64> = shapes.iter().filter(|(table, _)| table == key).map(|(_, fid)| *fid).collect();
             let table = self.survey_tables.iter_mut().find(|t| t.table == *key);
             if table.and_then(|t| t.layer.change_add_delete(&[], Vec::new(), &fids)).is_some() {

@@ -48,6 +48,8 @@ pub(crate) mod app_state_save_before;
 pub(crate) mod survey_map_list;
 #[path = "user_files.rs"]
 pub(crate) mod user_files;
+#[path = "feature_bbox.rs"]
+pub(crate) mod feature_bbox;
 #[path = "picture_layers.rs"]
 pub(crate) mod picture_layers;
 #[path = "app_state_snap_lines.rs"]
@@ -70,6 +72,10 @@ mod dlg_user_error;
 pub(crate) mod drawn_erase;
 #[path = "shapefile_encoding.rs"]
 mod shapefile_encoding;
+#[path = "parcel_clipboard.rs"]
+pub(crate) mod parcel_clipboard;
+#[path = "parcel_copy_keys.rs"]
+pub(crate) mod parcel_copy_keys;
 
 pub use app_state_types::*;
 
@@ -215,6 +221,8 @@ pub struct StrataAppState {
     pub(crate) convert_5179_target_override: Option<std::path::PathBuf>,
     /// Background 「구역에 깔기」 search (`KaTrenchDialogPlan.cpp:121`).
     pub(crate) trench_place_job: Option<crate::trench_place::TrenchPlaceJob>,
+    /// Per-table feature bbox cache keyed by `FeatureSnapshot` revision (PERF-16(1)).
+    pub(crate) feature_bbox_cache: feature_bbox::FeatureBboxCache,
 }
 
 #[cfg(test)]

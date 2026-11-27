@@ -95,11 +95,15 @@ impl StrataAppState {
             for &v in &active_pts {
                 p.circle_filled(v, 4.0, Color32::from_rgb(214, 78, 22));
             }
-            active_pts.push(w2s(rect, vp, self.home_map.cursor_world_xy));
+            let tip_world = self.home_map.snap_hit.map_or(self.home_map.cursor_world_xy, |h| h.point);
+            active_pts.push(w2s(rect, vp, tip_world));
             p.add(egui::Shape::line(
                 active_pts,
                 Stroke::new(2.2, Color32::from_rgb(214, 78, 22)),
             ));
+        }
+        if self.active_tool == strata_canvas2d::map_tools::MapToolKind::Measure {
+            self.paint_map_snap_marker(p, rect);
         }
     }
 }

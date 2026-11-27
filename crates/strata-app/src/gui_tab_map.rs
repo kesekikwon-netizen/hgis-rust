@@ -51,6 +51,10 @@ pub(crate) mod gui_tab_map_vertex;
 pub(crate) mod gui_tab_map_select_box;
 #[path = "gui_tab_map_undo.rs"]
 mod gui_tab_map_undo;
+#[path = "map_snap.rs"]
+pub(crate) mod map_snap;
+#[path = "status_bar_snap_chip.rs"]
+mod status_bar_snap_chip;
 
 pub use gui_tab_map_consts::*;
 pub use gui_tab_map_format::*;
@@ -60,3 +64,19 @@ pub use gui_tab_map_grid::paint_projected_grid;
 #[cfg(test)]
 #[path = "gui_tab_map_tests.rs"]
 mod tests_measure_hud;
+
+#[cfg(test)]
+#[path = "map_snap_tests.rs"]
+mod map_snap_tests;
+
+#[cfg(test)]
+#[path = "status_bar_snap_render_tests.rs"]
+mod status_bar_snap_render_tests;
+
+#[cfg(test)]
+#[path = "parcel_copy_tests.rs"]
+mod parcel_copy_tests;
+
+#[cfg(test)]
+#[path = "map_ux_perf_tests.rs"]
+mod map_ux_perf_tests;
