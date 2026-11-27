@@ -66,7 +66,8 @@ impl StrataAppState {
                 ActiveModalDialog::PaperSetup
                     | ActiveModalDialog::About
                     | ActiveModalDialog::PdfPreparing
-            ) && !self.modal_window_open()
+                    | ActiveModalDialog::VectorStyle
+            ) && !self.non_search_overlay_modal_open()
                 && !self.app_popup_menu_open()
                 && !self.ribbon.app_bar.address_popup_open
                 && !ctx.memory(|m| m.any_popup_open())
@@ -141,9 +142,9 @@ impl StrataAppState {
             Some(EscapeAction::AlignPoint)
         } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && self.capture_active() {
             Some(EscapeAction::Capture)
-        } else if self.home_map.active_vertex.is_some() {
+        } else if !ctx.wants_keyboard_input() && self.home_map.active_vertex.is_some() {
             Some(EscapeAction::Vertex)
-        } else if self.home_map.inline_rename.is_none() {
+        } else if !ctx.wants_keyboard_input() && self.home_map.inline_rename.is_none() {
             Some(EscapeAction::Tool)
         } else {
             None
@@ -164,7 +165,7 @@ impl PendingCanvasInput {
         if let Some(kind) = self.modal_escape {
             // Recheck the owner after window-specific input (target/cpp-ref/src/app/KaPaperDialog.cpp:184-194).
             if app.modals.active == Some(kind)
-                && !app.modal_window_open()
+                && !app.non_search_overlay_modal_open()
                 && !app.app_popup_menu_open()
                 && !app.ribbon.app_bar.address_popup_open
                 && !ctx.memory(|m| m.any_popup_open())
@@ -173,6 +174,7 @@ impl PendingCanvasInput {
                 app.modals.active = None;
                 if kind == ActiveModalDialog::ExportSubmitPackage {
                     app.submit_phase = None;
+                    app.modals.submit_result_banner = None;
                 }
                 ctx.request_repaint();
             }
@@ -185,6 +187,7 @@ impl PendingCanvasInput {
             || app.modal_window_open()
             || app.modals.active.is_some()
             || app.app_popup_menu_open()
+            || app.ribbon.app_bar.address_popup_open
         {
             return;
         }
@@ -237,6 +240,7 @@ impl PendingCanvasInput {
             || app.modal_window_open()
             || app.modals.active.is_some()
             || app.app_popup_menu_open()
+            || app.ribbon.app_bar.address_popup_open
         {
             return;
         }

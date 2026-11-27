@@ -11,9 +11,13 @@ impl StrataAppState {
             ui.spacing_mut().interact_size.y = 30.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                // Consume canvas keys once after the shared menu bar so earlier groups do not
+                // strip Key::Enter/Backspace before the "기타" search TextEdit runs (egui 0.31.1 menu.rs:379).
+                let bar_was_open = egui::menu::BarState::load(ui.ctx(), ui.id()).is_some();
+                let mut any_clicked = false;
                 for (group, items) in UX_RIBBON_GROUPS {
                     let mut paper_opened = false;
-                    let group_response = crate::gui_shell::native_menu_button(ui, group, |ui| {
+                    let group_response = ui.menu_button(group, |ui| {
                         ui.set_min_width(190.0);
                         for &label in items {
                             let deferred = super::gui_ribbon_draw::deferred_ribbon_tooltip(label);
@@ -46,18 +50,23 @@ impl StrataAppState {
                                 ui.close_menu();
                             }
                             let search = ui.add_sized([190.0, 30.0], egui::TextEdit::singleline(&mut self.ribbon.app_bar.query).hint_text("주소·지번 찾기"));
-                            if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &search);
+                            if search.lost_focus() && crate::ime_guard::enter_confirmed(ui.ctx()) {
                                 self.run_app_bar_search();
                                 ui.close_menu();
                             }
                         }
                     });
+                    any_clicked |= group_response.response.clicked();
                     if items.contains(&"도면") {
                         crate::modal_paper_account::note_paper_trigger(ui.ctx(), crate::modal_paper_account::PaperTrigger::Ribbon, group_response.response.rect, paper_opened);
                     }
                     if self.ribbon.sub_tool_label().is_some_and(|label| items.contains(&label)) {
                         self.ribbon.sub_toolbar_origin = Some(group_response.response.rect);
                     }
+                }
+                if bar_was_open || any_clicked {
+                    crate::gui_shell::consume_canvas_keys(ui);
                 }
             });
         });

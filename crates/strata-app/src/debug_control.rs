@@ -7,9 +7,20 @@ use crate::dialogs_modal::ActiveModalDialog;
 use crate::ribbon::SubToolsMode;
 use crate::right_inspector::InspectorCardTab;
 
+pub(crate) fn debug_remote_enabled() -> bool {
+    std::env::var("KA_HGIS_DEBUG_REMOTE").is_ok_and(|v| v.trim() == "1")
+}
+
 impl StrataAppState {
     /// 외부 디버거·검증 스크립트가 `TEMP/ka_hgis_debug_cmd.txt`를 통해 실행 중인 Rust 앱의 15개 화면·모달·도구를 즉시 제어한다.
     pub(crate) fn poll_debug_remote_commands(&mut self, ctx: &egui::Context) {
+        self.poll_debug_remote_commands_when(ctx, debug_remote_enabled());
+    }
+
+    pub(crate) fn poll_debug_remote_commands_when(&mut self, ctx: &egui::Context, enabled: bool) {
+        if !enabled {
+            return;
+        }
         ctx.request_repaint_after(Duration::from_millis(200));
         let cmd_path = std::env::temp_dir().join("ka_hgis_debug_cmd.txt");
         let Ok(raw) = std::fs::read_to_string(&cmd_path) else {
@@ -133,6 +144,10 @@ impl StrataAppState {
                 }
                 "modal:none" => {
                     self.modals.active = None;
+                    self.submit_phase = None;
+                    self.modals.submit_result_banner = None;
+                    self.ribbon.app_bar.search_results_modal.clear();
+                    self.ribbon.app_bar.search_error_modal = None;
                 }
                 "subtool:draw" => {
                     self.active_tab = MainTab::Map;

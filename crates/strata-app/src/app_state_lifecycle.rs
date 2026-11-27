@@ -133,6 +133,8 @@ impl StrataAppState {
     pub fn open_studio_tab(&mut self, tab: MainTab) {
         if tab == MainTab::Print {
             self.printing.ensure_catalog();
+        } else if tab == MainTab::Paleo {
+            self.paleo_3d.ensure_sample_initialized();
         }
         if matches!(tab, MainTab::Drawing | MainTab::Print | MainTab::Paleo | MainTab::Terrain3d) && !self.open_studio_tabs.contains(&tab) {
             self.open_studio_tabs.push(tab);

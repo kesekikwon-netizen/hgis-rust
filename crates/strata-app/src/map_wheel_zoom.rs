@@ -51,37 +51,8 @@ impl StrataAppState {
     /// `ka_download_gauge_popup`, and egui-memory-only ComboBox/popup widgets.
     #[must_use]
     pub(crate) fn map_wheel_block_reason(&self) -> Option<WheelBlockReason> {
-        let modal_dialog = self.modals.active.is_some_and(|kind| match kind {
-            ActiveModalDialog::NewSurvey
-            | ActiveModalDialog::SurveyContour
-            | ActiveModalDialog::AccountSettings
-            | ActiveModalDialog::ExportSubmitPackage
-            | ActiveModalDialog::PaperSetup
-            | ActiveModalDialog::HeritageRegionSelect
-            | ActiveModalDialog::PaleoSourceDownload
-            | ActiveModalDialog::PdfPreparing
-            | ActiveModalDialog::ControlPoint
-            | ActiveModalDialog::SurveyArea
-            | ActiveModalDialog::LineColor
-            | ActiveModalDialog::VectorStyle
-            | ActiveModalDialog::CadastralStyle
-            | ActiveModalDialog::About => true,
-            ActiveModalDialog::NgiiTopoDownload
-            | ActiveModalDialog::HeritageBrowser
-            | ActiveModalDialog::CadastralDownload
-            | ActiveModalDialog::DemDownload
-            | ActiveModalDialog::DemClass
-            | ActiveModalDialog::ReferenceStatus
-            | ActiveModalDialog::TrenchGenerator
-            | ActiveModalDialog::TopographicImport
-            | ActiveModalDialog::CadImportNotice => false,
-        });
-        if modal_dialog
-            || self.modal_window_open()
-            || self.close_prompt_open
-            || !self.ribbon.app_bar.search_results_modal.is_empty()
-            || self.ribbon.app_bar.search_error_modal.is_some()
-        {
+        let modal_dialog = self.modals.active.is_some_and(ActiveModalDialog::is_blocking_modal);
+        if modal_dialog || self.modal_window_open() {
             return Some(WheelBlockReason::ModalDialog);
         }
         if self.app_popup_menu_open() {

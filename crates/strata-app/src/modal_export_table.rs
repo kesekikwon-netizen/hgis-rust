@@ -19,12 +19,13 @@ pub(crate) fn row_buttons(r: &strata_check_export::checklist_engine::CheckResult
 pub(crate) fn paint_export_submit_table(
     app: &mut StrataAppState,
     ui: &mut egui::Ui,
-    _open: &mut bool,
     modal_w: f32,
-    err_cnt: usize,
-    results: &[strata_check_export::checklist_engine::CheckResult],
-    status_txt: &str,
+    table_max_h: f32,
+    snap: &crate::modal_export::ChecklistSnapshot,
 ) {
+    let err_cnt = snap.err_cnt;
+    let results = snap.results.as_slice();
+    let status_txt = snap.status_txt.as_str();
         // KaSubmitDialog.cpp:58 — 헤더 ("항목", "고치는 법", "위치 보기")
         egui::Frame::NONE
             .fill(Color32::from_rgb(232, 229, 220))
@@ -47,7 +48,7 @@ pub(crate) fn paint_export_submit_table(
 
         // KaSubmitDialog.cpp:153-225 — 27개 JSON 규칙 순서대로 전체 표시 + 규칙별 [위치 보기] 버튼
         egui::ScrollArea::vertical()
-            .max_height(280.0)
+            .max_height(table_max_h)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (idx, r) in results.iter().enumerate() {

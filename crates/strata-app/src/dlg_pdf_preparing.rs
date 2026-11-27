@@ -57,5 +57,5 @@ pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context
             None => app.modals.active = None,
         }
     }
-    ctx.request_repaint();
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
 }

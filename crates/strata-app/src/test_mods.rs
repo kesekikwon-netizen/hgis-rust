@@ -17,3 +17,11 @@ mod ui_responsive_actions_tests;
 
 #[path = "vector_style_ui_tests.rs"]
 mod vector_style_ui_tests;
+#[path = "w1_perf_tests.rs"]
+mod w1_perf_tests;
+#[path = "w1_modal_ime_tests.rs"]
+mod w1_modal_ime_tests;
+#[path = "w1_modal_ime_tests_b.rs"]
+mod w1_modal_ime_tests_b;
+#[path = "w1_export_status_crs_tests.rs"]
+mod w1_export_status_crs_tests;

@@ -90,7 +90,8 @@ impl StrataAppState {
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 64.0).max(20.0);
                     let address = ui.add_sized([width, 32.0], egui::TextEdit::singleline(&mut self.explorer.address).hint_text("경로"));
-                    let enter = address.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &address);
+                    let enter = (address.has_focus() || address.lost_focus()) && crate::ime_guard::enter_confirmed(ui.ctx());
                     if ui.add_sized([56.0, 32.0], Button::new("열기")).clicked() || enter {
                         self.open_explorer_address();
                     }
@@ -163,7 +164,9 @@ impl StrataAppState {
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 56.0).max(20.0);
                 let address = ui.add_sized([width, 32.0], egui::TextEdit::singleline(&mut self.explorer.address).hint_text("경로"));
-                if ui.add_sized([48.0, 32.0], Button::new("열기")).clicked() || (address.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &address);
+                let enter = (address.has_focus() || address.lost_focus()) && crate::ime_guard::enter_confirmed(ui.ctx());
+                if ui.add_sized([48.0, 32.0], Button::new("열기")).clicked() || enter {
                     self.open_explorer_address();
                     ui.close_menu();
                 }

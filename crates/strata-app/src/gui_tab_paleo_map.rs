@@ -22,30 +22,46 @@ impl StrataAppState {
             let painter = ui.painter_at(map_rect);
             painter.rect_filled(map_rect, 4.0, Color32::from_rgb(242, 240, 234));
 
-            if let Some(ref out) = self.paleo_3d.last_paleo_output {
+            if let Some(out) = self.paleo_3d.last_paleo_output() {
                 let w = out.transform.width;
                 let h = out.transform.height;
                 if w > 0 && h > 0 && out.paleo_rgba_buffer.len() >= w * h * 4 {
-                    let rgba = paleo_preview_rgba(
-                        &out.paleo_rgba_buffer,
-                        &out.paleo_class_grid,
-                        w,
-                        h,
+                    let want_key = (
+                        self.paleo_3d.paleo_preview_revision,
                         self.paleo_3d.show_imhof_slope_overlay,
+                        [w, h],
                     );
-                    let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
-                    let tex = ctx.load_texture(
-                        "paleo_7class_map_preview",
-                        img,
-                        egui::TextureOptions::NEAREST,
-                    );
+                    if self.paleo_3d.map_preview_texture.key != Some(want_key)
+                        || self.paleo_3d.map_preview_texture.handle.is_none()
+                    {
+                        let rgba = paleo_preview_rgba(
+                            &out.paleo_rgba_buffer,
+                            &out.paleo_class_grid,
+                            w,
+                            h,
+                            self.paleo_3d.show_imhof_slope_overlay,
+                        );
+                        let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                        let tex = ctx.load_texture(
+                            "paleo_7class_map_preview",
+                            img,
+                            egui::TextureOptions::NEAREST,
+                        );
+                        self.paleo_3d.map_preview_texture.key = Some(want_key);
+                        self.paleo_3d.map_preview_texture.handle = Some(tex);
+                    }
+                    let Some(out) = self.paleo_3d.last_paleo_output() else {
+                        return;
+                    };
                     let inner_map = map_rect.shrink(4.0);
-                    painter.image(
-                        tex.id(),
-                        inner_map,
-                        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
+                    if let Some(tex) = self.paleo_3d.map_preview_texture.handle.as_ref() {
+                        painter.image(
+                            tex.id(),
+                            inner_map,
+                            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
                     painter.rect_stroke(
                         inner_map,
                         2.0,
@@ -54,8 +70,8 @@ impl StrataAppState {
                     );
 
                     // 월드 좌표 -> map_rect 화면 좌표 변환 클로저
-                    let map_w_m = (w as f64) * out.transform.cell_size;
-                    let map_h_m = (h as f64) * out.transform.cell_size;
+                    let map_w_m = ((w as f64) * out.transform.cell_size).max(f64::EPSILON);
+                    let map_h_m = ((h as f64) * out.transform.cell_size).max(f64::EPSILON);
                     let world_to_screen = |wx: f64, wy: f64| -> Pos2 {
                         let u = ((wx - out.transform.origin_x) / map_w_m).clamp(0.02, 0.98) as f32;
                         let v = ((out.transform.origin_y - wy) / map_h_m).clamp(0.05, 0.95) as f32;

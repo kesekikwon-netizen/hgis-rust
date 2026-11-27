@@ -130,6 +130,81 @@ impl StrataAppState {
         self.home_map.draw_guide_message = Some(text.into());
     }
 
+    /// Home tab left status line (`C-02`): prefers active status hint or guide message over the default prompt.
+    #[must_use]
+    pub(crate) fn home_status_text(&self) -> &str {
+        if !self.status_bar_hint.trim().is_empty() {
+            return &self.status_bar_hint;
+        }
+        self.home_map
+            .draw_guide_message
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("먼저 「새 조사」로 오늘 현장을 만드세요.")
+    }
+
+    /// Switches work CRS (`EPSG:5187` <-> `EPSG:5186`) atomically, reprojecting viewport center,
+    /// cursor coordinate, and `distance_rings` through PROJ (`M-01`).
+    pub(crate) fn switch_work_crs(&mut self, target: strata_types::crs::WorkCrs) {
+        if self.work_crs == target {
+            return;
+        }
+        let from_epsg = self.work_crs.epsg_code();
+        let to_epsg = target.epsg_code();
+        let Ok(tr) = strata_engine::Transformer::new(from_epsg, to_epsg) else {
+            return;
+        };
+        let Ok(new_center) = tr.transform(self.home_map.viewport.center_xy) else {
+            return;
+        };
+        if !new_center[0].is_finite() || !new_center[1].is_finite() {
+            return;
+        }
+        let new_cursor = if self.home_map.cursor_seen {
+            let Ok(pt) = tr.transform(self.home_map.cursor_world_xy) else {
+                return;
+            };
+            if !pt[0].is_finite() || !pt[1].is_finite() {
+                return;
+            }
+            Some(pt)
+        } else {
+            None
+        };
+        let mut new_rings = self.home_map.real_survey.distance_rings.clone();
+        for ring in new_rings.values_mut() {
+            if ring.crs == target {
+                continue;
+            }
+            let Ok(ring_tr) = strata_engine::Transformer::new(ring.crs.epsg_code(), to_epsg) else {
+                return;
+            };
+            for line in &mut ring.lines {
+                let Ok(moved) = ring_tr.transform_all(line) else {
+                    return;
+                };
+                if !moved.iter().flatten().all(|v| v.is_finite()) {
+                    return;
+                }
+                *line = moved;
+            }
+            let Ok(moved_labels) = ring_tr.transform_all(&ring.labels) else {
+                return;
+            };
+            if !moved_labels.iter().flatten().all(|v| v.is_finite()) {
+                return;
+            }
+            ring.labels = moved_labels;
+            ring.crs = target;
+        }
+        self.work_crs = target;
+        self.home_map.viewport.center_xy = new_center;
+        if let Some(pt) = new_cursor {
+            self.home_map.cursor_world_xy = pt;
+        }
+        self.home_map.real_survey.distance_rings = new_rings;
+    }
+
     /// `stopCaptureTool`(MainWindowEditing.cpp:274-285) — 이동 도구로, 그리던 점은 지운다.
     pub(crate) fn stop_capture_tool(&mut self) {
         self.active_tool = strata_canvas2d::map_tools::MapToolKind::Pan;

@@ -56,7 +56,8 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
                 ui.spacing_mut().item_spacing.x = 2.0;
                 frame.show(ui, |ui| {
                     let edit = egui::TextEdit::singleline(&mut row.text).id(id).hint_text(placeholder_for(&row.field)).desired_width(width - BOX_PAD - 26.0).frame(false);
-                    ui.add(edit).on_hover_text(placeholder_for(&row.field));
+                    let resp = ui.add(edit).on_hover_text(placeholder_for(&row.field));
+                    crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
                 });
                 let button = ui.add(egui::Button::new("").min_size(Vec2::new(24.0, 24.0)));
                 let c = button.rect.center();
@@ -87,11 +88,13 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
                     edit = edit.font(FontId::new(13.0, FontFamily::Monospace)).horizontal_align(egui::Align::Max).desired_width(width - BOX_PAD - 18.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.add(edit);
+                        let resp = ui.add(edit);
+                        crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
                         ui.label(RichText::new("m").size(12.0).color(MUTED));
                     });
                 } else {
-                    ui.add(edit.desired_width(width - BOX_PAD));
+                    let resp = ui.add(edit.desired_width(width - BOX_PAD));
+                    crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
                 }
             });
         }
@@ -113,11 +116,10 @@ impl StrataAppState {
     /// 열려 있으면 그린다.
     pub(crate) fn render_feature_record(&mut self, ctx: &egui::Context) {
         let Some(mut form) = self.home_map.feature_record.clone() else { return };
-        let (mut save, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         let list_open = ctx.memory(|m| m.any_popup_open());
-        save &= form.keys_armed && !list_open;
-        cancel &= form.keys_armed && !list_open;
+        let was_armed = form.keys_armed;
         form.keys_armed = true;
+        let (mut save, mut cancel) = (false, false);
         let mut lines_focus = false;
         let room = (ctx.screen_rect().height() - 180.0).max(200.0);
         egui::Window::new(form.title())
@@ -159,7 +161,12 @@ impl StrataAppState {
                 });
             });
         // 비고(여러 줄) 안의 Enter 는 줄바꿈이다(QPlainTextEdit 이 먹는다).
-        save &= !lines_focus || !ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        if was_armed && !list_open {
+            cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            if !lines_focus {
+                save |= crate::ime_guard::enter_confirmed(ctx);
+            }
+        }
         self.home_map.feature_record = Some(form);
         if cancel {
             self.cancel_feature_record();

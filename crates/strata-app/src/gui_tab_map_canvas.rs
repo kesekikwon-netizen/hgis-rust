@@ -74,34 +74,37 @@ impl StrataAppState {
         self.apply_pending_align_view(ctx);
         let flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp)) };
         let rail_guide = self.map_guide_band_spec(flags).is_some();
-        let rail_pointer = self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
+        let modal_blocks = self.modal_window_open();
+        let rail_pointer = !modal_blocks && self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
-        if !rail_pointer && response.is_pointer_button_down_on() {
+        if !rail_pointer && !modal_blocks && response.is_pointer_button_down_on() {
             self.home_map.legend_focus = false;
         }
 
         // C++ 은 그리기 줄을 열어도 도구가 이동 그대로다 — 그릴 대상을 눌러야 그리기 도구가 켜진다.
         let effective_tool = self.active_tool;
-        let capture = rail_pointer || self.handle_align_map_input(ui, &response, rect);
+        let capture = rail_pointer || modal_blocks || self.handle_align_map_input(ui, &response, rect);
         let capture = capture || self.handle_polygon_capture_input(ui, &response, rect);
         // A held handle of the selected shape: the map does not pan and the click selects nothing new.
         let capture = capture || self.handle_vertex_handles(ui, &response, rect);
         // A drag on bare map in 「도형선택」 draws the selection box.
         let capture = capture || self.handle_select_box(ui, &response, rect);
 
-        if let Some(hp) = response.hover_pos() {
-            self.home_map.cursor_world_xy = s2w(rect, &self.home_map.viewport, hp);
-            self.home_map.cursor_seen = true;
-            if matches!(
-                effective_tool,
-                MapToolKind::DrawPolygon | MapToolKind::DrawLine | MapToolKind::PlacePoint
-            ) {
-                self.home_map.update_cursor_snap_preview();
-            } else {
-                self.home_map.cad.preview_markers_world.clear();
+        if !modal_blocks && !rail_pointer {
+            if let Some(hp) = response.hover_pos() {
+                self.home_map.cursor_world_xy = s2w(rect, &self.home_map.viewport, hp);
+                self.home_map.cursor_seen = true;
+                if matches!(
+                    effective_tool,
+                    MapToolKind::DrawPolygon | MapToolKind::DrawLine | MapToolKind::PlacePoint
+                ) {
+                    self.home_map.update_cursor_snap_preview();
+                } else {
+                    self.home_map.cad.preview_markers_world.clear();
+                }
             }
         }
-        if !rail_pointer && response.hovered() {
+        if !modal_blocks && !rail_pointer && response.hovered() {
             crate::map_wheel_zoom::apply_map_wheel_zoom(
                 ui,
                 rect,
@@ -110,15 +113,14 @@ impl StrataAppState {
                 &mut self.home_map.viewport,
             );
         }
-        let capture_owns_drag = (capture || self.modal_window_open())
-            && response.dragged_by(egui::PointerButton::Primary);
-        if response.dragged() && !capture_owns_drag && !rail_pointer {
+        let capture_owns_drag = capture && response.dragged_by(egui::PointerButton::Primary);
+        if !modal_blocks && response.dragged() && !capture_owns_drag && !rail_pointer {
             let d = response.drag_delta();
             self.home_map
                 .viewport
                 .pan_by_pixels(f64::from(d.x), f64::from(d.y));
         }
-        if !capture && !self.modal_window_open() && response.clicked() {
+        if !capture && !modal_blocks && response.clicked() {
             if let Some(cp) = response.interact_pointer_pos() {
                 let wxy = s2w(rect, &self.home_map.viewport, cp);
                 match effective_tool {
@@ -215,7 +217,7 @@ impl StrataAppState {
                 }
             }
         }
-        if !capture && !self.modal_window_open() && response.secondary_clicked() {
+        if !capture && !modal_blocks && response.secondary_clicked() {
             // Suppress context menu while a drawing or measure tool is active
             // (target/cpp-ref/src/app/MainWindowContextMenus.cpp:163-166).
             let drawing_tool = matches!(
@@ -275,6 +277,6 @@ impl StrataAppState {
         self.render_merge_ask(ctx);
         self.paint_polygon_sketch(&p, rect, response.hover_pos());
         self.paint_align_marks(&p, rect);
-        self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide);
+        ui.add_enabled_ui(!modal_blocks, |ui| self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide));
     }
 }

@@ -147,7 +147,9 @@ impl StrataAppState {
                 } else {
                     MADE_WITHOUT_PDF
                 };
-                self.show_status_message(format!("{msg}\n제출 꾸러미: {}", native(&path)));
+                let full = format!("{msg}\n제출 꾸러미: {}", native(&path));
+                self.modals.submit_result_banner = Some(Ok(full.clone()));
+                self.show_status_message(full);
                 Ok(path)
             }
             Err(err) => self.fail_submit_package(err),
@@ -157,6 +159,7 @@ impl StrataAppState {
     /// Surfaces submit package failure on both the status bar and the existing `KaUserError` window
     /// (`KaSubmitFlow.cpp:175-178`).
     fn fail_submit_package(&mut self, err: String) -> Result<PathBuf, String> {
+        self.modals.submit_result_banner = Some(Err(err.clone()));
         self.show_status_message(err.clone());
         self.warn_field(crate::app_state::user_error::FieldError::warn(
             "검수·제출",

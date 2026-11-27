@@ -55,7 +55,6 @@ impl StrataAppState {
             ui.set_width((ctx.screen_rect().width() - 64.0).min(400.0));
             ui.spacing_mut().interact_size.y = 30.0;
             ui.heading("레이어 세트");
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             match &mut question.request {
                 Request::Name(text) => {
                     ui.label("세트 이름 (예: 유구 배치, 지형·지적 중첩)");
@@ -63,7 +62,8 @@ impl StrataAppState {
                     if question.focus {
                         edit.request_focus();
                     }
-                    accept |= enter && (edit.has_focus() || edit.lost_focus());
+                    crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &edit);
+                    accept |= crate::ime_guard::enter_confirmed(ui.ctx()) && (edit.has_focus() || edit.lost_focus());
                 }
                 Request::Replace(name) => {
                     ui.label(format!("「{name}」 세트가 이미 있습니다. 지금 켜짐 상태로 바꿀까요?"));
@@ -72,6 +72,7 @@ impl StrataAppState {
                     ui.label(format!("「{name}」 세트를 지울까요? 레이어는 그대로입니다."));
                 }
             }
+            let enter = crate::ime_guard::enter_confirmed(ui.ctx());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let yes = ui.add_sized(Vec2::new(88.0, 32.0), egui::Button::new(if name_stage { "확인" } else { "예" }));

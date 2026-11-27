@@ -35,8 +35,12 @@ pub(crate) fn paint_export_submit_footer(
     // KaSubmitDialog.cpp:85-105 — 하단 버튼 행 (다시 검수 / 레이어 5179 변환… / 제출 꾸러미 만들기… / 닫기)
     ui.horizontal(|ui| {
         if ui.add(secondary_button("다시 검수", 82.0, true)).clicked() {
-            app.home_map.draw_guide_message = Some(status_txt.to_owned());
+            app.modals.checklist_recheck_nonce = app.modals.checklist_recheck_nonce.wrapping_add(1);
+            app.modals.submit_result_banner = None;
+            let refreshed = crate::modal_export::cached_checklist_snapshot(app);
+            app.home_map.draw_guide_message = Some(refreshed.status_txt.clone());
         }
+        let _ = status_txt;
         // KaSubmitDialog.cpp:89-91, 139-145 — 선택된 벡터 레이어만 PROJ로 EPSG:5179 SHP 저장.
         let convert_layer = app.convert_layer_name();
         let convert_enabled = convert_layer.is_some();
@@ -59,6 +63,8 @@ pub(crate) fn paint_export_submit_footer(
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.add(secondary_button("닫기", 68.0, true)).clicked() {
+                app.submit_phase = None;
+                app.modals.submit_result_banner = None;
                 app.modals.active = None;
             }
             let export_btn = egui::Button::new(

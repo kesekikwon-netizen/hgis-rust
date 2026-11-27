@@ -66,7 +66,8 @@ impl StrataAppState {
                     Stroke::new(1.6, ink),
                 );
             }
-            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
+            if resp.lost_focus() && crate::ime_guard::enter_confirmed(ui.ctx()) {
                 self.run_app_bar_search();
             }
             let (reg_rect, reg_resp) =

@@ -105,7 +105,7 @@ impl StrataAppState {
                     ui.strong("7대 고지형 분류 체계 및 유적 잠재력");
                     let mut class_counts = [0usize; 8];
                     let mut total_cells = 0usize;
-                    if let Some(ref out) = self.paleo_3d.last_paleo_output {
+                    if let Some(out) = self.paleo_3d.last_paleo_output() {
                         total_cells = out.paleo_class_grid.len().max(1);
                         for &c in &out.paleo_class_grid {
                             let idx = c as usize;
@@ -169,8 +169,7 @@ impl StrataAppState {
                     );
                     let mut summary = self
                         .paleo_3d
-                        .last_paleo_output
-                        .as_ref()
+                        .last_paleo_output()
                         .map_or_else(
                             || "분석 실행 버튼을 누르면 판독 요약이 생성됩니다.".to_owned(),
                             |o| {
