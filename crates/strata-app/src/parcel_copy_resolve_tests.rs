@@ -246,6 +246,7 @@ fn copy_survey_table_cadastral_uses_own_layer_label_visibility() {
         group: LegendGroup::Cadastral,
         visible: true,
         opacity: 1.0,
+        brightness: 0.0,
         read_only: true,
         snap_enabled: true,
         feature_count: 1,

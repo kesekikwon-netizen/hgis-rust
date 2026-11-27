@@ -9,6 +9,8 @@ pub struct LayerTreeEntry {
     pub group: LegendGroup,
     pub visible: bool,
     pub opacity: f32,
+    /// Per-layer brightness in `[-1.0, 1.0]` (`0.0` = neutral, C++ `QgsBrightnessContrastFilter`).
+    pub brightness: f32,
     pub read_only: bool,
     pub snap_enabled: bool,
     pub feature_count: usize,
@@ -46,6 +48,7 @@ impl LeftLayerPanel {
             group: LegendGroup::SurveyData,
             visible: true,
             opacity: 1.0,
+            brightness: 0.0,
             read_only: false,
             snap_enabled: true,
             feature_count: 0,
@@ -66,6 +69,7 @@ impl LeftLayerPanel {
             group: LegendGroup::Cadastral,
             visible: true,
             opacity: 0.75,
+            brightness: 0.0,
             read_only: true,
             snap_enabled: false, // VWorld 지적 그림 스냅 제외 규칙
             feature_count: 0,
@@ -98,6 +102,7 @@ impl LeftLayerPanel {
             group: LegendGroup::Basemap,
             visible: true,
             opacity,
+            brightness: 0.0,
             read_only: true,
             snap_enabled: false, // 배경지도 그림에는 스냅하지 않는다
             feature_count: 0,

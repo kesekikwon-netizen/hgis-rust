@@ -51,6 +51,13 @@ impl StrataAppState {
             .map_or(self.home_map.real_survey.layer_opacity, |i| self.left_layers.entries[i].opacity)
     }
 
+    /// What the 밝기 rail shows for the selected row in slider units (`0.0..=1.0`, `0.5` = neutral).
+    pub(crate) fn rail_brightness(&self, title: &str) -> f32 {
+        self.legend_row_index(title).map_or(self.home_map.real_survey.layer_brightness, |i| {
+            (self.left_layers.entries[i].brightness * 0.5 + 0.5).clamp(0.0, 1.0)
+        })
+    }
+
     /// Brightness exists for a raster. On the drawing card a picture is one even when its title is not 위성
     /// (`BasemapOps.cpp:2311-2314`).
     fn rail_brightness_enabled(&self, kind: RailKind, title: &str) -> bool {
@@ -66,10 +73,37 @@ impl StrataAppState {
     /// (`MainWindow.cpp:989-1000` `LayerOps::applyLayerOpacity`), the same property the legend menu sets
     /// (`MainWindowContextMenus.cpp:381`). A title with no legend row is left alone (`canAdjustOpacity` is false).
     pub(crate) fn apply_rail_opacity(&mut self, title: &str, t: f32) {
+        if !t.is_finite() {
+            return;
+        }
         let Some(i) = self.legend_row_index(title) else {
             return;
         };
-        self.left_layers.entries[i].opacity = t.clamp(0.0, 1.0);
+        let next = t.clamp(0.0, 1.0);
+        if (self.left_layers.entries[i].opacity - next).abs() > f32::EPSILON {
+            self.left_layers.entries[i].opacity = next;
+            self.is_dirty = true;
+        }
+    }
+
+    /// The 밝기 rail was moved to `t` (`0.0..=1.0`) for the selected row (`KaLayerOpacityRail.cpp:156-177`).
+    pub(crate) fn apply_rail_brightness(&mut self, title: &str, t: f32) {
+        if !t.is_finite() {
+            return;
+        }
+        let Some(i) = self.legend_row_index(title) else {
+            return;
+        };
+        let clamped = t.clamp(0.0, 1.0);
+        let signed = ((clamped - 0.5) * 2.0).clamp(-1.0, 1.0);
+        self.home_map.real_survey.layer_brightness = clamped;
+        if (self.left_layers.entries[i].brightness - signed).abs() > f32::EPSILON {
+            self.left_layers.entries[i].brightness = signed;
+            self.is_dirty = true;
+        }
+        if self.left_layers.entries[i].group == strata_types::schema::LegendGroup::Basemap {
+            self.home_map.set_basemap_brightness(signed);
+        }
     }
 
     fn paint_opacity_card(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, p: &egui::Painter, card_r: Rect, title: &str, kind: RailKind) {
@@ -85,7 +119,7 @@ impl StrataAppState {
 
         let opacity_val = self.rail_opacity(title).clamp(0.0, 1.0);
         let bright_val = match kind {
-            RailKind::Map => self.home_map.real_survey.layer_brightness,
+            RailKind::Map => self.rail_brightness(title),
             RailKind::Drawing => self.drawing_brightness_unit(title),
         }
         .clamp(0.0, 1.0);
@@ -179,13 +213,8 @@ impl StrataAppState {
                         if row_i == 0 {
                             self.apply_rail_opacity(title, t);
                         } else {
-                            self.home_map.real_survey.layer_brightness = t;
-                            self.home_map.set_basemap_brightness((t - 0.5) * 2.0);
+                            self.apply_rail_brightness(title, t);
                         }
-                        let shown = self.rail_opacity(title);
-                        ctx.data_mut(|d| {
-                            d.insert_temp(egui::Id::new(("ka_layer_op_br", title)), (shown, self.home_map.real_survey.layer_brightness));
-                        });
                     }
                     RailKind::Drawing => {
                         if row_i == 0 {

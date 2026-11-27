@@ -188,7 +188,7 @@ where
             // A stand-in from another zoom fills a whole tile: only where the whole tile is inside. (The
             // stand-in painter knows the web-mercator grid only; a tile of another grid waits for its own.)
             if cover == TileCover::Inside && grid == TileGrid::WebMercator {
-                paint_tile_stand_in(painter, view, &params, rect, (z, tx, ty), &pts, BASEMAP_MAX_ZOOM, tint, |sz, sx, sy| {
+                paint_tile_stand_in(painter, view, &params, rect, (z, tx, ty), &pts, BASEMAP_MAX_ZOOM, tint, 0, |sz, sx, sy| {
                     let sk = (kind, sz, sx, sy);
                     textures.get(&sk).map(|h| {
                         used.insert(sk);

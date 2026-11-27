@@ -184,6 +184,7 @@ fn the_cadastral_picture_of_a_sheet_is_asked_for_at_the_resolution_of_the_paper(
             group: strata_types::schema::LegendGroup::Cadastral,
             visible: true,
             opacity: 1.0,
+            brightness: 0.0,
             read_only: true,
             snap_enabled: false,
             feature_count: 0,

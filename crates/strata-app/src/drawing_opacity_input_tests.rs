@@ -36,6 +36,7 @@ fn add_picture(app: &mut StrataAppState, title: &str, key: &str) {
             group: LegendGroup::ReferenceMap,
             visible: true,
             opacity: 1.0,
+            brightness: 0.0,
             read_only: true,
             snap_enabled: false,
             feature_count: 0,

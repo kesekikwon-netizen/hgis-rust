@@ -103,6 +103,12 @@ pub fn paint_tile_mesh(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Paints a solid-colour overlay over the exact tile mesh geometry (`WHITE_UV`, untextured).
+pub fn paint_tile_overlay(painter: &egui::Painter, pts: &[Pos2], color: Color32) {
+    let white_uv = Rect::from_min_max(egui::epaint::WHITE_UV, egui::epaint::WHITE_UV);
+    paint_tile_mesh(painter, egui::TextureId::default(), pts, white_uv, color);
+}
+
 /// 화면이 걸치는 타일 번호 범위 `(x0, y0, x1, y1)`.
 #[must_use]
 pub fn screen_tile_range(

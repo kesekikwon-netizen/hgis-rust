@@ -132,6 +132,7 @@ impl StrataAppState {
         if self.right_inspector.selected_layer_key.as_deref() == Some(old.as_str()) {
             self.right_inspector.selected_layer_key = Some(new.to_owned());
         }
+        self.is_dirty = true;
         true
     }
 

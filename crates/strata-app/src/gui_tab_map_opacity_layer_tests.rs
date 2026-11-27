@@ -22,6 +22,7 @@ fn app_with_rows() -> StrataAppState {
             group: LegendGroup::ReferenceMap,
             visible: true,
             opacity: 1.0,
+            brightness: 0.0,
             read_only: true,
             snap_enabled: false,
             feature_count: 0,
@@ -93,3 +94,41 @@ fn selecting_a_picture_row_changes_only_that_row() {
     expect_same(&mut errors, "background opacity", app.home_map.basemap_opacity, background);
     assert_clear(errors);
 }
+
+/// D2-C03: opacity rail, rename, and layer visibility/label toggles mark the survey dirty;
+/// cadastral WMS opacity and basemap brightness are applied per layer.
+#[test]
+fn layer_dirty_and_opacity() {
+    let mut app = app_with_rows();
+    app.is_dirty = false;
+    app.apply_rail_opacity("조사구역", 0.5);
+    assert!(app.is_dirty, "apply_rail_opacity must mark dirty");
+
+    app.is_dirty = false;
+    assert!(app.rename_layer_to("survey_area", "조사구역-수정"));
+    assert!(app.is_dirty, "rename_layer_to must mark dirty");
+
+    // Changing opacity to the same value does not falsely mark dirty.
+    app.is_dirty = false;
+    app.apply_rail_opacity("조사구역-수정", 0.5);
+    assert!(!app.is_dirty, "unchanged opacity must not set dirty");
+
+    // Per-row brightness is stored on LayerTreeEntry and syncs basemap_brightness for basemaps.
+    app.is_dirty = false;
+    app.apply_rail_brightness("위성지도 (VWorld)", 0.25);
+    assert!(app.is_dirty);
+    assert!((app.rail_brightness("위성지도 (VWorld)") - 0.25).abs() < 1e-6);
+    assert!((app.home_map.basemap_brightness - (-0.5)).abs() < 1e-6);
+    // Other rows stay neutral when switching rows.
+    assert!((app.rail_brightness("대동여지도") - 0.5).abs() < 1e-6);
+    let dark_tint = StrataAppState::basemap_tile_tint(1.0, -0.5);
+    assert!(dark_tint.r() < 140 && dark_tint.r() > 115, "darkened tint: {dark_tint:?}");
+
+    // Cadastral WMS opacity lookup uses layer_key even if label_ko is renamed.
+    assert!(app.rename_layer_to("vworld_cadastral_wms", "지적WMS-이름변경"));
+    app.apply_rail_opacity("지적WMS-이름변경", 0.4);
+    assert!((app.cadastral_opacity() - 0.4).abs() < 1e-6);
+}
+
+#[path = "gui_tab_map_opacity_resolve_tests.rs"]
+mod resolve_tests;

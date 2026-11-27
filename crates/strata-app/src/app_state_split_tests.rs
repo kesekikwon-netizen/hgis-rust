@@ -52,7 +52,9 @@ fn a_line_drawn_across_a_polygon_cuts_it_in_two() {
     app.split_polygons_with_line("feature_poly", vec![[199_995.0, 449_995.0], [199_999.0, 449_999.0]]);
     assert_eq!(app.status_left_message(), "선으로 면을 나누지 못했습니다. 분할선이 관통하는 폴리곤이 없습니다. 폴리곤 양쪽 경계를 완전히 가로질러야 합니다.");
     assert_eq!(areas(&app, "feature_poly").len(), 1);
+    assert!(app.home_map.splitting.is_none(), "missed split line ends splitting mode (MainWindowEditing.cpp:795)");
 
+    app.start_split_polygon_tool();
     let steps = app.undo_tables.len();
     for xy in [[200_005.0, 449_998.0], [200_005.0, 450_012.0]] {
         app.sketch_press(xy);
@@ -65,12 +67,12 @@ fn a_line_drawn_across_a_polygon_cuts_it_in_two() {
     assert_eq!(app.undo_tables.len(), steps + 1);
     let values: Vec<_> = app.survey_tables.iter().find(|t| t.table == "feature_poly").unwrap().layer.features.iter().map(|f| f.attributes.get("feature_no").cloned()).collect();
     assert!(values.iter().all(|v| v.as_deref() == Some("1호")), "{values:?}");
-    assert!(app.home_map.splitting.is_some(), "the mode stays");
+    assert!(app.home_map.splitting.is_none(), "completed split clears splitting mode (MainWindowEditing.cpp:795)");
     app.undo_map_action();
     assert_eq!(areas(&app, "feature_poly").len(), 1);
     app.stop_capture_tool();
     app.drop_sketch_when_tool_changed();
-    assert!(app.home_map.splitting.is_none(), "another tool ends the mode");
+    assert!(app.home_map.splitting.is_none(), "another tool keeps the mode cleared");
 }
 
 /// Two overlapping shapes selected with Shift give their shared place as a new shape — on the second layer
@@ -118,4 +120,40 @@ fn a_shape_of_several_polygons_comes_apart_and_nothing_chosen_says_what_to_do() 
     fresh.start_split_polygon_tool();
     assert_eq!(fresh.status_left_message(), "도형을 Shift+클릭으로 선택하거나, 나눌 폴리곤 레이어를 좌측 목록에서 선택해 주세요.");
     assert!(fresh.home_map.splitting.is_none());
+}
+
+/// D2-A09: `shape_into` fails closed when `srs_id <= 0`, and `split_polygons_with_line` clears `splitting`
+/// and exits capture mode so a subsequent line draw does not misfire as a polygon split.
+#[test]
+fn split_crs_and_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_survey(dir.path());
+    let area = add(&mut app, "survey_area", &rect(200_000.0, 450_000.0, 200_020.0, 450_020.0));
+    let pit = add(&mut app, "feature_poly", &rect(200_010.0, 450_000.0, 200_030.0, 450_020.0));
+    // Set both tables to invalid srs_id <= 0 (including equal 0 == 0) — must NOT pass through as identity.
+    for srs in [0_i32, -1_i32] {
+        for table in ["survey_area", "feature_poly"] {
+            app.survey_tables.iter_mut().find(|t| t.table == table).unwrap().srs_id = srs;
+        }
+        (app.home_map.also_selected, app.home_map.selected_shape) =
+            (vec![("survey_area".to_owned(), area)], Some(("feature_poly".to_owned(), pit)));
+        app.start_split_polygon_tool();
+        assert_eq!(areas(&app, "feature_poly").len(), 1, "srs_id={srs} must fail closed");
+    }
+
+    // Restore valid EPSG:5187 and verify split line clears splitting mode and exits DrawLine.
+    for table in ["survey_area", "feature_poly"] {
+        app.survey_tables.iter_mut().find(|t| t.table == table).unwrap().srs_id = 5187;
+    }
+    app.home_map.also_selected.clear();
+    app.home_map.selected_shape = Some(("feature_poly".to_owned(), pit));
+    app.start_split_polygon_tool();
+    assert_eq!(app.home_map.splitting.as_deref(), Some("feature_poly"));
+    for xy in [[200_020.0, 449_998.0], [200_020.0, 450_022.0]] {
+        app.sketch_press(xy);
+    }
+    app.sketch_finish();
+    assert_eq!(areas(&app, "feature_poly").len(), 2);
+    assert!(app.home_map.splitting.is_none(), "splitting must clear after line capture");
+    assert_eq!(app.active_tool, MapToolKind::Pan, "tool must leave DrawLine after split");
 }

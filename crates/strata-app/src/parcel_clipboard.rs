@@ -179,6 +179,7 @@ impl StrataAppState {
                     group: LegendGroup::Cadastral,
                     visible: true,
                     opacity: 1.0,
+                    brightness: 0.0,
                     read_only: true,
                     snap_enabled: true,
                     feature_count: 0,

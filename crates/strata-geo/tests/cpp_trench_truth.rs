@@ -236,6 +236,8 @@ fn cpp_trench_truth_matches_all_27_cases_within_1e9() {
                     origin_y: 0.0,
                     trench_width: width,
                     trench_length: length,
+                    arm_length: 0.0,
+                    arm_bend: 0,
                     balk_width: balk,
                     rows: 1,
                     cols: 1,

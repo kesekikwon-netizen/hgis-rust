@@ -5,11 +5,13 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use strata_geo::trench_grid_snap;
+use strata_geo::trench_lshape;
 use strata_geo::trench_plan::{build_for_target_ratio, build_in_area, Cell, PickedArea};
 
 use crate::app_state::StrataAppState;
 
-use super::{finish_plan, selected_survey_fids, spec_from_dialog};
+use super::{finish_plan, guard, selected_survey_fids, spec_from_dialog};
 
 pub(super) struct Planned {
     pub(super) cells: Vec<Cell>,
@@ -53,15 +55,26 @@ pub(super) fn place_stamp(app: &StrataAppState) -> String {
         .map(i64::to_string)
         .collect::<Vec<_>>()
         .join(",");
+    let rs = &app.home_map.real_survey;
     format!(
-        "{area}#{selected}#{}#{}#{}#{}#{}#{}#{}",
+        "{area}#{selected}#{}#{}#{}#{}#{}#{}#{}#{:?}#{}#{}#{}#{}#{}#{}#{}#{}#{}",
         app.modals.trench_auto_place,
         app.modals.trench_survey_kind_idx,
         app.modals.trench_azimuth_deg,
         app.modals.trench_balk_m,
         app.modals.trench_length.meters(),
         app.modals.trench_rows,
-        app.modals.trench_cols
+        app.modals.trench_cols,
+        app.modals.trench_shape,
+        app.modals.trench_prefix,
+        app.modals.trench_grid_snap,
+        app.modals.trench_slope_align,
+        app.home_map.grid_enabled,
+        rs.coord_grid_step_m,
+        rs.coord_grid_rotation_deg,
+        rs.coord_grid_is_geo,
+        rs.coord_grid_origin[0],
+        rs.coord_grid_origin[1],
     )
 }
 
@@ -71,8 +84,8 @@ pub(super) fn start_auto_plan(app: &mut StrataAppState, picked: &PickedArea) {
     };
     let area_m2 = picked.area_m2;
     let kind = app.modals.trench_survey_kind_idx.min(2);
-    let azimuth = app.modals.trench_azimuth_deg;
     let spec = spec_from_dialog(app);
+    let grid_lock = guard::grid_lock(app);
     let stamp = place_stamp(app);
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -95,7 +108,27 @@ pub(super) fn start_auto_plan(app: &mut StrataAppState, picked: &PickedArea) {
             }
         } else {
             let target_pct = if kind == 1 { 2.0 } else { 10.0 };
-            let plan = build_for_target_ratio(Some(&area), target_pct, 2.0, azimuth);
+            let plan = if let Some(grid) = grid_lock {
+                trench_grid_snap::build_for_target_ratio(
+                    Some(&area),
+                    target_pct,
+                    spec.trench_width,
+                    spec.arm_length,
+                    spec.arm_bend,
+                    grid,
+                )
+            } else if spec.arm_length > 0.0 {
+                trench_lshape::build_for_target_ratio(
+                    Some(&area),
+                    target_pct,
+                    spec.trench_width,
+                    spec.azimuth_deg,
+                    spec.arm_length,
+                    spec.arm_bend,
+                )
+            } else {
+                build_for_target_ratio(Some(&area), target_pct, spec.trench_width, spec.azimuth_deg)
+            };
             Planned {
                 cells: plan.cells,
                 area_m2,

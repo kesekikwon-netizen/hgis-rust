@@ -23,6 +23,7 @@ pub(crate) fn render_trench_generator(
     ctx: &egui::Context,
     open: &mut bool,
 ) {
+    crate::trench_place::guard::sync_coord_grid_from_ctx(app, ctx);
     crate::trench_place::poll_trench_place(app, ctx);
     egui::Window::new("ka_modal_trench")
         .title_bar(false)
@@ -45,9 +46,7 @@ pub(crate) fn render_trench_generator(
             ui.add_space(8.0);
             ui.separator();
             ui.horizontal(|ui| {
-                // Straight grids are written by `trench_place`. ㄱ·ㄴ자 fill is not in
-                // `build_for_target_ratio` (no arm argument; C++ `TrenchGridGenerator.h:119-122`).
-                let l_shape = app.modals.trench_shape.arm_bend().is_some();
+                // Both straight and ㄱ·ㄴ자 4-way grids are written by `trench_place` (`TrenchLShape.cpp`).
                 let place_btn = egui::Button::new(
                     egui::RichText::new("구역에 깔기")
                         .color(Color32::WHITE)
@@ -57,15 +56,9 @@ pub(crate) fn render_trench_generator(
                 .fill(Color32::from_rgb(181, 87, 58))
                 .corner_radius(6.0)
                 .min_size(Vec2::new(120.0, 30.0));
-                let tip = if l_shape {
-                    "아직 Rust 판에서 연결하지 않았습니다 (지시 WU-04)"
-                } else {
-                    "조사구역 위에 격자를 다시 깝니다. 깐 뒤 맵에서 끌어 옮기세요."
-                };
                 if ui
-                    .add_enabled(!l_shape, place_btn)
-                    .on_hover_text(tip)
-                    .on_disabled_hover_text(tip)
+                    .add(place_btn)
+                    .on_hover_text("조사구역 위에 격자를 다시 깝니다. 깐 뒤 맵에서 끌어 옮기세요.")
                     .clicked()
                 {
                     crate::trench_place::place_trenches_in_area(app);
@@ -87,4 +80,9 @@ pub(crate) fn render_trench_generator(
                 });
             });
         });
+    if !*open {
+        app.home_map.real_survey.trench_replace_ask = None;
+    } else {
+        crate::trench_place::guard::render_trench_replace_ask(app, ctx);
+    }
 }

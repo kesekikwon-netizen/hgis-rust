@@ -1,48 +1,9 @@
-//! ?덉씠????븷쨌Z-?쒖꽌 ?뺤콉怨?源⑥쭊 ?뚯뒪 蹂듦뎄.
+//! 레이어 고정 순서 안내 정책과 깨진 레이어 소스 복구 (`target/cpp-ref/src/core/LayerTreePolicy.cpp:8-20`,
+//! `LayerTreeRecovery`).
 //!
-//! `project_actions` ?먯꽌 遺꾨━?덈떎.
+//! `project_actions` 에서 분리했다.
 
 use std::path::{Path, PathBuf};
-
-/// 고고학 10대 레이어 역할 및 Z-순서 우선순위 (C++ `LayerRole` & `LayerTreePolicy`)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayerRole {
-    SurveyBoundary,
-    ControlPoints,
-    ArtifactPoints,
-    FeatureBoundaries,
-    TrenchGrids,
-    TopographicContours,
-    CadastralParcels,
-    OrthoMosaicDrone,
-    HistoricalTiles,
-    BaseMapSatellite,
-}
-
-impl LayerRole {
-    /// 상단(900)에서 최하단(100)까지의 표준 Z-순서 우선순위 반환 (C++ `LayerTreePolicy::getTargetZOrderIndex`)
-    #[must_use]
-    pub const fn target_z_order(self) -> i32 {
-        match self {
-            Self::SurveyBoundary => 900,
-            Self::ControlPoints => 850,
-            Self::ArtifactPoints => 800,
-            Self::FeatureBoundaries => 700,
-            Self::TrenchGrids => 600,
-            Self::TopographicContours => 500,
-            Self::CadastralParcels => 400,
-            Self::OrthoMosaicDrone => 300,
-            Self::HistoricalTiles => 200,
-            Self::BaseMapSatellite => 100,
-        }
-    }
-}
-
-/// 레이어 목록을 고고학 표준 Z-순서(조사구역 최상단 ~ 배경지도 최하단)에 따라 정렬
-/// (C++ `LayerTreePolicy::enforceStandardHierarchy` 1:1 대응)
-pub fn enforce_standard_layer_z_order(layers: &mut [(String, LayerRole)]) {
-    layers.sort_by_key(|(_, role)| std::cmp::Reverse(role.target_z_order()));
-}
 
 /// 레이어의 고정 그리기 순서 안내 문구 반환 (C++ `LayerTreePolicy::forcedOrderNote` 1:1 대응)
 #[must_use]

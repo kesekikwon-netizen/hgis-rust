@@ -183,3 +183,33 @@ fn the_first_press_picks_the_shape_drawn_last() {
     app.erase_overlap_with_shape();
     assert!((area(&app, "survey_area", outer) - 9600.0).abs() < 1e-6);
 }
+
+/// D2-A10: Shift multi-selection of 2+ shapes cuts smaller overlapping shapes out of the largest shape
+/// across layers and restores everything in one Ctrl+Z (`PolygonErase.cpp:226-260`).
+#[test]
+fn erase_multi_select() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_survey(dir.path());
+    let outer = rect(&mut app, "survey_area", [0.0, 0.0, 100.0, 100.0], "바깥");
+    let cutter = rect(&mut app, "feature_poly", [40.0, 40.0, 60.0, 60.0], "뺄 자리");
+    let _other = rect(&mut app, "trial_trench", [30.0, 30.0, 70.0, 70.0], "수혈");
+
+    // Shift-select outer (10,000 m2) and cutter (400 m2) across two layers, even though trial_trench also overlaps.
+    app.home_map.also_selected = vec![("survey_area".to_owned(), outer)];
+    app.home_map.selected_shape = Some(("feature_poly".to_owned(), cutter));
+    let steps = app.undo_tables.len();
+    app.erase_overlap_with_shape();
+
+    assert!((area(&app, "survey_area", outer) - 9600.0).abs() < 1e-6);
+    assert_eq!(count(&app, "feature_poly"), 0, "cutter must be removed");
+    assert_eq!(count(&app, "trial_trench"), 1, "unselected overlapping shape must stay untouched");
+    assert!(app.home_map.also_selected.is_empty() && app.home_map.selected_shape.is_none());
+    assert_eq!(app.undo_tables.len(), steps + 1, "linked multi-layer undo step");
+
+    app.undo_map_action();
+    assert!((area(&app, "survey_area", outer) - 10_000.0).abs() < 1e-6);
+    assert_eq!(count(&app, "feature_poly"), 1);
+}
+
+#[path = "app_state_erase_resolve_tests.rs"]
+mod resolve_tests;

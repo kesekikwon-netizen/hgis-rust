@@ -24,5 +24,8 @@ pub(crate) mod layer_sets;
 #[cfg(test)]
 #[path = "layer_sets_ui_tests.rs"]
 mod layer_sets_ui_tests;
+#[cfg(test)]
+#[path = "gui_layer_panel_rows_resolve_tests.rs"]
+mod rows_resolve_tests;
 
 pub use gui_layer_panel_consts::*;

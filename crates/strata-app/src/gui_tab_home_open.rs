@@ -147,6 +147,7 @@ fn add_saved_layer_on_top(panel: &mut LeftLayerPanel, table: &str, count: usize)
             group: if is_cadastral_copy { LegendGroup::Cadastral } else { LegendGroup::SurveyData },
             visible: true,
             opacity: 1.0,
+            brightness: 0.0,
             read_only: is_cadastral_copy,
             snap_enabled: true,
             feature_count: 0,

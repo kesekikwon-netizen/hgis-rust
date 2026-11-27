@@ -131,6 +131,7 @@ impl StrataAppState {
         if table.and_then(|t| t.layer.change_add_delete(&[(keeper, wkt)], Vec::new(), &gone)).is_none() {
             return self.show_status_message("면을 묶지 못했습니다");
         }
+        self.is_dirty = true;
         self.redo_tables.clear();
         self.after_layer_edit(&target);
         self.undo_tables.push(UndoStep::Table(target.clone()));

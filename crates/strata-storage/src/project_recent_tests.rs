@@ -6,9 +6,9 @@ use strata_types::schema::DomainLayerKey;
 
 use crate::gpkg::GpkgRepository;
 use crate::project_actions::{
-    enforce_standard_layer_z_order, evaluate_workflow_guide, forced_layer_order_note_ko,
-    layer_recovery_backoff_seconds, repair_broken_layer_source, same_rest_on_other_drive,
-    LayerRole, RecentProjectManager, WorkspaceFileActions, WorkflowProjectInput,
+    evaluate_workflow_guide, forced_layer_order_note_ko, layer_recovery_backoff_seconds,
+    repair_broken_layer_source, same_rest_on_other_drive, RecentProjectManager,
+    WorkspaceFileActions, WorkflowProjectInput,
 };
 
 #[test]
@@ -102,19 +102,24 @@ fn test_mru_max_limit_12_to_10_prune_3_missing_to_7_and_verify_gpkg_magic_bytes(
     assert!(!wf[3].completed); // Step 4: 유구·단면선 미완료
     assert!(wf[4].completed); // Step 5: GPS 기준점 4개 완료
 
-    // TestLayerTreePolicy::testZOrderEnforcement: BaseMapSatellite moved to bottom
-    let mut tree = vec![
-        ("배경지도".to_owned(), LayerRole::BaseMapSatellite),
-        ("유구".to_owned(), LayerRole::FeatureBoundaries),
-        ("조사구역".to_owned(), LayerRole::SurveyBoundary),
-    ];
-    enforce_standard_layer_z_order(&mut tree);
-    assert_eq!(tree[0].0, "조사구역");
-    assert_eq!(tree.last().map(|x| x.0.as_str()), Some("배경지도"));
+    // TestLayerTreePolicy::forcedOrderNote (`LayerTreePolicy.cpp:8-20`)
     assert!(
         forced_layer_order_note_ko("브이월드 위성", true, false, false)
             .contains("맨 아래에 그립니다")
     );
+    assert!(
+        forced_layer_order_note_ko("일반지도", true, false, false)
+            .contains("조사·참조 자료 아래에 그립니다")
+    );
+    assert!(
+        forced_layer_order_note_ko("지적도", false, true, false)
+            .contains("본 지도에 그리고")
+    );
+    assert!(
+        forced_layer_order_note_ko("조사구역", false, false, true)
+            .contains("지도 위에 한 번 더 그립니다")
+    );
+    assert_eq!(forced_layer_order_note_ko("일반", false, false, false), "");
 
     // TestLayerTreeRecovery::testSameDirectoryRepair & backoffSeconds
     assert_eq!(layer_recovery_backoff_seconds(1), 15);
