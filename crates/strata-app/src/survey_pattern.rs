@@ -48,15 +48,17 @@ fn tile_mm(pattern: Pattern) -> f32 {
     }
 }
 
-// Triangulation clips fill and texture at holes, target/cpp-ref/src/core/FeatureRecordStyle.cpp:49-57.
-pub(super) fn hatch(
+// Reuses cached polygon triangulation vertices/indices without a second earcut or mesh.clone()
+// (target/cpp-ref/src/core/FeatureRecordStyle.cpp:49-57).
+pub(super) fn hatch_projected(
     p: &egui::Painter,
-    rings: &[Vec<Pos2>],
+    screen_verts: &[Pos2],
+    indices: &[u32],
     pattern: Pattern,
     zoom: f32,
     opacity: f32,
 ) {
-    if pattern == Pattern::None || opacity <= 0.0 {
+    if pattern == Pattern::None || opacity <= 0.0 || !zoom.is_finite() || zoom <= 0.0 || screen_verts.is_empty() || indices.is_empty() {
         return;
     }
     let id = egui::Id::new(("ka_feature_hatch", pattern));
@@ -73,16 +75,17 @@ pub(super) fn hatch(
             texture
         });
     let a = (opacity * 255.0).round() as u8;
-    let Shape::Mesh(mut mesh) =
-        super::gui_tab_map_survey::fill_mesh(rings, Color32::from_rgba_premultiplied(a, a, a, a))
-    else {
-        return;
-    };
-    let mesh = std::sync::Arc::make_mut(&mut mesh);
-    mesh.texture_id = texture.id();
+    let color = Color32::from_rgba_premultiplied(a, a, a, a);
     let span = mm_to_points(tile_mm(pattern)) * zoom;
-    for v in &mut mesh.vertices {
-        v.uv = Pos2::new(v.pos.x / span, v.pos.y / span);
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    mesh.vertices.reserve(screen_verts.len());
+    for &pos in screen_verts {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv: Pos2::new(pos.x / span, pos.y / span),
+            color,
+        });
     }
-    p.add(Shape::mesh(mesh.clone()));
+    mesh.indices.extend_from_slice(indices);
+    p.add(Shape::mesh(mesh));
 }

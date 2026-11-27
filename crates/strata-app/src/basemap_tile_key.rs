@@ -33,6 +33,14 @@ impl ViewSignature {
             size_px: [rect.width(), rect.height()],
         }
     }
+
+    pub(crate) fn from_world_view(world_origin: [f64; 2], meters_per_px: f64, rect: egui::Rect) -> Self {
+        Self {
+            world_origin,
+            meters_per_px,
+            size_px: [rect.width(), rect.height()],
+        }
+    }
 }
 
 /// Whether the map view is still changing/settling or ready to start missing tile requests.

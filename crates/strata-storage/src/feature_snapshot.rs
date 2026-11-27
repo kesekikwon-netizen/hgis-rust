@@ -2,27 +2,62 @@
 use super::FeatureRecord;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SharedFeatureRows(Arc<Vec<FeatureRecord>>);
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+
+fn next_revision() -> u64 {
+    NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, Debug)]
+pub struct SharedFeatureRows {
+    rows: Arc<Vec<FeatureRecord>>,
+    revision: u64,
+}
+
+impl Default for SharedFeatureRows {
+    fn default() -> Self {
+        Self { rows: Arc::new(Vec::new()), revision: next_revision() }
+    }
+}
+
+impl PartialEq for SharedFeatureRows {
+    fn eq(&self, other: &Self) -> bool {
+        self.rows == other.rows
+    }
+}
+
+impl SharedFeatureRows {
+    /// Monotonic revision bumped whenever rows are mutated, undone, redone, or replaced.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Bumps the monotonic revision (used on undo/redo swaps where a prior snapshot is restored).
+    pub fn bump_revision(&mut self) {
+        self.revision = next_revision();
+    }
+}
 
 impl From<Vec<FeatureRecord>> for SharedFeatureRows {
     fn from(records: Vec<FeatureRecord>) -> Self {
-        Self(Arc::new(records))
+        Self { rows: Arc::new(records), revision: next_revision() }
     }
 }
 
 impl Deref for SharedFeatureRows {
     type Target = Vec<FeatureRecord>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.rows
     }
 }
 
 impl DerefMut for SharedFeatureRows {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+        self.revision = next_revision();
+        Arc::make_mut(&mut self.rows)
     }
 }
 
@@ -66,6 +101,6 @@ impl FeatureSnapshot {
     }
     // Record identity only; table identity, CRS and target scope belong to the index request (SNAP1A).
     pub fn same_revision(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0 .0, &other.0 .0)
+        Arc::ptr_eq(&self.0.rows, &other.0.rows)
     }
 }

@@ -175,3 +175,52 @@ fn the_area_of_use_is_the_one_of_the_epsg_data() {
     }
     assert!(super::area_of_use(999_999).is_err());
 }
+
+#[test]
+fn cached_transformer_matches_uncached_exactly_across_korean_crs() {
+    let cases: &[(u32, u32, [f64; 2])] = &[
+        (4326, 5186, LONLAT[0]),
+        (4326, 5187, LONLAT[2]),
+        (4326, 5179, LONLAT[5]),
+        (5186, 5187, [200_050.0, 450_040.0]),
+        (5187, 5179, [21_200.748, 451_902.651]),
+        (5179, 5186, [955_358.018, 1_850_216.126]),
+    ];
+    for &(from, to, pt) in cases {
+        let direct = proj::ProjBuilder::new()
+            .proj_known_crs(&format!("EPSG:{from}"), &format!("EPSG:{to}"), None)
+            .expect("direct proj")
+            .convert((pt[0], pt[1]))
+            .expect("direct convert");
+        let t1 = Transformer::new(from, to).expect("first");
+        let t2 = Transformer::new(from, to).expect("second");
+        let got1 = t1.transform(pt).expect("t1");
+        let got2 = t2.transform(pt).expect("t2");
+        assert_eq!(got1, [direct.0, direct.1], "EPSG:{from}->{to} first mismatch");
+        assert_eq!(got2, [direct.0, direct.1], "EPSG:{from}->{to} cached mismatch");
+    }
+}
+
+#[test]
+fn same_epsg_pair_hits_thread_local_cache_and_distinct_pairs_stay_separate() {
+    let a1 = Transformer::new(4326, 5186).expect("4326->5186 #1");
+    let a2 = Transformer::new(4326, 5186).expect("4326->5186 #2");
+    let b = Transformer::new(4326, 5187).expect("4326->5187");
+    let c = Transformer::new(5186, 5179).expect("5186->5179");
+    assert!(a1.same_cached_proj(&a2), "same pair must hit thread-local cache");
+    assert!(!a1.same_cached_proj(&b), "distinct pair must have independent cache slot");
+    assert!(!a1.same_cached_proj(&c), "distinct pair must have independent cache slot");
+    assert!(super::cached_pair_count() >= 3);
+}
+
+#[test]
+fn invalid_epsg_returns_err_and_does_not_pollute_cache() {
+    let _ = Transformer::new(4326, 5186).expect("valid seed");
+    let before = super::cached_pair_count();
+    assert!(Transformer::new(4326, 999_999).is_err());
+    assert!(Transformer::new(999_999, 5187).is_err());
+    assert_eq!(super::cached_pair_count(), before, "errors must not pollute cache");
+    let after = Transformer::new(4326, 5186).expect("still valid");
+    let pt = after.transform(LONLAT[2]).expect("transform");
+    assert!((pt[0] - TO_5186[2][0]).hypot(pt[1] - TO_5186[2][1]) <= MM);
+}

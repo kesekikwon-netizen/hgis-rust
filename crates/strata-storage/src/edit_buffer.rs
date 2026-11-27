@@ -127,6 +127,7 @@ impl LayerEditBuffer {
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.undo_stack.pop() {
             let current = std::mem::replace(&mut self.features, prev);
+            self.features.bump_revision();
             self.redo_stack.push(current);
             true
         } else {
@@ -137,6 +138,7 @@ impl LayerEditBuffer {
     pub fn redo(&mut self) -> bool {
         if let Some(next) = self.redo_stack.pop() {
             let current = std::mem::replace(&mut self.features, next);
+            self.features.bump_revision();
             self.undo_stack.push(current);
             true
         } else {

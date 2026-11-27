@@ -15,6 +15,10 @@ use strata_types::crs::CrsCode;
 use crate::left_layer_panel::LayerTreeEntry;
 use crate::survey_style::{domain_style_for_key, label_rule, label_text, DomainStyle, GeomKind, LabelRule};
 
+#[path = "survey_paint_cache.rs"]
+pub(crate) mod cache;
+pub(crate) use cache::{outer_box_of, CachedTriangulation};
+
 #[derive(Debug, Clone)]
 pub(crate) enum PaintPart {
     Point([f64; 2]),
@@ -32,6 +36,10 @@ pub(crate) struct LabelAnchor {
 #[derive(Debug, Clone)]
 pub(crate) struct PaintFeature {
     pub(crate) parts: Vec<PaintPart>,
+    /// Pre-computed world-CRS `[min_x, min_y, max_x, max_y]` bounding box for viewport culling.
+    pub(crate) bbox: Option<[f64; 4]>,
+    /// Pre-triangulated local-origin meshes aligned 1:1 with `parts` (`Some` for polygon parts).
+    pub(crate) part_tris: Vec<Option<CachedTriangulation>>,
     pub(crate) label: Option<String>,
     pub(crate) anchor: Option<LabelAnchor>,
     /// 표의 좌표계에서 잰 면 면적(라벨 겹침 차례에 쓴다).
@@ -68,13 +76,7 @@ pub(crate) fn polygon_area(rings: &[Vec<[f64; 2]>]) -> f64 {
 
 /// QGIS `area($geometry)` — 평면 면적, 구멍은 뺀다. 면이 아니면 0.
 pub(crate) fn planar_area(parts: &[WkbGeometry]) -> f64 {
-    parts
-        .iter()
-        .map(|p| match p {
-            WkbGeometry::Polygon(rings) => polygon_area(rings),
-            _ => 0.0,
-        })
-        .sum()
+    parts.iter().map(|p| if let WkbGeometry::Polygon(rings) = p { polygon_area(rings) } else { 0.0 }).sum()
 }
 
 /// 면 하나의 무게중심(구멍 반영).
@@ -177,8 +179,13 @@ fn build_feature(
             WkbGeometry::Polygon(r) => r.iter().map(|ring| all(ring)).collect::<Option<Vec<_>>>().map(PaintPart::Polygon),
         })
         .collect::<Option<Vec<_>>>()?;
+    let bbox = cache::feature_bbox(&parts);
+    let part_tris = parts.iter().map(|p| match p {
+        PaintPart::Polygon(rings) => cache::triangulate_local(rings),
+        _ => None,
+    }).collect();
     let classification = crate::feature_style::classify(attrs.get("kind").map_or("", String::as_str), attrs.get("period").map_or("", String::as_str), color);
-    Some(PaintFeature { parts, label: label_text(rule, attrs, area), anchor, area, classification })
+    Some(PaintFeature { parts, bbox, part_tris, label: label_text(rule, attrs, area), anchor, area, classification })
 }
 
 /// Default domain style for a survey table (`target/cpp-ref/src/core/LayerStyleDefaults.cpp:42-78`).
@@ -229,25 +236,7 @@ pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCod
 }
 /// 그리는 차례 — 범례 맨 아래 줄부터(맨 위 줄이 맨 위에). 범례에 없는 표는 그리지 않는다.
 pub(crate) fn paint_order(entries: &[LayerTreeEntry], layers: &[PaintLayer]) -> Vec<usize> {
-    entries
-        .iter()
-        .rev()
-        .filter_map(|e| layers.iter().position(|l| l.table == e.layer_key))
-        .collect()
-}
-/// 직사각형 [xmin, ymin, xmax, ymax] 둘레를 `f` 로 옮긴 점들의 바깥 상자 — QGIS transformBoundingBox
-/// (PROJ 9.7+ 는 proj_trans_bounds 로 변마다 촘촘히 옮긴다).
-pub(crate) fn outer_box_of(mut f: impl FnMut(f64, f64) -> [f64; 2], r: [f64; 4]) -> [f64; 4] {
-    const STEPS: usize = 22;
-    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    for i in 0..=STEPS {
-        let t = i as f64 / STEPS as f64;
-        let (x, y) = (r[0] + (r[2] - r[0]) * t, r[1] + (r[3] - r[1]) * t);
-        for q in [f(x, r[1]), f(x, r[3]), f(r[0], y), f(r[2], y)] {
-            b = [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])];
-        }
-    }
-    b
+    entries.iter().rev().filter_map(|e| layers.iter().position(|l| l.table == e.layer_key)).collect()
 }
 /// C++ `zoomToLayerMax` 의 레이어 범위 — 표 좌표계에서 도형들의 바깥 상자(QGIS `layer->extent()`)를
 /// 작업 좌표계로 옮긴 바깥 상자. 도형이 없거나 좌표계를 모르면 None.

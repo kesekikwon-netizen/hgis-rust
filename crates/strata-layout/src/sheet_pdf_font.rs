@@ -1,7 +1,12 @@
 //! A subset TrueType of the characters a sheet PDF draws (`LayoutService.cpp:394`).
-//! Malgun Gothic when the machine has it, else Noto Sans KR, else IBM Plex Sans KR.
+//! Loads from executable-adjacent IBM Plex Sans KR, `%WINDIR%\Fonts\malgun.ttf`, or compile-time embedded IBM Plex Sans KR.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "sheet_pdf_font_load.rs"]
+mod load;
+#[cfg(test)]
+pub(crate) use load::load_face_from_sources;
 
 #[derive(Debug)]
 pub(crate) struct EmbeddedFace {
@@ -12,27 +17,13 @@ pub(crate) struct EmbeddedFace {
 }
 
 pub(crate) fn embed_face(chars: impl Iterator<Item = char>) -> Option<EmbeddedFace> {
-    let (family, bytes) = load_face()?;
+    let (family, bytes) = load::load_face()?;
     let needed: Vec<char> = chars.collect();
     let Subset { ttf, cid, width } = subset(&bytes, &needed)?;
-    Some(EmbeddedFace { family, ttf, cid, width })
-}
-
-fn load_face() -> Option<(String, Vec<u8>)> {
-    let plex = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/fonts/IBMPlexSansKR-Regular.ttf");
-    let noto = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/fonts/NotoSansKR-Regular.ttf");
-    for (family, path) in [
-        ("Malgun Gothic", std::path::PathBuf::from(r"C:\Windows\Fonts\malgun.ttf")),
-        ("Noto Sans KR", noto),
-        ("IBM Plex Sans KR", plex),
-    ] {
-        if let Ok(bytes) = std::fs::read(&path) {
-            if bytes.len() > 12 {
-                return Some((family.to_owned(), bytes));
-            }
-        }
+    if ttf.is_empty() {
+        return None;
     }
-    None
+    Some(EmbeddedFace { family, ttf, cid, width })
 }
 
 struct Subset {
@@ -271,6 +262,16 @@ fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_be_bytes());
 }
 fn align4(n: usize) -> usize { n.div_ceil(4) * 4 }
+
+#[cfg(test)]
+pub(crate) fn embed_face_from_bytes(family: String, bytes: &[u8], chars: impl Iterator<Item = char>) -> Option<EmbeddedFace> {
+    let needed: Vec<char> = chars.collect();
+    let Subset { ttf, cid, width } = subset(bytes, &needed)?;
+    if ttf.is_empty() {
+        return None;
+    }
+    Some(EmbeddedFace { family, ttf, cid, width })
+}
 
 #[cfg(test)]
 #[path = "sheet_pdf_font_tests.rs"]

@@ -7,15 +7,22 @@ use std::sync::Arc;
 
 use strata_layout::badge_rings::{BadgePlacer, Paper, Rings, ToPaper};
 use strata_layout::sheet_heritage::{ink_for_badge_rgb, layout_badge_circle_size_mm};
-use strata_refmap::heritage_numbers::{number_sites, numbered_area, read_sites, SheetLayer, Site};
+use strata_refmap::heritage_numbers::Site;
 use strata_types::crs::CrsCode;
 
 use crate::app_state::StrataAppState;
-use crate::heritage_run::{dataset_of_key, KEY_PREFIX};
+use crate::heritage_run::KEY_PREFIX;
+
+#[path = "sheet_numbers_async.rs"]
+mod async_worker;
 
 #[cfg(test)]
 #[path = "sheet_numbers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sheet_numbers_async_tests.rs"]
+mod async_tests;
 
 /// The height of the number in a badge, in millimetres of paper (`:1064-1083`: Malgun Gothic Bold 1.82 mm).
 const LETTER_MM: f32 = 1.82;
@@ -136,38 +143,68 @@ pub(crate) fn badge_look(number: u32, colour: [u8; 3], px_per_mm: f32) -> BadgeL
 }
 
 /// The sites of a layer's copy: read once, kept while the row draws that file.
-type Sites = Arc<Vec<Site>>;
+pub(super) type Sites = Arc<Vec<Site>>;
+pub(super) type SharedBadges = Arc<[Badge]>;
+pub(super) type ReadSiteEntry = (PathBuf, u32, Sites);
+pub(super) type PlacedCache = (SharedBadges, SheetPaper, SharedBadges);
 
 /// What the numbers were asked for: the checked rows with their files in the order of the legend, the map
 /// of the sheet, the survey areas and the work CRS.
 #[derive(Debug, Clone, PartialEq)]
-struct Asked {
-    rows: Vec<(String, PathBuf)>,
-    sheet_box: [f64; 4],
-    survey: Vec<String>,
-    work_epsg: u32,
+pub(super) struct Asked {
+    pub(super) rows: Vec<(String, PathBuf)>,
+    pub(super) sheet_box: [f64; 4],
+    pub(super) survey: Vec<String>,
+    pub(super) work_epsg: u32,
 }
 
 /// What the sheet remembers between frames.
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 pub(crate) struct SheetNumbers {
     /// The sites of the copies read so far, with the CRS of their shapes.
-    read: Vec<(PathBuf, u32, Sites)>,
-    last: Option<(Asked, Vec<Badge>)>,
+    read: Vec<ReadSiteEntry>,
+    last: Option<(Asked, SharedBadges)>,
     /// The badges as they were numbered, the paper they were placed on, and where they stand.
-    placed: Option<(Vec<Badge>, SheetPaper, Vec<Badge>)>,
+    placed: Option<PlacedCache>,
+    pending_badges: Option<async_worker::PendingBadges>,
+    queued_badges: Option<async_worker::QueuedBadges>,
+    pending_placed: Option<async_worker::PendingPlaced>,
+    queued_placed: Option<async_worker::QueuedPlaced>,
+    #[cfg(test)]
+    badges_spawns: usize,
+    #[cfg(test)]
+    placed_spawns: usize,
+    #[cfg(test)]
+    worker_gate: Option<async_worker::TestGate>,
 }
 
-impl SheetNumbers {
-    /// The sites of a copy; a copy that cannot be read has none (its row is drawn, its sites not numbered).
-    fn sites_of(&mut self, file: &PathBuf) -> (u32, Sites) {
-        if let Some((_, epsg, sites)) = self.read.iter().find(|(known, ..)| known == file) {
-            return (*epsg, Arc::clone(sites));
+impl std::fmt::Debug for SheetNumbers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SheetNumbers")
+            .field("cached_files", &self.read.len())
+            .field("has_last", &self.last.is_some())
+            .field("busy", &self.is_busy())
+            .finish()
+    }
+}
+
+impl Clone for SheetNumbers {
+    fn clone(&self) -> Self {
+        Self {
+            read: self.read.clone(),
+            last: self.last.clone(),
+            placed: self.placed.clone(),
+            pending_badges: None,
+            queued_badges: None,
+            pending_placed: None,
+            queued_placed: None,
+            #[cfg(test)]
+            badges_spawns: 0,
+            #[cfg(test)]
+            placed_spawns: 0,
+            #[cfg(test)]
+            worker_gate: None,
         }
-        let (epsg, sites) = read_sites(file).unwrap_or_default();
-        let sites = Arc::new(sites);
-        self.read.push((file.clone(), epsg, Arc::clone(&sites)));
-        (epsg, sites)
     }
 }
 
@@ -193,9 +230,7 @@ impl StrataAppState {
         self.home_map.real_survey.toggle_label_visible(&numbers_switch(row_name));
     }
 
-    /// The badges of a sheet whose map shows `sheet_box` (`[min x, min y, max x, max y]`, work CRS): the
-    /// checked rows of the 「유산」 button, in the order of the legend (the top row first, `:701, 725`).
-    pub(crate) fn sheet_heritage_badges(&mut self, sheet_box: [f64; 4]) -> Vec<Badge> {
+    pub(super) fn build_sheet_badges_asked(&self, sheet_box: [f64; 4]) -> Option<Asked> {
         let visible = &self.home_map.real_survey;
         let rows: Vec<(String, PathBuf)> = self
             .left_layers
@@ -205,45 +240,49 @@ impl StrataAppState {
             .filter_map(|entry| Some((entry.layer_key.clone(), self.ref_vectors.file_of(&entry.layer_key)?.to_path_buf())))
             .collect();
         if rows.is_empty() {
-            self.sheet_numbers.last = None;
-            return Vec::new();
+            return None;
         }
         let survey = crate::ref_vector::map::survey_area_wkts(self).unwrap_or_default();
-        let asked = Asked { rows, sheet_box, survey, work_epsg: CrsCode::from(self.work_crs).epsg_number() };
+        Some(Asked { rows, sheet_box, survey, work_epsg: CrsCode::from(self.work_crs).epsg_number() })
+    }
+
+    /// Synchronous badge calculation (for tests); shares cached `Arc<[Badge]>`.
+    #[cfg(test)]
+    pub(crate) fn sheet_heritage_badges(&mut self, sheet_box: [f64; 4]) -> SharedBadges {
+        let Some(asked) = self.build_sheet_badges_asked(sheet_box) else {
+            self.sheet_numbers.last = None;
+            return Arc::from([]);
+        };
         if let Some((known, badges)) = &self.sheet_numbers.last {
             if *known == asked {
-                return badges.clone();
+                return Arc::clone(badges);
             }
         }
-        // Copies that are no longer drawn are let go.
         self.sheet_numbers.read.retain(|(file, ..)| asked.rows.iter().any(|(_, used)| used == file));
-        let held: Vec<(usize, u32, Sites)> = asked.rows.iter().enumerate().map(|(row, (_, file))| (row, self.sheet_numbers.sites_of(file))).map(|(row, (epsg, sites))| (row, epsg, sites)).collect();
-        let layers: Vec<SheetLayer<'_>> = held.iter().filter_map(|(row, epsg, sites)| Some(SheetLayer { kind: dataset_of_key(&asked.rows[*row].0)?.name, epsg: *epsg, sites })).collect();
-        let numbered = numbered_area(&asked.survey, sheet_box).ok().flatten().and_then(|area| number_sites(&layers, &area, asked.work_epsg).ok()).unwrap_or_default();
-        let badges: Vec<Badge> = numbered
-            .into_iter()
-            .filter_map(|site| {
-                let (key, _) = &asked.rows[held.get(site.layer)?.0];
-                let kind = dataset_of_key(key)?;
-                Some(Badge { layer_key: key.clone(), kind: kind.name, name: site.name, number: site.number, colour: kind.colour, at: site.at, placed: site.at, ground: site.pieces })
-            })
-            .collect();
-        self.sheet_numbers.last = Some((asked, badges.clone()));
+        let (newly_read, badges) = async_worker::compute_badges(&asked, &self.sheet_numbers.read);
+        for (file, epsg, sites) in newly_read {
+            if !self.sheet_numbers.read.iter().any(|(known, ..)| *known == file) {
+                self.sheet_numbers.read.push((file, epsg, sites));
+            }
+        }
+        self.sheet_numbers.last = Some((asked, Arc::clone(&badges)));
         badges
     }
 
-    /// The same badges, each where it stands on the paper of the sheet: placed anew only when the numbers
-    /// or the paper changed.
-    pub(crate) fn sheet_heritage_badges_placed(&mut self, sheet_box: [f64; 4], paper: SheetPaper) -> Vec<Badge> {
+    /// Synchronous badge placement; shares cached `Arc<[Badge]>`.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn sheet_heritage_badges_placed(&mut self, sheet_box: [f64; 4], paper: SheetPaper) -> Arc<[Badge]> {
         let numbered = self.sheet_heritage_badges(sheet_box);
         if let Some((known, on, placed)) = &self.sheet_numbers.placed {
-            if *known == numbered && *on == paper {
-                return placed.clone();
+            if (Arc::ptr_eq(known, &numbered) || *known == numbered) && *on == paper {
+                return Arc::clone(placed);
             }
         }
-        let mut placed = numbered.clone();
-        place_badges(&mut placed, &paper);
-        self.sheet_numbers.placed = Some((numbered, paper, placed.clone()));
+        let mut placed_vec = numbered.to_vec();
+        place_badges(&mut placed_vec, &paper);
+        let placed: Arc<[Badge]> = Arc::from(placed_vec);
+        self.sheet_numbers.placed = Some((numbered, paper, Arc::clone(&placed)));
         placed
     }
 }

@@ -53,9 +53,9 @@ impl RefVectorLayers {
         if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) {
             layer.label_names = None;
             layer.shapes = Shapes::Wanted;
-            layer.picture = None;
-            layer.drawing = None;
-            layer.failed = None;
+            for slot in &mut layer.slots {
+                slot.clear_all();
+            }
         }
     }
 }

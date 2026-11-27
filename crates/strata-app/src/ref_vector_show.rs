@@ -6,6 +6,7 @@ use eframe::egui::{self, Rect};
 use strata_canvas2d::viewport::ViewportTransform;
 use strata_types::schema::LegendGroup;
 
+use super::cache::RefSlot;
 use super::{Layer, OPEN_FAILED};
 use crate::app_state::StrataAppState;
 use crate::gui_tab_map::{s2w, w2s};
@@ -78,14 +79,18 @@ impl StrataAppState {
         if self.follow_dem_view(ctx.input(|i| i.time)) {
             ctx.request_repaint_after(std::time::Duration::from_millis(360));
         }
-        self.paint_reference_vector_layers_in(ctx, p, rect, &viewport, 1.0, |_| true);
+        self.paint_reference_vector_layers_slot(ctx, p, rect, &viewport, 1.0, |_| true, RefSlot::Map);
         self.zoom_to_new_dem();
     }
 
-    /// Paints the checked reference vector rows into a view: the map, or the map frame of a sheet, which
-    /// shows paper `paper_zoom` times as large (1 on the map). `labels_of` says for a row whether its letters
-    /// are written in this view.
+    /// Paints the checked reference vector rows into the Drawing sheet map frame (using the dedicated
+    /// `RefSlot::Drawing` cache so switching between Map and Drawing tabs does not overwrite Map textures).
     pub(crate) fn paint_reference_vector_layers_in(&mut self, ctx: &egui::Context, p: &egui::Painter, rect: Rect, viewport: &ViewportTransform, paper_zoom: f32, labels_of: fn(&str) -> bool) {
+        self.paint_reference_vector_layers_slot(ctx, p, rect, viewport, paper_zoom, labels_of, RefSlot::Drawing);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_reference_vector_layers_slot(&mut self, ctx: &egui::Context, p: &egui::Painter, rect: Rect, viewport: &ViewportTransform, paper_zoom: f32, labels_of: fn(&str) -> bool, slot: RefSlot) {
         let rows: Vec<&str> = self.left_layers.entries.iter().map(|e| e.layer_key.as_str()).filter(|k| self.ref_vectors.has(k)).collect();
         let shown: Vec<(String, f32)> = self
             .left_layers
@@ -101,7 +106,7 @@ impl StrataAppState {
         // Labels go over every reference picture, placed among all layers at once by the map engine.
         let mut labelled = Vec::new();
         for (key, opacity) in &shown {
-            let mut painted = self.ref_vectors.paint(key, ctx, p, rect, viewport, *opacity, paper_zoom);
+            let mut painted = self.ref_vectors.paint(key, slot, ctx, p, rect, viewport, *opacity, paper_zoom);
             labelled.extend(painted.labelled.take().filter(|_| labels_of(key)));
             if let Some(rows) = painted.rows {
                 self.left_layers.update_feature_count_badge(key, usize::try_from(rows).unwrap_or(usize::MAX));

@@ -188,3 +188,46 @@ fn a_picture_page_has_no_extractable_layout_text() {
     assert!(!text.contains("유구배치도"), "{text}");
     assert!(pdf.windows(10).any(|w| w == b"/DCTDecode"));
 }
+
+#[test]
+fn font_failure_or_empty_ttf_returns_error_and_never_emits_zero_byte_fontfile2() {
+    use std::collections::BTreeMap;
+    use crate::sheet_pdf_vector::{font::EmbeddedFace, render_vector_sheet_pdf_with_face, sheet_runs_and_body};
+
+    let sheet = page(SheetPaperSize::A4, SheetOrientation::Portrait);
+    let doc = VectorSheetPdf {
+        sheet: &sheet,
+        title: "유구배치도",
+        lines: &[],
+        scale_label: "축척 1 : 5000",
+        crs_label: "EPSG:5187",
+        legend_title: "범례",
+        legend_rows: &[],
+        north_label: "N",
+        map_center_xy: [200_000.0, 400_000.0],
+        rings: &[],
+        labels: &[],
+        map_jpeg: None,
+        map_jpeg_px: [0, 0],
+    };
+    let (runs, body) = sheet_runs_and_body(&doc);
+    let err_none = render_vector_sheet_pdf_with_face(&doc, runs, body, None)
+        .expect_err("missing font must return Err instead of 0-byte FontFile2 PDF");
+    assert!(err_none.to_string().contains("글꼴"), "expected Korean font error, got: {err_none}");
+
+    let (runs, body) = sheet_runs_and_body(&doc);
+    let empty_face = EmbeddedFace {
+        family: "IBM Plex Sans KR".to_owned(),
+        ttf: Vec::new(),
+        cid: BTreeMap::new(),
+        width: BTreeMap::new(),
+    };
+    let err_empty = render_vector_sheet_pdf_with_face(&doc, runs, body, Some(empty_face))
+        .expect_err("empty font bytes must return Err");
+    assert!(err_empty.to_string().contains("글꼴"), "expected Korean font error, got: {err_empty}");
+
+    let ok_pdf = render_vector_sheet_pdf(&doc).expect("valid PDF with non-empty embedded font");
+    let raw = String::from_utf8_lossy(&ok_pdf);
+    assert!(raw.contains("/FontFile2 9 0 R"), "missing FontFile2 reference");
+    assert!(!raw.contains("9 0 obj\n<< /Length 0 >>"), "FontFile2 stream must not be 0 bytes");
+}

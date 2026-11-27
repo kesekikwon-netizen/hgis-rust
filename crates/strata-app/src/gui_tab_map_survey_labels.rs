@@ -6,9 +6,34 @@
 //! 먼저, 그중 면 안에 드는 라벨 먼저, 큰 면 먼저. 점 라벨은 그 뒤에 후보 자리 중 첫 빈 곳.
 //! 빈 곳이 없으면 그리지 않는다.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use eframe::egui::{epaint::TextShape, Color32, Galley, Painter, Pos2, Rect, Vec2};
+
+/// Uniform spatial-hash grid cell size in screen points for O(1)-average label overlap checks.
+const GRID_CELL_PT: f32 = 64.0;
+/// If a degenerate rect spans more than this many cells per axis, fall back to linear scan.
+const MAX_CELL_SPAN: i64 = 64;
+
+fn cell_bounds(rect: Rect) -> Option<(i32, i32, i32, i32)> {
+    if !rect.min.x.is_finite() || !rect.min.y.is_finite() || !rect.max.x.is_finite() || !rect.max.y.is_finite() {
+        return None;
+    }
+    let x0 = (rect.min.x / GRID_CELL_PT).floor() as i64;
+    let x1 = (rect.max.x / GRID_CELL_PT).floor() as i64;
+    let y0 = (rect.min.y / GRID_CELL_PT).floor() as i64;
+    let y1 = (rect.max.y / GRID_CELL_PT).floor() as i64;
+    if x1.saturating_sub(x0) > MAX_CELL_SPAN || y1.saturating_sub(y0) > MAX_CELL_SPAN {
+        return None;
+    }
+    Some((
+        i32::try_from(x0).ok()?,
+        i32::try_from(x1).ok()?,
+        i32::try_from(y0).ok()?,
+        i32::try_from(y1).ok()?,
+    ))
+}
 
 /// 라벨 하나의 후보 자리(화면 글 상자 — QGIS 처럼 흰 테는 겹침에 넣지 않는다)와 고르는 차례에 쓰는 값.
 #[derive(Debug)]
@@ -30,11 +55,42 @@ pub(crate) fn place_labels(reqs: &[LabelReq]) -> Vec<Option<usize>> {
             .then(rb.area.total_cmp(&ra.area))
     });
     let mut placed: Vec<Rect> = Vec::new();
+    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut huge: Vec<usize> = Vec::new();
     let mut out = vec![None; reqs.len()];
     for i in order {
-        let free = reqs[i].candidates.iter().position(|c| !placed.iter().any(|p| p.intersects(*c)));
+        let free = reqs[i].candidates.iter().position(|c| {
+            if let Some((x0, x1, y0, y1)) = cell_bounds(*c) {
+                if huge.iter().any(|&idx| placed[idx].intersects(*c)) {
+                    return false;
+                }
+                for gy in y0..=y1 {
+                    for gx in x0..=x1 {
+                        if let Some(bucket) = grid.get(&(gx, gy)) {
+                            if bucket.iter().any(|&idx| placed[idx].intersects(*c)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                true
+            } else {
+                !placed.iter().any(|p| p.intersects(*c))
+            }
+        });
         if let Some(c) = free {
-            placed.push(reqs[i].candidates[c]);
+            let rect = reqs[i].candidates[c];
+            let idx = placed.len();
+            placed.push(rect);
+            if let Some((x0, x1, y0, y1)) = cell_bounds(rect) {
+                for gy in y0..=y1 {
+                    for gx in x0..=x1 {
+                        grid.entry((gx, gy)).or_default().push(idx);
+                    }
+                }
+            } else {
+                huge.push(idx);
+            }
             out[i] = Some(c);
         }
     }
@@ -62,23 +118,27 @@ pub(crate) fn label_bounds(origin: Pos2, size: Vec2, angle: f32) -> Rect {
 }
 
 /// 고른 자리에 흰 테(`LabelOps.cpp:40-43` buffer 0.8 mm)를 먼저, 그 위에 글을 그린다.
-/// 흰 테는 글을 둘레로 조금씩 옮겨 그려 만든다.
+/// 8방향 경량 헤일로(8 + 본문 1 = 9 draw)와 뷰포트 클립 컬링으로 오버드로우를 줄인다.
 pub(crate) fn paint_placed_labels(p: &Painter, draws: &[LabelDraw], chosen: &[Option<usize>], halo: f32, halo_color: Color32) {
-    let mut offsets = Vec::new();
-    for (n, r) in [(16, halo), (8, halo * 0.5)] {
-        for i in 0..n {
-            let a = std::f32::consts::TAU * (i as f32) / (n as f32);
-            offsets.push(Vec2::new(a.cos() * r, a.sin() * r));
-        }
-    }
+    let offsets: [Vec2; 8] = std::array::from_fn(|i| {
+        let a = std::f32::consts::TAU * (i as f32) / 8.0;
+        Vec2::new(a.cos() * halo, a.sin() * halo)
+    });
+    let clip = p.clip_rect().expand(halo.max(0.0));
     for (d, c) in draws.iter().zip(chosen) {
         let Some(ci) = c else { continue };
         let Some(origin) = d.origins.get(*ci) else { continue };
-        let pos = *origin - rotate(d.galley.rect.min.to_vec2(), d.angle);
-        for off in &offsets {
-            p.add(TextShape::new(pos + *off, d.galley.clone(), halo_color).with_override_text_color(halo_color).with_angle(d.angle));
+        let bounds = label_bounds(*origin, d.galley.rect.size(), d.angle);
+        if !clip.intersects(bounds) {
+            continue;
         }
-        p.add(TextShape::new(pos, d.galley.clone(), d.ink).with_override_text_color(d.ink).with_angle(d.angle));
+        let pos = *origin - rotate(d.galley.rect.min.to_vec2(), d.angle);
+        if halo > 0.0 {
+            for off in offsets {
+                p.add(TextShape::new(pos + off, Arc::clone(&d.galley), halo_color).with_override_text_color(halo_color).with_angle(d.angle));
+            }
+        }
+        p.add(TextShape::new(pos, Arc::clone(&d.galley), d.ink).with_override_text_color(d.ink).with_angle(d.angle));
     }
 }
 

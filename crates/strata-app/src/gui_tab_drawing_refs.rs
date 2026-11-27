@@ -84,8 +84,8 @@ impl StrataAppState {
         let sheet_box = [north_west[0], south_east[1], south_east[0], north_west[1]];
         // At 1:5,000 and larger a sheet that asks for it writes the names in place of the numbers (`:630-632`).
         let names = names_shown(f.scale_denom, self.drawing.sheet.show_site_names_under_5000);
-        let numbered = self.sheet_heritage_badges(sheet_box);
         let ctx = f.map_p.ctx().clone();
+        let numbered = self.sheet_heritage_badges_async(&ctx, sheet_box);
         // The letters of a name, measured at a size of 100 and carried to 2.2 mm (`nameBoxMm`, `:117-123`).
         let letters_mm = |name: &str| f64::from(ctx.fonts(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::new(100.0, FontFamily::Proportional), Color32::BLACK)).size().x / 100.0 * NAME_MM);
         let letters: Option<Vec<f64>> = names.then(|| numbered.iter().map(|badge| letters_mm(&badge.name)).collect());
@@ -97,13 +97,13 @@ impl StrataAppState {
         let to_paper = strata_layout::badge_rings::ToPaper { scale: [per_metre, -per_metre], shift: [f64::from(f.mc.x - corner.x) / per_mm - f.scx * per_metre, f64::from(f.mc.y - corner.y) / per_mm + f.scy * per_metre] };
         let card = self.sheet_legend_card(f, numbered).map(|card| card.rect).filter(|card| card.intersects(f.map_rect));
         let paper = SheetPaper { to_paper, frame: mm(f.map_rect), blocks: card.map(mm).into_iter().collect(), scale: f.scale_denom, names: letters };
-        let badges = self.sheet_heritage_badges_placed(sheet_box, paper);
+        let badges = self.sheet_heritage_badges_placed_async(&ctx, sheet_box, paper);
         if names {
             return paint_site_names(f, &badges);
         }
         let bold = FontFamily::Name(LABEL_FONT_FAMILY.into());
         let family = if f.map_p.ctx().fonts(|fonts| fonts.families().contains(&bold)) { bold } else { FontFamily::Proportional };
-        for badge in &badges {
+        for badge in badges.iter() {
             let look = badge_look(badge.number, badge.colour, f.px_per_mm);
             let (at, [red, green, blue], [ink_red, ink_green, ink_blue]) = (f.w2m(badge.placed), badge.colour, look.ink);
             // The circle has a black edge of 0.15 mm (`:1046-1050`).

@@ -41,16 +41,16 @@ impl StrataAppState {
         (value as f32 / 510.0) + 0.5
     }
 
-    /// Opacity of the layer the sheet remembered, then drop its picture cache (`:1221-1227`, `:1211`).
+    /// Opacity of the layer the sheet remembered — GPU vertex alpha applies without dropping the texture cache (PERF-10).
     pub(super) fn apply_drawing_rail_opacity(&mut self, title: &str, t: f32) {
         let before = self.rail_opacity(title);
         self.apply_rail_opacity(title, t);
         if (self.rail_opacity(title) - before).abs() > f32::EPSILON {
-            self.invalidate_drawing_layer_cache(title);
+            self.drawing.map_cache_epoch = self.drawing.map_cache_epoch.saturating_add(1);
         }
     }
 
-    /// Brightness of that picture only. The map's shared brightness slots stay (`:1198-1218`).
+    /// Brightness of that picture only, debounced onto a background worker while retaining the existing texture (`:1198-1218`).
     pub(super) fn apply_drawing_rail_brightness(&mut self, title: &str, t: f32) {
         if !self.rail_brightness_enabled(RailKind::Drawing, title) {
             return;
@@ -61,19 +61,12 @@ impl StrataAppState {
             if layer.brightness == value {
                 return;
             }
-            layer.brightness = value;
-            layer.clear_picture_cache();
+            layer.set_brightness_debounced(value, std::time::Instant::now());
+            return;
         } else if self.drawing.rail_brightness.get(title).copied() == Some(value) {
             return;
         } else {
             self.drawing.rail_brightness.insert(title.to_owned(), value);
-        }
-        self.drawing.map_cache_epoch = self.drawing.map_cache_epoch.saturating_add(1);
-    }
-
-    fn invalidate_drawing_layer_cache(&mut self, title: &str) {
-        if let Some(index) = self.picture_index(title) {
-            self.pictures.layers[index].clear_picture_cache();
         }
         self.drawing.map_cache_epoch = self.drawing.map_cache_epoch.saturating_add(1);
     }

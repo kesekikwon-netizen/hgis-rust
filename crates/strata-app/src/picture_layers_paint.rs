@@ -20,6 +20,8 @@ impl StrataAppState {
             .filter(|e| e.layer_key.starts_with(PICTURE_PREFIX) && self.home_map.real_survey.is_layer_visible(&e.label_ko))
             .map(|e| (e.layer_key.clone(), e.opacity))
             .collect();
+        let now = std::time::Instant::now();
+        let mut first_error: Option<String> = None;
         for (key, opacity) in rows {
             let Some(layer) = self.pictures.layers.iter_mut().find(|l| l.key == key) else {
                 continue;
@@ -27,11 +29,18 @@ impl StrataAppState {
             if layer.align_pending {
                 continue;
             }
-            drop(layer.take_arrived(ctx));
-            if let Some(want) = layer.wanted(view, viewport.meters_per_pixel, work_epsg) {
-                if layer.reading.is_none() && !layer.serves(&want) {
-                    layer.start_reading(want);
-                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            if let Some(why) = layer.take_arrived(ctx) {
+                if first_error.is_none() {
+                    first_error = Some(why);
+                }
+            }
+            let ready_for_brightness = layer.poll_brightness_at(now, ctx);
+            if ready_for_brightness && !layer.is_failed_for_current() {
+                if let Some(want) = layer.wanted(view, viewport.meters_per_pixel, work_epsg) {
+                    if !layer.has_current_reading() && !layer.serves(&want) {
+                        layer.start_reading(want, ctx.clone());
+                        ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                    }
                 }
             }
             let Some((shown, texture)) = &layer.shown else {
@@ -69,6 +78,9 @@ impl StrataAppState {
                 }
             }
             p.add(Shape::mesh(mesh));
+        }
+        if let Some(err) = first_error {
+            self.show_status_message(&err);
         }
     }
 }

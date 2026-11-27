@@ -201,3 +201,25 @@ fn a_badge_stays_off_the_legend_card_and_on_the_map() {
     let edge = on_paper(badges[1].placed);
     assert!(edge[0] - half >= 0.0 && edge[1] - half >= 0.0 && edge[0] + half <= 300.0 && edge[1] + half <= 200.0, "wholly on the map: {edge:?}");
 }
+
+#[test]
+fn sheet_heritage_badges_async_loads_off_thread_and_shares_arc() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = StrataAppState::new_startup();
+    draw_survey_area(&mut app, CENTRE, 5187);
+    app.show_heritage_layers(&DATASETS[0], &[copy_of(dir.path(), "국가지정유산", &[("가 산성", 100.0, 0.0, 40.0)])]);
+    let ctx = eframe::egui::Context::default();
+
+    let first = app.sheet_heritage_badges_async(&ctx, wide_sheet());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut loaded = first;
+    while loaded.is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        loaded = app.sheet_heritage_badges_async(&ctx, wide_sheet());
+    }
+    assert_eq!(listed(&loaded), [("지정유산", "가 산성", 1)]);
+    let second = app.sheet_heritage_badges_async(&ctx, wide_sheet());
+    assert!(Arc::ptr_eq(&loaded, &second), "repeated frame reads must share Arc<[Badge]> without cloning");
+}

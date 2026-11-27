@@ -50,3 +50,57 @@ fn a_label_with_no_free_place_is_dropped() {
     let point = LabelReq { candidates: vec![r(10.0, 10.0, 5.0, 5.0), r(50.0, 50.0, 5.0, 5.0)], fits_inside: true, area: 0.0 };
     assert_eq!(place_labels(&[first, point]), vec![Some(0), None]);
 }
+
+#[test]
+fn paint_placed_labels_uses_lightweight_halo_and_culls_offscreen_labels() {
+    use eframe::egui::{self, Color32, FontId, RawInput, Shape};
+    use super::{paint_placed_labels, LabelDraw};
+
+    let ctx = egui::Context::default();
+    let view = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+    let out = ctx.run(RawInput { screen_rect: Some(view), ..Default::default() }, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let p = ui.painter_at(view);
+            let galley = p.layout_no_wrap("1호 주거지".to_owned(), FontId::proportional(12.0), Color32::BLACK);
+            let draws = vec![
+                LabelDraw { galley: galley.clone(), ink: Color32::BLACK, angle: 0.0, origins: vec![Pos2::new(50.0, 50.0)] },
+                LabelDraw { galley, ink: Color32::BLACK, angle: 0.0, origins: vec![Pos2::new(900.0, 900.0)] },
+            ];
+            paint_placed_labels(&p, &draws, &[Some(0), Some(0)], 2.0, Color32::WHITE);
+        });
+    });
+    let text_shapes: Vec<_> = out.shapes.iter().filter(|s| matches!(&s.shape, Shape::Text(_))).collect();
+    // 1 visible label with 8-direction halo + 1 text = 9 shapes (off-screen label culled -> 0 shapes).
+    assert_eq!(text_shapes.len(), 9, "expected 8 halo + 1 text for visible label only, got {}", text_shapes.len());
+}
+
+#[test]
+fn place_labels_spatial_grid_matches_linear_scan_on_dense_grid() {
+    let mut reqs = Vec::new();
+    for row in 0..10 {
+        for col in 0..10 {
+            let x = col as f32 * 45.0;
+            let y = row as f32 * 18.0;
+            reqs.push(one(r(x, y, 50.0, 16.0), row % 2 == 0, ((row + 1) * (col + 1)) as f64));
+        }
+    }
+    let got = place_labels(&reqs);
+    // Reference linear check in the same priority order.
+    let mut order: Vec<usize> = (0..reqs.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (ra, rb) = (&reqs[a], &reqs[b]);
+        (ra.candidates.len() > 1)
+            .cmp(&(rb.candidates.len() > 1))
+            .then(rb.fits_inside.cmp(&ra.fits_inside))
+            .then(rb.area.total_cmp(&ra.area))
+    });
+    let mut placed: Vec<Rect> = Vec::new();
+    let mut expected = vec![None; reqs.len()];
+    for i in order {
+        if let Some(c) = reqs[i].candidates.iter().position(|cand| !placed.iter().any(|p| p.intersects(*cand))) {
+            placed.push(reqs[i].candidates[c]);
+            expected[i] = Some(c);
+        }
+    }
+    assert_eq!(got, expected);
+}

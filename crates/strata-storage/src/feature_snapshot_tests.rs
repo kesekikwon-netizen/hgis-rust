@@ -68,6 +68,40 @@ fn feature_snapshot_reads_legacy_array_wire_and_preserves_edit_history_wire() {
 }
 
 #[test]
+fn shared_feature_rows_revision_increases_monotonically_on_every_mutation_and_undo_redo() {
+    let mut buf = LayerEditBuffer::new(DomainLayerKey::FeaturePoly);
+    let r0 = buf.features.revision();
+    let fid = buf.add_unsaved_feature(BEFORE.to_owned(), BTreeMap::new());
+    let r1 = buf.features.revision();
+    assert!(r1 > r0, "add must bump revision: {r0} -> {r1}");
+    assert_eq!(buf.features.revision(), r1, "read must not bump revision");
+
+    assert!(buf.change_geometry(fid, AFTER.to_owned()));
+    let r2 = buf.features.revision();
+    assert!(r2 > r1, "change_geometry must bump revision: {r1} -> {r2}");
+
+    assert!(buf.change_attributes(fid, &[("kind".to_owned(), Some("주거지".to_owned()))]));
+    let r3 = buf.features.revision();
+    assert!(r3 > r2, "change_attributes must bump revision: {r2} -> {r3}");
+
+    assert!(buf.undo());
+    let r4 = buf.features.revision();
+    assert!(r4 > r3, "undo must bump revision: {r3} -> {r4}");
+
+    assert!(buf.redo());
+    let r5 = buf.features.revision();
+    assert!(r5 > r4, "redo must bump revision: {r4} -> {r5}");
+
+    buf.features[0].wkt_geom = BEFORE.to_owned();
+    let r6 = buf.features.revision();
+    assert!(r6 > r5, "direct DerefMut edit must bump revision: {r5} -> {r6}");
+
+    assert!(buf.delete_feature(fid));
+    let r7 = buf.features.revision();
+    assert!(r7 > r6, "delete must bump revision: {r6} -> {r7}");
+}
+
+#[test]
 #[ignore = "manual acquisition-and-drop timing; no timing threshold"]
 fn feature_snapshot_measure_acquisition_against_deep_copy() {
     use std::hint::black_box;

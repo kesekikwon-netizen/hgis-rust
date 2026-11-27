@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
+use super::cache::SlotCache;
 use super::labels::{Labels, Runner};
-use super::raster::RasterView;
-use super::{Drawing, Picture, RefVectorLayers};
+use super::RefVectorLayers;
 
-/// A layer's picture, the one being made and the view no picture could be made for.
-type Kept = (String, Option<Picture>, Option<Drawing>, Option<RasterView>);
+/// A layer's two texture slots (Map / Drawing) saved aside during PDF rendering.
+type Kept = (String, [SlotCache; 2]);
 
 /// The pictures of one side (the screen, or a PDF being drawn), by layer, with the way work is done there.
 pub(crate) struct PictureSet {
@@ -16,17 +16,24 @@ pub(crate) struct PictureSet {
     runner: Runner,
     labels: Labels,
     map_box: Option<[f64; 4]>,
+    rest_debounce_enabled: bool,
 }
 
 impl PictureSet {
     /// The side of a PDF before its first pass: no pictures yet, and every piece of work done at once.
     pub(crate) fn made_at_once() -> Self {
-        Self { layers: Vec::new(), runner: Arc::new(|work| work()), labels: Labels::default(), map_box: None }
+        Self {
+            layers: Vec::new(),
+            runner: Arc::new(|work| work()),
+            labels: Labels::default(),
+            map_box: None,
+            rest_debounce_enabled: false,
+        }
     }
 
     /// Whether a picture of this side is still being made.
     pub(crate) fn still_drawing(&self) -> bool {
-        self.layers.iter().any(|(_, _, drawing, _)| drawing.is_some())
+        self.layers.iter().any(|(_, slots)| slots.iter().any(|s| s.drawing.is_some()))
     }
 }
 
@@ -35,14 +42,16 @@ impl RefVectorLayers {
     pub(crate) fn swap_pictures(&mut self, set: &mut PictureSet) {
         let mut taken = Vec::with_capacity(self.layers.len());
         for layer in &mut self.layers {
-            taken.push((layer.key.clone(), layer.picture.take(), layer.drawing.take(), layer.failed.take()));
+            let prev = std::mem::take(&mut layer.slots);
+            taken.push((layer.key.clone(), prev));
             if let Some(kept) = set.layers.iter_mut().find(|(key, ..)| *key == layer.key) {
-                (layer.picture, layer.drawing, layer.failed) = (kept.1.take(), kept.2.take(), kept.3.take());
+                layer.slots = std::mem::take(&mut kept.1);
             }
         }
         set.layers = taken;
         std::mem::swap(&mut self.runner, &mut set.runner);
         std::mem::swap(&mut self.labels, &mut set.labels);
         std::mem::swap(&mut self.map_box, &mut set.map_box);
+        std::mem::swap(&mut self.policy.rest_debounce_enabled, &mut set.rest_debounce_enabled);
     }
 }

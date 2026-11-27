@@ -6,7 +6,7 @@
 //! The face is Malgun Gothic (`LayoutService.cpp:394`); the sheet title is 15 pt
 //! (`LayoutService.cpp:414-418`).
 
-use strata_types::error::StrataResult;
+use strata_types::error::{StrataError, StrataResult};
 
 use crate::sheet_composer::DrawingSheet;
 use crate::sheet_pdf_export::mm_to_pdf_points;
@@ -78,10 +78,23 @@ pub(crate) fn append_runs(body: &mut String, runs: &[Run], cids: &std::collectio
 
 /// Bytes of the vector sheet. A picture of the whole page is not this file.
 pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>> {
-    let (runs, mut body) = sheet_runs_and_body(doc);
+    let (runs, body) = sheet_runs_and_body(doc);
     let face = font::embed_face(runs.iter().flat_map(|run| run.text.chars()));
-    let assigned = face.as_ref().map(|face| face.cid.clone()).unwrap_or_default();
-    let (cids, cmap) = encode::unicode_map(&runs, &assigned);
+    render_vector_sheet_pdf_with_face(doc, runs, body, face)
+}
+
+pub(crate) fn render_vector_sheet_pdf_with_face(
+    doc: &VectorSheetPdf<'_>,
+    runs: Vec<Run>,
+    mut body: String,
+    face: Option<font::EmbeddedFace>,
+) -> StrataResult<Vec<u8>> {
+    let Some(face) = face.filter(|f| !f.ttf.is_empty()) else {
+        return Err(StrataError::Export(
+            "PDF 한글 글꼴을 불러오거나 포함하지 못했습니다.".to_owned(),
+        ));
+    };
+    let (cids, cmap) = encode::unicode_map(&runs, &face.cid);
     append_runs(&mut body, &runs, &cids);
     let image = doc.map_jpeg.filter(|bytes| !bytes.is_empty());
     let font_obj = 9;
@@ -99,10 +112,8 @@ pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>
         // painted in the map. It sits under the vectors, clipped to the frame.
         body = format!("q {x:.2} {y:.2} {w:.2} {h:.2} re W n q {w:.2} 0 0 {h:.2} {x:.2} {y:.2} cm /Im0 Do Q Q\n{body}");
     }
-    let (family, widths, file) = match &face {
-        Some(face) => (face.family.clone(), encode::width_array(&face.width), Some(face.ttf.clone())),
-        None => ("Malgun Gothic".to_owned(), String::new(), None),
-    };
+    let family = &face.family;
+    let widths = encode::width_array(&face.width);
     let base = family.replace(' ', "");
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
@@ -113,12 +124,8 @@ pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>
         format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity {widths} >>").into_bytes(),
         format!("<< /Type /FontDescriptor /FontName /{base} /FontFamily ({family}) /Flags 32 /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 {font_obj} 0 R >>").into_bytes(),
         encode::stream_obj(&cmap),
+        encode::stream_bytes(&face.ttf),
     ];
-    if let Some(bytes) = file {
-        objects.push(encode::stream_bytes(&bytes));
-    } else {
-        objects.push(encode::stream_bytes(b""));
-    }
     if let Some(jpeg) = image {
         objects.push(encode::image_obj_bytes(jpeg, doc.map_jpeg_px));
     }

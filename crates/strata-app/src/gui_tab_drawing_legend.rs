@@ -12,7 +12,7 @@ use crate::app_state::StrataAppState;
 use crate::gui_layer_panel::gui_layer_panel_paint::SwatchKind;
 use crate::gui_layer_panel::gui_layer_panel_row_spec::layer_rows;
 use crate::gui_tab_map::LABEL_FONT_FAMILY;
-use crate::sheet_numbers::{badge_look, legend_kinds, legend_site_rows, names_shown, Badge};
+use crate::sheet_numbers::{badge_look, legend_kinds, legend_site_rows, names_shown};
 
 use super::gui_tab_drawing_frame::SheetFrame;
 use super::gui_tab_drawing_legend_flow::{legend_cell, legend_column_rows, legend_columns};
@@ -24,8 +24,8 @@ const BADGE_EDGE_MM: f32 = 0.15;
 enum LegendRow {
     /// A layer that is checked in the legend panel: the symbol the panel shows for it, and its name.
     Layer(SwatchKind, String),
-    /// A numbered heritage site.
-    Site(Badge),
+    /// Index into the shared `Arc<[Badge]>` slice (avoids cloning `Badge` polygons per frame).
+    Site(usize),
     /// A kind of heritage data, when the names of its sites stand on the map: its colour and its name.
     Kind([u8; 3], &'static str),
 }
@@ -53,7 +53,7 @@ impl StrataAppState {
         self.sheet_legend_survey_rows().into_iter().map(|row| match row {
             LegendRow::Layer(_, name) => name,
             LegendRow::Kind(_, name) => name.to_owned(),
-            LegendRow::Site(badge) => format!("{} {}", badge.number, badge.name),
+            LegendRow::Site(_) => String::new(),
         }).collect()
     }
 
@@ -122,9 +122,9 @@ impl StrataAppState {
         let map_rect = f.map_rect;
         let ink = f.ink;
         let sheet_p = f.sheet_p.clone();
-        // The sites the map of this sheet numbers (the same view as the badges: nothing is counted twice).
+        // The sites the map of this sheet numbers (shared Arc<[Badge]> from async worker).
         let (north_west, south_east) = (f.m2w(map_rect.left_top()), f.m2w(map_rect.right_bottom()));
-        let badges = self.sheet_heritage_badges([north_west[0], south_east[1], south_east[0], north_west[1]]);
+        let badges = self.sheet_heritage_badges_async(sheet_p.ctx(), [north_west[0], south_east[1], south_east[0], north_west[1]]);
         // With the names on the map the legend lists the kinds only (`:1207, 1281-1293`).
         let names = names_shown(f.scale_denom, self.drawing.sheet.show_site_names_under_5000);
         let Some(LegendCard { rect: leg_r, moved, columns, s, leg_w, .. }) = self.sheet_legend_card(f, legend_site_rows(&badges, names)) else {
@@ -136,7 +136,7 @@ impl StrataAppState {
         if names {
             rows.extend(legend_kinds(&badges).into_iter().map(|(name, colour)| LegendRow::Kind(colour, name)));
         } else {
-            rows.extend(badges.into_iter().map(LegendRow::Site));
+            rows.extend((0..badges.len()).map(LegendRow::Site));
         }
         let font_pt = self.drawing.sheet.legend_font_pt as f32;
         // Measure every real name, including numbered sites, before fitting the box. Linear font scaling
@@ -147,7 +147,10 @@ impl StrataAppState {
                 let (symbol, name) = match row {
                     LegendRow::Layer(_, name) => (10.0, name.as_str()),
                     LegendRow::Kind(_, name) => (KIND_SQUARE_MM * 1.65, *name),
-                    LegendRow::Site(badge) => (badge_look(badge.number, badge.colour, 1.65).diameter, badge.name.as_str()),
+                    LegendRow::Site(i) => {
+                        let badge = &badges[*i];
+                        (badge_look(badge.number, badge.colour, 1.65).diameter, badge.name.as_str())
+                    }
                 };
                 symbol + 14.0 + sheet_p.layout_no_wrap(name.to_owned(), crate::gui_theme_fonts::layout_font(sheet_p.ctx(), font_pt - 1.2), ink).size().x
             })
@@ -213,7 +216,8 @@ impl StrataAppState {
                     p.rect_stroke(swatch, 0.0, Stroke::new(BADGE_EDGE_MM * 1.65 * s, Color32::BLACK), egui::StrokeKind::Middle);
                     (side, name.to_owned())
                 }
-                LegendRow::Site(badge) => {
+                LegendRow::Site(i) => {
+                    let badge = &badges[i];
                     let look = badge_look(badge.number, badge.colour, 1.65 * s);
                     let ([red, green, blue], [ink_red, ink_green, ink_blue]) = (badge.colour, look.ink);
                     let centre = Pos2::new(left + look.diameter * 0.5, ry);
@@ -225,7 +229,7 @@ impl StrataAppState {
                         FontId::new(look.letter, number_family.clone()),
                         Color32::from_rgb(ink_red, ink_green, ink_blue),
                     );
-                    (look.diameter, badge.name)
+                    (look.diameter, badge.name.clone())
                 }
             };
             p.text(Pos2::new(left + symbol_w + 4.0 * s, ry), egui::Align2::LEFT_CENTER, name, label_font.clone(), ink);
