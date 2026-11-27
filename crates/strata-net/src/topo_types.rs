@@ -2,8 +2,8 @@
 //!
 //! `topographic_catalog` 본문을 300줄 이하로 유지하기 위해 분리했다. 공개 경로는 그대로다.
 
-/// `TopographicCatalog.cpp:41-45` `supported()` — 읽는 확장자 네 가지.
-pub const SUPPORTED_EXTENSIONS: [&str; 4] = ["shp", "ngi", "dxf", "gpkg"];
+/// Supported topographic vector formats (`WU-24` / `DP-15`: `.ngi` is explicitly rejected).
+pub const SUPPORTED_EXTENSIONS: [&str; 3] = ["shp", "dxf", "gpkg"];
 
 /// C++ `KaTopographicImportDialog.cpp:640` `retainForReview` 기본 설명.
 pub const REVIEW_REASON_UNKNOWN_CRS: &str = "원본 좌표계 또는 도형 범위 미확인";
@@ -204,6 +204,8 @@ pub struct ScanResult {
     pub files_read: usize,
     /// 색인 캐시를 두지 않으므로 늘 0 이다(C++ 상태줄 문구 자리를 지키려고 남긴다).
     pub cache_hits: usize,
+    /// True when the scan was stopped via the cancellation token (`TopographicCatalog.h:35`).
+    pub canceled: bool,
 }
 
 impl ScanResult {

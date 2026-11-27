@@ -20,8 +20,9 @@ impl StrataAppState {
                     let group_response = ui.menu_button(group, |ui| {
                         ui.set_min_width(190.0);
                         for &label in items {
-                            let deferred = super::gui_ribbon_draw::deferred_ribbon_tooltip(label);
-                            let enabled = deferred.is_none() && !(self.active_tab == MainTab::Home && group == "기록");
+                            let disabled_tip = super::gui_ribbon_draw::deferred_ribbon_tooltip(label)
+                                .or_else(|| super::gui_ribbon_draw::map_tab_only_ribbon_tooltip(label, self.active_tab));
+                            let enabled = disabled_tip.is_none() && !(self.active_tab == MainTab::Home && group == "기록");
                             let response = ui.add_enabled(enabled, egui::Button::new(label).min_size(Vec2::new(190.0, 30.0)));
                             if response.clicked() {
                                 if label == "옛 지도" || label == "더보기" {
@@ -35,7 +36,7 @@ impl StrataAppState {
                                 self.open_ribbon_context_menu(label, response.rect);
                                 ui.close_menu();
                             }
-                            if let Some(tip) = deferred {
+                            if let Some(tip) = disabled_tip {
                                 response.on_disabled_hover_text(tip);
                             }
                         }

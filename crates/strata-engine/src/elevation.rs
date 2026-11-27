@@ -69,6 +69,55 @@ fn north_up(file: &Path) -> Result<(Dataset, [f64; 6], SpatialRef), EngineError>
     Ok((source, gt, crs))
 }
 
+/// Target-CRS side of one source pixel: exact when both CRSs are projected in the same linear
+/// units, otherwise measured at the raster centre via PROJ (`CoordTransform::transform_coords`).
+#[allow(clippy::cast_precision_loss)]
+fn target_cell_side(
+    crs: &SpatialRef,
+    target: &SpatialRef,
+    to: &CoordTransform,
+    gt: [f64; 6],
+    across: usize,
+    down: usize,
+    carried: [f64; 4],
+) -> Result<f64, EngineError> {
+    if across == 0 || down == 0 {
+        return Err(EngineError("empty elevation raster".to_owned()));
+    }
+    if crs.is_projected() && target.is_projected() {
+        let mut side = gt[1].min(-gt[5]);
+        let (src_u, dst_u) = (crs.linear_units(), target.linear_units());
+        if src_u.is_finite()
+            && dst_u.is_finite()
+            && src_u > 0.0
+            && dst_u > 0.0
+            && (src_u - dst_u).abs() > 1e-12
+        {
+            side *= src_u / dst_u;
+        }
+        return Ok(side);
+    }
+    let cx = gt[0] + gt[1] * (across as f64) * 0.5;
+    let cy = gt[3] + gt[5] * (down as f64) * 0.5;
+    let mut xs = [cx, cx + gt[1], cx];
+    let mut ys = [cy, cy, cy + gt[5]];
+    if to.transform_coords(&mut xs, &mut ys, &mut []).is_ok() {
+        let dx = (xs[1] - xs[0]).hypot(ys[1] - ys[0]);
+        let dy = (xs[2] - xs[0]).hypot(ys[2] - ys[0]);
+        let side = dx.min(dy);
+        if side.is_finite() && side > 0.0 {
+            return Ok(side);
+        }
+    }
+    let fallback = ((carried[2] - carried[0]) / across as f64)
+        .min((carried[3] - carried[1]) / down as f64);
+    if fallback.is_finite() && fallback > 0.0 {
+        Ok(fallback)
+    } else {
+        Err(EngineError("invalid elevation raster cell size".to_owned()))
+    }
+}
+
 /// A file with its box in the target CRS and the side of its cells.
 fn opened(file: &Path, target: &SpatialRef) -> Result<(Dataset, [f64; 4], f64), EngineError> {
     let (source, gt, crs) = north_up(file)?;
@@ -76,8 +125,10 @@ fn opened(file: &Path, target: &SpatialRef) -> Result<(Dataset, [f64; 4], f64), 
     // Sizes of a raster file are far below 2^53.
     #[allow(clippy::cast_precision_loss)]
     let own = [gt[0], gt[3] + gt[5] * down as f64, gt[0] + gt[1] * across as f64, gt[3]];
-    let carried = CoordTransform::new(&crs, target).and_then(|to| to.transform_bounds(&own, EDGE_POINTS)).map_err(|e| named(file, &e))?;
-    Ok((source, carried, gt[1].min(-gt[5])))
+    let to = CoordTransform::new(&crs, target).map_err(|e| named(file, &e))?;
+    let carried = to.transform_bounds(&own, EDGE_POINTS).map_err(|e| named(file, &e))?;
+    let side = target_cell_side(&crs, target, &to, gt, across, down, carried)?;
+    Ok((source, carried, side))
 }
 
 /// Whether a file can be the DEM of the map: GDAL opens it as a north-up raster with a band and a CRS.
@@ -98,6 +149,9 @@ pub fn check_elevation_file(file: &Path) -> Result<(), EngineError> {
 /// larger than any DEM of a survey's surroundings.
 pub fn read_elevation_grid(files: &[PathBuf], target_epsg: u32, z_factor: f64) -> Result<ElevationGrid, EngineError> {
     let mut target = SpatialRef::from_epsg(target_epsg)?;
+    if !target.is_projected() {
+        return Err(EngineError(format!("target CRS EPSG:{target_epsg} is not projected")));
+    }
     target.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
     let mut sources = Vec::with_capacity(files.len());
     let (mut bounds, mut cell) = ([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], f64::INFINITY);

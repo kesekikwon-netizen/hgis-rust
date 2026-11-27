@@ -79,7 +79,7 @@ pub fn read_table(path: &Path, table: &str, columns: &[&str], each: &mut dyn FnM
 }
 
 fn facts_of(layer: &Layer<'_>) -> Result<TableFacts, EngineError> {
-    let epsg = layer.spatial_ref().filter(|s| s.auth_name().as_deref() == Some("EPSG")).and_then(|s| s.auth_code().ok()).and_then(|code| u32::try_from(code).ok());
+    let epsg = layer.spatial_ref().as_ref().and_then(crate::spatial_ref_epsg);
     Ok(TableFacts { epsg, kind: kind_of(layer)?, columns: columns_of(layer)?, rows: layer.feature_count() })
 }
 
@@ -108,7 +108,7 @@ fn known_columns(layer: &Layer<'_>) -> Vec<(usize, String, ColumnKind)> {
 }
 
 fn shapefile_facts_of(layer: &Layer<'_>) -> Result<TableFacts, EngineError> {
-    let epsg = layer.spatial_ref().filter(|s| s.auth_name().as_deref() == Some("EPSG")).and_then(|s| s.auth_code().ok()).and_then(|code| u32::try_from(code).ok());
+    let epsg = layer.spatial_ref().as_ref().and_then(crate::spatial_ref_epsg);
     Ok(TableFacts { epsg, kind: kind_of(layer)?, columns: known_columns(layer).into_iter().map(|(_, name, kind)| (name, kind)).collect(), rows: layer.feature_count() })
 }
 

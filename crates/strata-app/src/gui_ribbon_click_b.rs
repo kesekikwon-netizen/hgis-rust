@@ -68,10 +68,12 @@ impl StrataAppState {
             }
             // Separate app tab, requested by owner (target/cpp-ref/src/app/MainWindowExport.cpp:186-194).
             "인쇄" => self.open_studio_tab(MainTab::Print),
-            // Deferred until R7 (gui_ribbon_draw::deferred_ribbon_tooltip): cpp writes a real map
-            // GeoTIFF (MainWindowExport.cpp:58-96 + MapGeoTiffExport.cpp); the Rust writer made a
-            // header-only TIFF, so the click opens no dialog, writes nothing and says nothing.
-            "GeoTIFF" => {}
+            // MainWindowExport.cpp:57-98 + MainWindowRibbon.cpp:566-573 — GeoTIFF export is Map-tab-only.
+            "GeoTIFF" => {
+                if self.active_tab == MainTab::Map {
+                    self.handle_geotiff_ribbon_click();
+                }
+            }
             "검수·제출" => self.modals.active = Some(ActiveModalDialog::ExportSubmitPackage),
             // MainWindowRibbon.cpp:709-711 InstantPopup. The painted chip uses the same opener
             // (gui_ribbon_top.rs). Snap steps and handle_ribbon_click reach this arm directly.

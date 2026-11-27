@@ -74,15 +74,19 @@ impl TopoTableRow {
         }
     }
 
-    /// 고른 좌표계가 작업 좌표계 계열(GRS80 원점대)인가.
-    /// C++ `previewCurrent(:498-522)` 는 실제로 좌표변환해 겹쳐 보지만, 이 창에는 지도 캔버스가
-    /// 없어 같은 판단만 보인다. 베셀·경위도는 원점대가 달라 그대로 겹치지 않는다.
+    /// Returns the EPSG code of combo choice `index`, or `None` for 「좌표계 미확인」.
     #[must_use]
-    pub fn choice_is_work_crs_family(&self, index: usize) -> bool {
+    pub fn choice_epsg(&self, index: usize) -> Option<u32> {
         self.choices
             .get(index)
             .and_then(|choice| choice.rsplit_once("EPSG:"))
             .and_then(|(_, code)| code.parse::<u32>().ok())
+    }
+
+    /// 고른 좌표계가 작업 좌표계 계열(GRS80 원점대)인가.
+    #[must_use]
+    pub fn choice_is_work_crs_family(&self, index: usize) -> bool {
+        self.choice_epsg(index)
             .is_some_and(|epsg| matches!(epsg, 5186 | 5187 | 5188 | 5185 | 5179))
     }
 }

@@ -118,7 +118,20 @@ fn a_plain_map_file_is_used_where_it_lies() {
     assert!(!run(&temp.path().join("absent.zip"), temp.path()).error.is_empty());
     let other = temp.path().join("notes.txt");
     fs::write(&other, b"x").unwrap();
-    assert_eq!(run(&other, temp.path()).error, "수치지형도 ZIP·SHP·DXF·GPKG·NGI 자료를 선택하세요.");
+    assert_eq!(run(&other, temp.path()).error, "수치지형도 ZIP·SHP·DXF·GPKG 자료를 선택하세요.");
+}
+
+/// WU-24 / DP-15: `.ngi` files are not supported by GDAL here and must be rejected honestly
+/// with guidance to convert to DXF or SHP.
+#[test]
+fn ngi_file_is_rejected_with_dxf_shp_guidance() {
+    let temp = tempfile::tempdir().unwrap();
+    let ngi = temp.path().join("sheet.ngi");
+    fs::write(&ngi, b"dummy ngi").unwrap();
+    let result = run(&ngi, &temp.path().join("library"));
+    assert!(result.directory.is_none() && result.files.is_empty());
+    assert!(result.error.contains("NGI") || result.error.contains(".ngi"), "{}", result.error);
+    assert!(result.error.contains("DXF") && result.error.contains("SHP"), "{}", result.error);
 }
 
 /// `damagedArchiveCanBeDownloadedAgain` (:118-157): four kinds of damage, each marks the download itself

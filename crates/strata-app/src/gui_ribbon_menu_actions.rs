@@ -86,8 +86,9 @@ impl StrataAppState {
         } else if item.contains("DEM 표현") {
             self.open_dem_look_dialog();
         } else if item.contains("음영 만들기") {
+            // target/cpp-ref/src/app/MainWindow.cpp:1707-1774 — DEM hillshade file dialog (not DemClass).
             self.active_tab = MainTab::Map;
-            self.modals.active = Some(ActiveModalDialog::DemClass);
+            self.open_dem_hillshade_picker();
         } else if item.contains("등고선") {
             self.active_tab = MainTab::Map;
             self.modals.active = Some(ActiveModalDialog::SurveyContour);

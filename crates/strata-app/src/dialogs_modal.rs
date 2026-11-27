@@ -32,6 +32,10 @@ pub enum ActiveModalDialog {
     HeritageBrowser,
     TopographicImport,
     CadImportNotice,
+    /// R7 background GeoTIFF export progress/cancel dialog.
+    GeoTiffExporting,
+    /// D3-12 DEM hillshade file options and progress dialog (`MainWindow.cpp:1707-1774`).
+    DemHillshade,
     /// `QMessageBox::about` titled 「정보」 (MainWindow.cpp:3048).
     About,
 }
@@ -54,6 +58,8 @@ impl ActiveModalDialog {
             | Self::LineColor
             | Self::VectorStyle
             | Self::CadastralStyle
+            | Self::GeoTiffExporting
+            | Self::DemHillshade
             | Self::About => true,
             Self::NgiiTopoDownload
             | Self::HeritageBrowser
@@ -89,6 +95,18 @@ pub fn render_strata_modal_header(ui: &mut egui::Ui, title: &str, open: &mut boo
 
 #[path = "dlg_about.rs"]
 mod dlg_about;
+#[path = "map_offscreen_labels.rs"]
+pub(crate) mod map_offscreen_labels;
+#[path = "map_offscreen_survey.rs"]
+pub(crate) mod map_offscreen_survey;
+#[path = "map_offscreen_render.rs"]
+pub(crate) mod map_offscreen_render;
+#[path = "map_geotiff_export.rs"]
+pub(crate) mod map_geotiff_export;
+#[path = "dlg_geotiff_export.rs"]
+mod dlg_geotiff_export;
+#[path = "dlg_dem_hillshade.rs"]
+pub(crate) mod dlg_dem_hillshade;
 
 pub(crate) use crate::modal_control::render_control_point;
 pub(crate) use crate::modal_downloads::render_dem_download;
@@ -101,7 +119,36 @@ pub(crate) use crate::modal_style::render_line_color;
 pub(crate) use crate::modal_style_demclass::render_dem_class;
 pub(crate) use crate::modal_survey::render_survey_area;
 
+pub(crate) fn cancel_topo_import_modal_jobs(app: &mut StrataAppState) {
+    app.modals.topo_scan_async.cancel_active();
+    crate::dlg_topographic_import::topo_import_load::cancel_topo_import_job(app);
+}
+
+fn poll_background_jobs(app: &mut StrataAppState, ctx: &egui::Context) {
+    if app.modals.strata3d.poll_for_survey(app.survey_path.as_deref()) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+    }
+    if app.modals.active != Some(ActiveModalDialog::TopographicImport)
+        && crate::dlg_topographic_import::topo_import_load::poll_topo_import_job(app)
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    if app.modals.active != Some(ActiveModalDialog::GeoTiffExporting)
+        && app.modals.geotiff_export.running
+        && app.poll_geotiff_export_job()
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    if app.modals.active != Some(ActiveModalDialog::DemHillshade)
+        && app.modals.dem_hillshade.running
+        && app.poll_dem_hillshade_job()
+    {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+}
+
 pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context) {
+    poll_background_jobs(app, ctx);
     let Some(kind) = app.modals.active else {
         return;
     };
@@ -120,12 +167,25 @@ pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context
         ActiveModalDialog::DemClass => render_dem_class(app, ctx, &mut open),
         ActiveModalDialog::CadastralStyle => crate::ref_vector::cadastral::layer::render_cadastral_style(app, ctx, &mut open),
         ActiveModalDialog::ReferenceStatus => render_reference_status(app, ctx, &mut open),
+        ActiveModalDialog::GeoTiffExporting => dlg_geotiff_export::render_geotiff_exporting(app, ctx, &mut open),
+        ActiveModalDialog::DemHillshade => dlg_dem_hillshade::render_dem_hillshade(app, ctx, &mut open),
         other => render_download_and_print_dialogs(app, ctx, other, &mut open),
     }
     if !open {
         if matches!(kind, ActiveModalDialog::ExportSubmitPackage) {
             app.submit_phase = None;
             app.modals.submit_result_banner = None;
+        }
+        if matches!(kind, ActiveModalDialog::GeoTiffExporting) && app.modals.geotiff_export.running {
+            app.modals.geotiff_export.cancel.store(true, std::sync::atomic::Ordering::Release);
+            return;
+        }
+        if matches!(kind, ActiveModalDialog::DemHillshade) && app.modals.dem_hillshade.running {
+            app.modals.dem_hillshade.cancel.store(true, std::sync::atomic::Ordering::Release);
+            return;
+        }
+        if matches!(kind, ActiveModalDialog::TopographicImport) {
+            cancel_topo_import_modal_jobs(app);
         }
         app.modals.active = None;
     }

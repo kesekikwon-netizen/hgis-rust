@@ -7,8 +7,7 @@ use crate::dialogs_modal::ActiveModalDialog;
 use eframe::egui::{self};
 
 use crate::modal_controller_state::ModalDialogController;
-use crate::modal_topo_rows::{topo_default_crs_idx, topo_record_key};
-use crate::modal_topo_rows::{TopoTableRow, TOPO_CRS_UNKNOWN, TOPO_CRS_CANDIDATES, topo_crs_label_ko};
+use crate::modal_topo_rows::{topo_default_crs_idx, topo_record_key, TopoTableRow};
 
 impl ModalDialogController {
     /// C++ `KaLineColorDialog.cpp:48-51` — 면·래스터·음영 레이어는 선 색을 바꾸지 않는다.
@@ -121,15 +120,25 @@ impl ModalDialogController {
         true
     }
 
-    /// C++ `KaTopographicImportDialog.cpp:433-448` `scanFolder` — 폴더를 실제로 훑는다.
-    /// 안내문은 `:437`, 결과는 `:449-497` `populate` 를 따른다.
+    /// C++ `KaTopographicImportDialog.cpp:433-448` `scanFolder` — 폴더를 동기 훑고 적용한다.
     pub fn rescan_topo_folder(&mut self, folder: &std::path::Path) {
         self.topo_folder = folder.to_string_lossy().into_owned();
         self.topo_status_text =
             "받은 자료를 확인하고 있습니다… 지도 작업을 계속할 수 있습니다.".to_owned();
         self.topo_progress_pct = 0.0;
         let result = strata_net::topographic_catalog::scan_folder(folder);
+        self.apply_topo_scan_result(result);
+    }
+
+    /// Applies a completed `ScanResult` (sync or async) to modal state (`:449-497`).
+    pub(crate) fn apply_topo_scan_result(
+        &mut self,
+        result: strata_net::topographic_catalog::ScanResult,
+    ) {
         self.topo_scanned = true;
+        if result.canceled {
+            return;
+        }
         // C++ `:450-453` — 취소·오류면 기존 목록을 건드리지 않고 문구만 바꾼다.
         if let Some(error) = result.error {
             self.topo_scan_error = Some(error.clone());
@@ -176,9 +185,9 @@ impl ModalDialogController {
             .collect();
         self.topo_row_already_loaded = vec![false; result.records.len()];
         self.topo_selected_row = 0;
-        // C++ `:494-495` 상태줄 — 레코드를 옮기기 전에 만든다.
         let summary = result.summary_ko();
         self.topo_records = result.records;
+        self.topo_scan_async.mark_records_changed();
         self.topo_progress_pct = 1.0;
         self.topo_status_text = summary;
     }
@@ -186,36 +195,18 @@ impl ModalDialogController {
     /// 표에 그릴 줄들 — `KaTopographicImportDialog.cpp:462-491` `populate` 의 표 부분.
     #[must_use]
     pub fn topo_table_rows(&self) -> Vec<TopoTableRow> {
-        self.topo_records
-            .iter()
-            .map(|record| {
-                // C++ `:475-482` — 0 번은 「좌표계 미확인」, 1 번은 .prj 파일 정보,
-                // 이어서 후보 열두 개.
-                let mut choices = vec![TOPO_CRS_UNKNOWN.to_owned()];
-                if let Some(epsg) = record.crs_epsg() {
-                    choices.push(format!("파일 정보: {}", topo_crs_label_ko(epsg)));
-                }
-                for epsg in TOPO_CRS_CANDIDATES {
-                    choices.push(topo_crs_label_ko(epsg).to_owned());
-                }
-                TopoTableRow {
-                    label: record.label_ko().to_owned(),
-                    file_name: std::path::Path::new(&record.source)
-                        .file_name()
-                        .map_or_else(
-                            || record.source.clone(),
-                            |name| name.to_string_lossy().into_owned(),
-                        ),
-                    review_reason: record.review_reason.clone(),
-                    extent_label: record.extent_label_ko(),
-                    choices,
-                }
-            })
-            .collect()
+        crate::modal_controller_state::topo_scan_async::build_topo_table_rows(&self.topo_records)
     }
 
-    /// C++ `:433-434` 색인 취소 — 목록을 비우고 문구만 남긴다.
+    /// C++ `:433-434` 색인 취소 — 진행 중인 워커를 취소하고 목록을 비운다.
     pub fn cancel_topo_scan(&mut self) {
+        self.topo_scan_async.cancel_active();
+        self.topo_records.clear();
+        self.topo_row_checks.clear();
+        self.topo_row_crs_idx.clear();
+        self.topo_row_already_loaded.clear();
+        self.topo_selected_row = 0;
+        self.topo_scan_async.mark_records_changed();
         self.topo_status_text = "색인을 취소했습니다. 기존 지도는 유지됩니다.".to_owned();
         self.topo_progress_pct = 0.0;
     }

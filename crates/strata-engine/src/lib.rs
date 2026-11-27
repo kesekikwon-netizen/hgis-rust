@@ -22,6 +22,10 @@ mod elevation;
 mod geom;
 mod geom_wkt;
 #[cfg(feature = "gdal")]
+mod hillshade_file;
+#[cfg(feature = "gdal")]
+mod map_geotiff;
+#[cfg(feature = "gdal")]
 mod picture;
 #[cfg(feature = "gdal")]
 mod raster_alignment;
@@ -44,6 +48,13 @@ pub use contour_files::{write_contour_package, ContourOutput};
 pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent, DxfLine, DxfShape};
 #[cfg(feature = "gdal")]
 pub use elevation::{check_elevation_file, read_elevation_grid, ElevationGrid};
+#[cfg(feature = "gdal")]
+pub use hillshade_file::{
+    hillshade_output_path, run_hillshade_file, try_hillshade_output_path, HillshadeMode,
+    HillshadeOptions,
+};
+#[cfg(feature = "gdal")]
+pub use map_geotiff::{write_map_geotiff, MapGeoTiffSpec, MAX_GEOTIFF_PIXELS, MAX_GEOTIFF_SIDE};
 #[cfg(feature = "gdal")]
 pub use picture::{picture_info, read_picture, PictureInfo};
 #[cfg(feature = "gdal")]
@@ -80,3 +91,127 @@ impl From<geos::Error> for EngineError {
         Self(e.to_string())
     }
 }
+
+#[cfg(feature = "gdal")]
+fn towgs84_params(srs: &gdal::spatial_ref::SpatialRef) -> Option<[f64; 7]> {
+    let mut vals = [0.0_f64; 7];
+    let mut found = false;
+    for (i, slot) in vals.iter_mut().enumerate() {
+        if let Ok(Some(raw)) = srs.get_attr_value("TOWGS84", i) {
+            if let Ok(parsed) = raw.parse::<f64>() {
+                *slot = parsed;
+                found = true;
+            }
+        }
+    }
+    found.then_some(vals)
+}
+
+#[cfg(feature = "gdal")]
+fn same_tm_params(a: &gdal::spatial_ref::SpatialRef, b: &gdal::spatial_ref::SpatialRef) -> bool {
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(y.abs()).max(1.0);
+    if a.is_projected() != b.is_projected() || a.is_geographic() != b.is_geographic() {
+        return false;
+    }
+    let (Ok(a_sm), Ok(b_sm)) = (a.semi_major(), b.semi_major()) else { return false };
+    let (Ok(a_smin), Ok(b_smin)) = (a.semi_minor(), b.semi_minor()) else { return false };
+    if !close(a_sm, b_sm) {
+        return false;
+    }
+    let inv_flat = |sm: f64, smin: f64| {
+        if (sm - smin).abs() <= 1e-12 { 0.0 } else { sm / (sm - smin) }
+    };
+    if !close(inv_flat(a_sm, a_smin), inv_flat(b_sm, b_smin)) {
+        return false;
+    }
+    let (a_u, b_u) = (a.linear_units(), b.linear_units());
+    if !(a_u.is_finite() && b_u.is_finite() && a_u > 0.0 && b_u > 0.0 && close(a_u, b_u)) {
+        return false;
+    }
+    let pm = |s: &gdal::spatial_ref::SpatialRef| {
+        s.get_attr_value("PRIMEM", 1)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    if !close(pm(a), pm(b)) {
+        return false;
+    }
+    match (towgs84_params(a), towgs84_params(b)) {
+        (Some(av), Some(bv)) if !av.iter().zip(bv).all(|(&x, y)| close(x, y)) => return false,
+        (Some(v), None) | (None, Some(v)) if v.iter().any(|&x| x.abs() > 1e-6) => return false,
+        _ => {}
+    }
+    for param in [
+        "central_meridian",
+        "latitude_of_origin",
+        "scale_factor",
+        "false_easting",
+        "false_northing",
+    ] {
+        match (a.get_proj_param(param), b.get_proj_param(param)) {
+            (Ok(Some(x)), Ok(Some(y))) if close(x, y) => {}
+            (Ok(None), Ok(None)) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Reads an EPSG code from a GDAL `SpatialRef` without modifying it; falls back to
+/// `auto_identify_epsg()`, `from_esri`, and GDAL/PROJ equivalence matching against
+/// standard Korean/global CRSs when `.prj` omits `AUTHORITY["EPSG",...]`.
+#[cfg(feature = "gdal")]
+pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u32> {
+    use gdal::spatial_ref::SpatialRef;
+    const KNOWN_EPSG: [u32; 20] = [
+        5185, 5186, 5187, 5188, 5179, 5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182, 5183,
+        5184, 4326, 3857, 32651, 32652,
+    ];
+    let read = |s: &SpatialRef| {
+        (s.auth_name().as_deref() == Some("EPSG"))
+            .then(|| s.auth_code().ok())
+            .flatten()
+            .and_then(|code| u32::try_from(code).ok())
+            .filter(|&code| code > 0)
+    };
+    if let Some(code) = read(srs) {
+        return Some(code);
+    }
+    let mut cloned = srs.clone();
+    let _ = cloned.auto_identify_epsg();
+    if let Some(code) = read(&cloned) {
+        return Some(code);
+    }
+    let mut probes = vec![cloned];
+    if let Ok(wkt) = srs.to_wkt() {
+        let trimmed = wkt.trim();
+        if !trimmed.is_empty() {
+            if let Ok(mut esri) = SpatialRef::from_esri(trimmed) {
+                let _ = esri.auto_identify_epsg();
+                if let Some(code) = read(&esri) {
+                    return Some(code);
+                }
+                probes.push(esri);
+            }
+        }
+    }
+    for probe in &probes {
+        let probe_name = probe.name();
+        for code in KNOWN_EPSG {
+            if let Ok(cand) = SpatialRef::from_epsg(code) {
+                let params_match = same_tm_params(probe, &cand);
+                let same_named = probe_name.is_some() && probe_name == cand.name() && params_match;
+                if (*probe == cand && params_match) || same_named {
+                    return Some(code);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(all(test, feature = "gdal"))]
+#[path = "spatial_ref_epsg_tests.rs"]
+mod spatial_ref_epsg_tests;

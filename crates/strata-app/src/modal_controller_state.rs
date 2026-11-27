@@ -6,6 +6,9 @@ use strata_geo::trench_grid::{TrenchShapeKind, TrenchStandardLength};
 use strata_types::crs::WorkCrs;
 use crate::dialogs_modal::ActiveModalDialog;
 
+#[path = "topo_scan_async.rs"]
+pub(crate) mod topo_scan_async;
+
 /// One adjacent 시·군 intersecting the survey area's 1~5 km buffer (`HeritageNearbyRegions.cpp`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NearbyHeritageChoice {
@@ -135,6 +138,14 @@ pub struct ModalDialogController {
     pub(crate) checklist_recheck_nonce: u64,
     /// Last submit package outcome shown inside `ExportSubmitPackage` (`C-01`).
     pub(crate) submit_result_banner: Option<Result<String, String>>,
+    /// PERF-06 / PERF-16(2) async topo folder scanner and row cache.
+    pub(crate) topo_scan_async: topo_scan_async::TopoScanAsyncState,
+    /// R7 background GeoTIFF export worker state.
+    pub(crate) geotiff_export: crate::dialogs_modal::map_geotiff_export::GeoTiffExportState,
+    /// D3-12 DEM hillshade options and worker state.
+    pub(crate) dem_hillshade: crate::dialogs_modal::dlg_dem_hillshade::DemHillshadeState,
+    /// D3-16 external `strata-3d` Named Pipe UI bridge state.
+    pub(crate) strata3d: crate::gui_tab_terrain3d::strata3d_link::Strata3dUiState,
 }
 
 impl Default for ModalDialogController {
@@ -241,6 +252,10 @@ impl Default for ModalDialogController {
             checklist_cache: None,
             checklist_recheck_nonce: 0,
             submit_result_banner: None,
+            topo_scan_async: topo_scan_async::TopoScanAsyncState::default(),
+            geotiff_export: crate::dialogs_modal::map_geotiff_export::GeoTiffExportState::default(),
+            dem_hillshade: crate::dialogs_modal::dlg_dem_hillshade::DemHillshadeState::default(),
+            strata3d: crate::gui_tab_terrain3d::strata3d_link::Strata3dUiState::default(),
         }
     }
 }

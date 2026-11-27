@@ -4,12 +4,18 @@
 //! 기존 `strata_net::topographic_catalog::<이름>` 경로는 그대로 동작한다.
 //!
 //! C++ 은 GDAL/OGR 로 파일을 열어 레이어·좌표계·도형 범위를 읽는다. 이 모듈은 그중
-//! 이 창이 실제로 보여 주는 만큼만 읽는다.
+//! 이 창이 실제로 보여 주는 만큼만 읽는다 (SHP·DXF·GPKG, 취소 가능한 진행률 스캔 포함).
 
 #[path = "topo_types.rs"]
 mod topo_types;
 #[path = "topo_codebook.rs"]
 mod topo_codebook;
+#[path = "topo_dxf.rs"]
+mod topo_dxf;
+#[path = "topo_sqlite.rs"]
+mod topo_sqlite;
+#[path = "topo_gpkg.rs"]
+mod topo_gpkg;
 #[path = "topo_scan.rs"]
 mod topo_scan;
 

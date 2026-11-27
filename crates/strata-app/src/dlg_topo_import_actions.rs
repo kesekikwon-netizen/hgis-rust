@@ -45,9 +45,12 @@ ui.horizontal(|ui| {
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if ui.button("닫기").clicked() {
+            app.modals.topo_scan_async.cancel_active();
+            super::topo_import_load::cancel_topo_import_job(app);
             app.modals.active = None;
         }
         if ui.button("색인 취소").clicked() {
+            super::topo_import_load::cancel_topo_import_job(app);
             app.modals.cancel_topo_scan();
             app.modals.active = None;
         }
@@ -61,39 +64,11 @@ ui.horizontal(|ui| {
         .fill(Color32::from_rgb(181, 87, 58))
         .corner_radius(6.0)
         .min_size(Vec2::new(210.0, 32.0));
-        if ui.add_enabled(!rows.is_empty(), add_btn).clicked() {
-            // KaTopographicImportDialog.cpp:524-537 — 범위·좌표계가 확인된
-            // 항목만 올린다. 하나라도 걸리면 아무것도 올리지 않고 문구로 끝낸다.
-            if let Some(reason) = app.modals.topo_blocking_message() {
-                app.modals.topo_status_text = reason.to_owned();
-            } else {
-                let picked = app.modals.topo_checked_rows();
-                for row in &picked {
-                    if let Some(slot) =
-                        app.modals.topo_row_already_loaded.get_mut(*row)
-                    {
-                        *slot = true;
-                    }
-                }
-                app.modals.topo_imported_count = picked.len();
-                if picked.is_empty() {
-                    // C++ `:524-527` — 체크가 없으면 올릴 것이 없다.
-                    app.modals.topo_status_text =
-                        "추가할 항목에 체크하세요.".to_owned();
-                } else {
-                    app.modals.topo_maps_enabled = true;
-                    app.home_map.real_survey.layer_visible.insert(
-                        "수치지형도 1:5,000 (합침)".to_owned(),
-                        true,
-                    );
-                    app.modals.topo_status_text = format!(
-                        "수치지형도 레이어 {}개를 작업 좌표계(EPSG:5187)로 정합 변환하여 지도에 추가했습니다 ([이미 있음] 표시).",
-                        picked.len()
-                    );
-                    app.home_map.draw_guide_message =
-                        Some(app.modals.topo_status_text.clone());
-                }
-            }
+        let busy = app.modals.topo_scan_running() || app.modals.topo_scan_async.import_job.running;
+        let can_add = !rows.is_empty() && !busy;
+        if ui.add_enabled(can_add, add_btn).clicked() {
+            // KaTopographicImportDialog.cpp:524-610 — 비동기 SHP/DXF/GPKG 좌표 변환·적재.
+            super::topo_import_load::start_topo_import_async(app);
         }
     });
 });

@@ -173,11 +173,17 @@ pub fn prepare(source: &Path, library_root: &Path, limits: &Limits, is_canceled:
     }
     let extension = source.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     if extension != "zip" {
-        if ["dxf", "shp", "gpkg", "ngi"].contains(&extension.as_str()) {
+        if extension == "ngi" {
+            // WU-24 / DP-15: NGI is not supported; guide user to DXF/SHP.
+            work.fail(
+                "NGI 형식(.ngi)은 지원하지 않습니다. 국토지리정보원에서 DXF 또는 SHP 형식으로 내려받거나 변환해 사용하세요.",
+                false,
+            );
+        } else if ["dxf", "shp", "gpkg"].contains(&extension.as_str()) {
             work.result.directory = source.parent().map(Path::to_path_buf);
             work.result.files = vec![source];
         } else {
-            work.fail("수치지형도 ZIP·SHP·DXF·GPKG·NGI 자료를 선택하세요.", false);
+            work.fail("수치지형도 ZIP·SHP·DXF·GPKG 자료를 선택하세요.", false);
         }
         return work.result;
     }

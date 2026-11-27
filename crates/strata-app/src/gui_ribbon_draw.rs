@@ -4,20 +4,27 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
-use crate::app_state::StrataAppState;
+use crate::app_state::{MainTab, StrataAppState};
 use crate::ribbon_icons::{cpp_icon_id, cpp_ribbon_tooltip, paint_ribbon_icon};
 
 /// C++ `BasemapDsm.h:21` `copernicusTitle()` = `지표모델(DSM) 30m · Copernicus`.
 /// Rust 범례(`gui_layer_panel.rs`)는 이 이름을 `지표모델(DSM) 30m · Coperni...` 로 줄여
 /// 쓰므로 DEM 토글은 두 키를 함께 맞춘다.
 pub(crate) const DEM_LEGEND_KEY: &str = "지표모델(DSM) 30m · Coperni...";
-/// Tooltip of a ribbon feature not yet ported (rules_v1 deferred-control text).
-const DEFERRED_R7: &str = "아직 Rust 판에서 연결하지 않았습니다 (지시 R7)";
+/// Tooltip for map-tab-only ribbon actions when another tab is active
+/// (`target/cpp-ref/src/app/KaShellUi.cpp:74-78` `mapTabOnlyReason()`).
+pub(crate) const MAP_TAB_ONLY_TOOLTIP: &str = "「지도」 탭에서 쓸 수 있습니다. 지도 탭으로 옮긴 뒤 누르세요.";
+
 /// Chips deferred until their order lands: drawn muted, hover = deferred text, click does nothing.
-/// GeoTIFF: cpp writes a real map GeoTIFF (MainWindowExport.cpp:58-96 + MapGeoTiffExport.cpp);
-/// the Rust writer made a header-only TIFF.
-pub(crate) fn deferred_ribbon_tooltip(label: &str) -> Option<&'static str> {
-    (label == "GeoTIFF").then_some(DEFERRED_R7)
+/// R7 (`GeoTIFF`) is now wired on the Map tab.
+pub(crate) fn deferred_ribbon_tooltip(_label: &str) -> Option<&'static str> {
+    None
+}
+
+/// Returns the map-tab-only disabled tooltip when a Map-only ribbon chip is viewed on another tab
+/// (`target/cpp-ref/src/app/MainWindowRibbon.cpp:566-573`).
+pub(crate) fn map_tab_only_ribbon_tooltip(label: &str, active_tab: MainTab) -> Option<&'static str> {
+    (label == "GeoTIFF" && active_tab != MainTab::Map).then_some(MAP_TAB_ONLY_TOOLTIP)
 }
 
 /// Paints a ribbon glyph with a subtle 2-layer drop shadow so it floats cleanly above the bar.
@@ -181,7 +188,9 @@ impl StrataAppState {
             txt_col,
         );
         let resp = resp.on_hover_text(
-            deferred_ribbon_tooltip(label).unwrap_or_else(|| cpp_ribbon_tooltip(label)),
+            deferred_ribbon_tooltip(label)
+                .or_else(|| map_tab_only_ribbon_tooltip(label, self.active_tab))
+                .unwrap_or_else(|| cpp_ribbon_tooltip(label)),
         );
         let clicked = resp.clicked() && resp.interact_pointer_pos().is_none_or(|pos| rect.contains(pos));
         let secondary = resp.secondary_clicked();
