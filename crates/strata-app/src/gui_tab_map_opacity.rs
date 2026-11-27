@@ -80,10 +80,8 @@ impl StrataAppState {
             return;
         };
         let next = t.clamp(0.0, 1.0);
-        if (self.left_layers.entries[i].opacity - next).abs() > f32::EPSILON {
-            self.left_layers.entries[i].opacity = next;
-            self.is_dirty = true;
-        }
+        // target/cpp-ref/src/app/MainWindow.cpp:992-994 & LayerStyleOpacity.cpp:23-29: display only.
+        self.left_layers.entries[i].opacity = next;
     }
 
     /// The 밝기 rail was moved to `t` (`0.0..=1.0`) for the selected row (`KaLayerOpacityRail.cpp:156-177`).
@@ -97,10 +95,8 @@ impl StrataAppState {
         let clamped = t.clamp(0.0, 1.0);
         let signed = ((clamped - 0.5) * 2.0).clamp(-1.0, 1.0);
         self.home_map.real_survey.layer_brightness = clamped;
-        if (self.left_layers.entries[i].brightness - signed).abs() > f32::EPSILON {
-            self.left_layers.entries[i].brightness = signed;
-            self.is_dirty = true;
-        }
+        // target/cpp-ref/src/app/MainWindow.cpp:983 & BasemapOps.cpp:2316-2325: display only.
+        self.left_layers.entries[i].brightness = signed;
         if self.left_layers.entries[i].group == strata_types::schema::LegendGroup::Basemap {
             self.home_map.set_basemap_brightness(signed);
         }

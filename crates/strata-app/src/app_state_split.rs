@@ -82,15 +82,11 @@ impl StrataAppState {
     /// The line drawn (work CRS) cuts the selected polygons of the layer, else every polygon it crosses.
     pub(crate) fn split_polygons_with_line(&mut self, key: &str, line: Vec<[f64; 2]>) {
         const FAILED: &str = "선으로 면을 나누지 못했습니다.";
-        // target/cpp-ref/src/app/MainWindowEditing.cpp:794-795: m_isSplittingPolygon = false on capture entry.
-        self.home_map.splitting = None;
         if line.len() < 2 {
-            self.stop_capture_tool();
             return self.show_status_message(format!("{FAILED} 분할선은 최소 2개 이상의 점이어야 합니다."));
         }
         let chosen: Vec<i64> = self.all_selected().into_iter().filter(|(table, _)| table == key).map(|(_, fid)| fid).collect();
         let Some(srs_id) = self.survey_tables.iter().find(|t| t.table == key).map(|t| t.srs_id) else {
-            self.stop_capture_tool();
             return;
         };
         let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
@@ -105,10 +101,11 @@ impl StrataAppState {
             }
         };
         let Some(line) = line else {
-            self.stop_capture_tool();
             return self.show_status_message(TOO_FEW_TEXT);
         };
-        // target/cpp-ref/src/app/KaCaptureMapTool.cpp:403-408,451-455: consume only an admitted capture.
+        // target/cpp-ref/src/app/KaCaptureMapTool.cpp:403-408,451-455 & MainWindowEditing.cpp:794-795:
+        // consume the capture and exit splitting mode only after CRS admission succeeds.
+        self.home_map.splitting = None;
         self.stop_capture_tool();
         let Some(t) = self.survey_tables.iter().find(|t| t.table == key) else { return };
         let (mut changes, mut additions) = (Vec::new(), Vec::new());

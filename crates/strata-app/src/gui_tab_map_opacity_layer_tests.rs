@@ -95,14 +95,14 @@ fn selecting_a_picture_row_changes_only_that_row() {
     assert_clear(errors);
 }
 
-/// D2-C03: opacity rail, rename, and layer visibility/label toggles mark the survey dirty;
+/// D2-C03: rename marks dirty while opacity/brightness rails remain display-only (MainWindow.cpp:983,992-994);
 /// cadastral WMS opacity and basemap brightness are applied per layer.
 #[test]
 fn layer_dirty_and_opacity() {
     let mut app = app_with_rows();
     app.is_dirty = false;
     app.apply_rail_opacity("조사구역", 0.5);
-    assert!(app.is_dirty, "apply_rail_opacity must mark dirty");
+    assert!(!app.is_dirty, "apply_rail_opacity is display-only (MainWindow.cpp:992-994)");
 
     app.is_dirty = false;
     assert!(app.rename_layer_to("survey_area", "조사구역-수정"));
@@ -113,10 +113,10 @@ fn layer_dirty_and_opacity() {
     app.apply_rail_opacity("조사구역-수정", 0.5);
     assert!(!app.is_dirty, "unchanged opacity must not set dirty");
 
-    // Per-row brightness is stored on LayerTreeEntry and syncs basemap_brightness for basemaps.
+    // Per-row brightness is stored on LayerTreeEntry and syncs basemap_brightness for basemaps (display-only).
     app.is_dirty = false;
     app.apply_rail_brightness("위성지도 (VWorld)", 0.25);
-    assert!(app.is_dirty);
+    assert!(!app.is_dirty, "apply_rail_brightness is display-only (MainWindow.cpp:983)");
     assert!((app.rail_brightness("위성지도 (VWorld)") - 0.25).abs() < 1e-6);
     assert!((app.home_map.basemap_brightness - (-0.5)).abs() < 1e-6);
     // Other rows stay neutral when switching rows.

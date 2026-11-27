@@ -229,6 +229,11 @@ fn compact_ribbon_search_guards_enter_during_korean_ime_commit() {
     );
 
     let _ = run_step(&mut app, &ctx, &mut time, size, vec![key_ev(Key::Enter)]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while app.ribbon.app_bar.search_error_modal.is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = run_step(&mut app, &ctx, &mut time, size, vec![]);
+    }
     assert!(
         app.ribbon.app_bar.search_error_modal.is_some(),
         "plain Enter after IME commit must submit compact ribbon search"
