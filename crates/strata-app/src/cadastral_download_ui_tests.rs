@@ -137,3 +137,25 @@ fn cadastral_needs_an_existing_survey_file_and_follows_save_as() {
     let raw = cadastral_raw_dir(app.survey_path.as_deref()).expect("folder");
     assert!(raw.starts_with(b.path()), "{}", raw.display());
 }
+
+/// D1-B04: disconnected cadastral worker channel must stop running immediately instead of hanging.
+#[test]
+fn cadastral_poll_handles_disconnected_channel_without_hanging() {
+    use std::sync::mpsc;
+    use super::cadastral_download_ui_state::{cadastral_state, poll};
+
+    let ctx = eframe::egui::Context::default();
+    let mut app = crate::app_state::StrataAppState::new_startup();
+    {
+        let mut st = cadastral_state().lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        st.running = true;
+        st.receiver = Some(rx);
+    }
+    poll(&mut app, &ctx);
+    let st = cadastral_state().lock().unwrap();
+    assert!(!st.running, "disconnected channel must clear running flag");
+    assert!(st.receiver.is_none());
+    assert!(!st.status.is_empty());
+}

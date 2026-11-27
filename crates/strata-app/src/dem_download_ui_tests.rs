@@ -77,3 +77,50 @@ fn test_dem_folder_messages_match_cpp_text() {
     assert_eq!(DEM_FOLDER_NAME, "DEM");
     assert_eq!(DEM_RAW_FOLDER_NAME, "원본");
 }
+
+/// D1-B04: disconnected worker channel must stop running cleanly (no infinite poll),
+/// and a ready DEM result must call `show_dem_layers` so the DEM legend rows appear.
+#[test]
+fn dem_poll_handles_disconnected_channel_and_apply_result_shows_dem_layers() {
+    use std::sync::mpsc;
+    use crate::app_state::StrataAppState;
+    use super::dem_download_ui_state::{apply_result, dem_state, poll};
+
+    let ctx = eframe::egui::Context::default();
+    let mut app = StrataAppState::new_startup();
+
+    {
+        let mut st = dem_state().lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        st.running = true;
+        st.receiver = Some(rx);
+        st.result = None;
+    }
+    poll(&mut app, &ctx);
+    {
+        let st = dem_state().lock().unwrap();
+        assert!(!st.running, "disconnected worker must stop running immediately");
+        assert!(st.receiver.is_none());
+        assert!(!st.status.is_empty());
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let dem_tif = dir.path().join("dem.tif");
+    std::fs::write(&dem_tif, b"fake").unwrap();
+    let mut st = dem_state().lock().unwrap();
+    st.result = Some(strata_net::dem_copernicus::PreparedDem {
+        status: Some(strata_net::dem_copernicus::DemStatus::Ready),
+        raster_uri: Some(dem_tif),
+        downloaded_tiles: 1,
+        missing_tiles: 0,
+        error: String::new(),
+        storage_dir: None,
+        warnings: Vec::new(),
+    });
+    apply_result(&mut app, &mut st);
+    assert!(
+        app.dem_shown(),
+        "apply_result must register DEM layers via show_dem_layers"
+    );
+}

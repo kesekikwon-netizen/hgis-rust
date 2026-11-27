@@ -12,7 +12,9 @@ use strata_refmap::cadastral::portal::{receive, Asked, PortalStop, Why};
 use strata_refmap::cadastral::Ready;
 use strata_types::crs::CrsCode;
 
+use crate::app_state::user_error::FieldError;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_account::PendingPortalRetry;
 use crate::dialogs_modal::ActiveModalDialog;
 use crate::download_jobs::{DownloadJobHandle, DownloadJobId, DownloadJobState, StopCode};
 
@@ -159,13 +161,16 @@ impl StrataAppState {
         }
         let key = (self.cadastral.vworld_key)();
         if key.trim().is_empty() {
+            self.accounts.pending_portal_retry = Some(PendingPortalRetry::Cadastral);
+            self.modals.active = Some(ActiveModalDialog::AccountSettings);
             self.cadastral.refused = Some((StopCode::Key1, NO_KEY));
             return self.show_status_message(NO_KEY);
         }
         // The C++ asks for the account here and goes on when it was given (`:116-120`); here the account
-        // entry opens and the next press runs.
+        // entry opens and saving resumes this press automatically (D1-B10).
         let (username, password) = (self.cadastral.account)();
         if username.is_empty() || password.is_empty() {
+            self.accounts.pending_portal_retry = Some(PendingPortalRetry::Cadastral);
             self.modals.active = Some(ActiveModalDialog::AccountSettings);
             return self.show_status_message(NO_ACCOUNT);
         }
@@ -182,6 +187,9 @@ impl StrataAppState {
     /// stop and its outcome is not waited for (`MainWindowCadastral.cpp:138`).
     pub(crate) fn drop_cadastral_run(&mut self) {
         (self.cadastral.wanted, self.cadastral.refused) = (None, None);
+        if self.accounts.pending_portal_retry == Some(PendingPortalRetry::Cadastral) {
+            self.accounts.pending_portal_retry = None;
+        }
         if let Some(running) = self.cadastral.running.take() {
             self.download_jobs.request_cancel(running.id);
             running.job.report_cancelled();
@@ -216,6 +224,7 @@ impl StrataAppState {
             // The worker ended without an answer: the gauge turns the job into APP-1 by itself.
             Err(TryRecvError::Disconnected) => {
                 self.cadastral.running = None;
+                self.warn_field(FieldError::warn("지적도 받기 실패", "조사 주변 지적도 작업이 중단되었습니다.", crate::download_jobs::APP1_STOP_REASON, "잠시 뒤 다시 시도해 주세요."));
                 return;
             }
         };
@@ -238,8 +247,15 @@ impl StrataAppState {
             Err(PortalStop::Failed { why, words }) => {
                 // The account is offered right where the login failed (`:142-155`).
                 if why == Why::AccountRefused {
+                    self.accounts.pending_portal_retry = Some(PendingPortalRetry::Cadastral);
                     self.modals.active = Some(ActiveModalDialog::AccountSettings);
                 }
+                let how = if matches!(why, Why::NoKey | Why::KeyRefused | Why::NoAccount | Why::AccountRefused) {
+                    "더보기 → API 키·계정 설정에서 VWorld 키와 계정을 확인한 뒤 다시 시도하세요."
+                } else {
+                    "인터넷 연결과 조사 폴더 저장 공간을 확인한 뒤 다시 시도하세요."
+                };
+                self.warn_field(FieldError::warn("지적도 받기 실패", "조사 주변 지적도를 받지 못했습니다.", &words, how));
                 job.report_stopped(stop_code(why), words);
             }
         }

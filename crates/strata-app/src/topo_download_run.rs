@@ -10,7 +10,10 @@ use strata_secrets::accounts::{AccountKind, AccountSettings};
 
 use super::post::TopoPost;
 use super::{gauge_state, topo_request, OrderOf, RunFacts, TopoFacts, TopoRequest};
+use crate::app_state::user_error::FieldError;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_account::PendingPortalRetry;
+use crate::dialogs_modal::ActiveModalDialog;
 use crate::download_jobs::{DownloadJobHandle, DownloadJobState, StopCode};
 
 /// The run of one of the two buttons, if there is one. A copy of the app state carries none.
@@ -114,6 +117,13 @@ impl StrataAppState {
             Err((StopCode::Dir1 | StopCode::Area1, reason)) => self.show_status_message(reason),
             // The rest also goes to the gauge, with its code.
             Err(refusal) => {
+                if refusal.0 == StopCode::Acc1 {
+                    self.accounts.pending_portal_retry = Some(match of {
+                        OrderOf::Sheets => PendingPortalRetry::NgiiSheets,
+                        OrderOf::Dem => PendingPortalRetry::NgiiDem,
+                    });
+                    self.modals.active = Some(ActiveModalDialog::AccountSettings);
+                }
                 self.show_status_message(refusal.1.clone());
                 self.order_mut(of).pending = Some(Err(refusal));
             }
@@ -129,6 +139,7 @@ impl StrataAppState {
         // MainWindowTopographic.cpp:25-33
         if std::fs::create_dir_all(&request.downloads).is_err() {
             let reason = format!("조사 폴더에 {} 폴더를 만들지 못했습니다. 저장 위치의 쓰기 권한과 공간을 확인한 뒤 다시 열어 주세요.", of.folder());
+            self.warn_field(FieldError::warn(of.job_title(), &format!("{} 받지 못했습니다.", of.object()), &reason, "조사 폴더의 쓰기 권한과 저장 공간을 확인하세요."));
             self.download_jobs.add_job(of.job_title(), DownloadJobState::Stopped { code: StopCode::Dir2, reason }, now);
             return;
         }
@@ -141,7 +152,11 @@ impl StrataAppState {
                 run.prepare_sheets(request.scope);
                 *slot = TopoDownload { run: Some(run), job: Some(job), shown: Some(first), ..TopoDownload::default() };
             }
-            Err(_) => job.report_stopped(StopCode::App1, "보이지 않는 브라우저를 시작하지 못했습니다. Windows 의 WebView2 구성 요소를 확인한 뒤 다시 눌러 주세요."),
+            Err(_) => {
+                let reason = "보이지 않는 브라우저를 시작하지 못했습니다. Windows 의 WebView2 구성 요소를 확인한 뒤 다시 눌러 주세요.";
+                self.warn_field(FieldError::warn(of.job_title(), &format!("{} 시작하지 못했습니다.", of.object()), reason, "Microsoft Edge WebView2 런타임 설치 상태를 확인하세요."));
+                job.report_stopped(StopCode::App1, reason);
+            }
         }
     }
 
@@ -210,6 +225,22 @@ impl StrataAppState {
                     OrderOf::Sheets => self.begin_topographic_post(received, portal, job),
                     OrderOf::Dem => self.begin_dem_post(received, job),
                 };
+            } else if !cancelled {
+                if let Some(DownloadJobState::Stopped { code, reason }) = slot.shown.clone() {
+                    if code == StopCode::Acc2 {
+                        self.accounts.pending_portal_retry = Some(match of {
+                            OrderOf::Sheets => PendingPortalRetry::NgiiSheets,
+                            OrderOf::Dem => PendingPortalRetry::NgiiDem,
+                        });
+                        self.modals.active = Some(ActiveModalDialog::AccountSettings);
+                    }
+                    let how = if matches!(code, StopCode::Acc1 | StopCode::Acc2) {
+                        "더보기 → API 키·계정 설정에서 국토정보플랫폼 계정을 확인한 뒤 다시 시도하세요."
+                    } else {
+                        "인터넷 연결과 포털 상태를 확인한 뒤 다시 시도하세요."
+                    };
+                    self.warn_field(FieldError::warn(of.job_title(), &format!("{} 받지 못했습니다.", of.object()), &reason, how));
+                }
             }
         }
     }

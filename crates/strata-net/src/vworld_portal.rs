@@ -90,8 +90,13 @@ fn part_of(file: &Path) -> PathBuf {
     PathBuf::from(format!("{}.part", file.display()))
 }
 
-/// The curl command of one request and the config text for its standard input.
-fn request(jar: &Path, url: &str, form: Option<&str>, file: Option<&Path>) -> (Command, String) {
+/// The curl command of one request and the config text for its standard input (P1-2 fail-closed).
+fn try_request(jar: &Path, url: &str, form: Option<&str>, file: Option<&Path>) -> Result<(Command, String), PortalFailure> {
+    let mut config = crate::curl_stdin::try_curl_url_config(url).map_err(|_| PortalFailure::Network)?;
+    if let Some(form) = form {
+        let data_line = crate::curl_stdin::curl_data_config_line("data", form).map_err(|_| PortalFailure::Network)?;
+        config.push_str(&data_line);
+    }
     // Idle time, whole time (seconds) and the most bytes: a page, or an archive (`:45-46, 75`).
     let (idle, whole, most) = if file.is_some() { (120_u32, 30 * 60_u32, 512_u64 * 1024 * 1024) } else { (40, 40, 32 * 1024 * 1024) };
     // The key of the API is registered for this referer; the site's pages are asked from its own page (`:49`).
@@ -112,11 +117,15 @@ fn request(jar: &Path, url: &str, form: Option<&str>, file: Option<&Path>) -> (C
         command.arg("-o").arg(part_of(file));
     }
     command.args(["--config", "-"]);
-    let mut config = crate::curl_stdin::curl_url_config(url);
-    if let Some(form) = form {
-        config.push_str(&format!("data = \"{}\"\n", form.replace('\\', "\\\\").replace('"', "\\\"")));
+    Ok((command, config))
+}
+
+#[cfg(test)]
+fn request(jar: &Path, url: &str, form: Option<&str>, file: Option<&Path>) -> (Command, String) {
+    match try_request(jar, url, form, file) {
+        Ok(pair) => pair,
+        Err(err) => panic!("unexpected invalid test request: {err:?}"),
     }
-    (command, config)
 }
 
 /// The body of an answer whose status was 200 (`:93-98`).
@@ -131,9 +140,23 @@ fn body_of(mut answer: Vec<u8>) -> Result<Vec<u8>, PortalFailure> {
 }
 
 /// What was received takes its place when it begins as an archive does (`:99-101`); else it is taken away.
+/// Reads only the 4-byte ZIP magic header and separates disk I/O errors from non-ZIP responses (H-01).
 fn keep_archive(part: &Path, to: &Path) -> Result<(), PortalFailure> {
-    let begins = std::fs::read(part).map(|bytes| bytes.starts_with(b"PK\x03\x04")).unwrap_or(false);
-    if !begins {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(part).map_err(|_| PortalFailure::Disk)?;
+    let mut magic = [0_u8; 4];
+    let mut read = 0_usize;
+    while read < magic.len() {
+        match file.read(&mut magic[read..]) {
+            Ok(0) => break,
+            Ok(n) => read += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(PortalFailure::Disk),
+        }
+    }
+    drop(file);
+    if read < magic.len() || &magic != b"PK\x03\x04" {
         let _ = std::fs::remove_file(part);
         return Err(PortalFailure::NotZip);
     }
@@ -158,7 +181,7 @@ impl CurlPortal {
     }
 
     fn run(&self, url: &str, form: Option<&str>, file: Option<&Path>, give_up: &dyn Fn() -> bool) -> Result<Vec<u8>, PortalFailure> {
-        let (command, config) = request(&self.folder.join("cookies.txt"), url, form, file);
+        let (command, config) = try_request(&self.folder.join("cookies.txt"), url, form, file)?;
         match crate::network::run_curl_url_with_stdin_until(command, url, config.as_bytes(), give_up) {
             Ok(None) => Err(PortalFailure::GivenUp),
             Ok(Some(output)) if output.status.success() => body_of(output.stdout),

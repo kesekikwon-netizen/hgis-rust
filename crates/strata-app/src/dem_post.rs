@@ -13,7 +13,8 @@ use serde_json::{json, Map, Value};
 use strata_topo::archive::{prepare, Limits};
 use strata_types::crs::CrsCode;
 
-use super::post::TopoPost;
+use super::post::{PostOutcome, TopoPost};
+use crate::app_state::user_error::FieldError;
 use crate::app_state::StrataAppState;
 use crate::download_jobs::{DownloadJobHandle, StopCode};
 use crate::ref_vector::data::{HeightRamp, LoadSpec, Look};
@@ -42,9 +43,19 @@ pub(crate) const RELIEF_TITLE: &str = "지형 음영";
 pub(crate) const DEM_READY: &str = "DEM을 준비했습니다.";
 /// This app's own words: the C++ has no order that could end without a file.
 const NO_DEM: &str = "지도에 올릴 DEM 이 없습니다.";
-const NO_RASTER: &str = "받은 묶음에 DEM 파일(.img)이 없습니다.";
+const NO_RASTER: &str = "받은 묶음에 DEM 파일(.img/.tif/.tiff/.asc)이 없습니다.";
 /// The folder of the DEM folder that archives are unpacked into.
 const UNPACKED: &str = "풀림";
+
+/// Result produced by the background DEM unpacking worker (M-05).
+pub(crate) struct DemPostOutcome {
+    pub(crate) root: PathBuf,
+    pub(crate) sheets: usize,
+    pub(crate) entries_count: usize,
+    pub(crate) problems: Vec<String>,
+    pub(crate) save_failed: bool,
+    pub(crate) cancelled: bool,
+}
 
 /// One received DEM: the 1:50,000 sheet it is of, the year of the product, and its file, relative to the
 /// DEM folder.
@@ -104,35 +115,56 @@ pub(crate) fn files_of(root: &Path) -> Vec<PathBuf> {
 }
 
 fn is_raster(file: &Path) -> bool {
-    file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("img"))
+    file.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("img")
+            || e.eq_ignore_ascii_case("tif")
+            || e.eq_ignore_ascii_case("tiff")
+            || e.eq_ignore_ascii_case("asc")
+    })
 }
 
 /// The raster of a received file: the file itself, or the raster of the archive it came in, unpacked under
-/// the DEM folder (the archive is left as it came).
-fn raster_of(root: &Path, received: &Path) -> Result<PathBuf, String> {
+/// the DEM folder (the archive is left as it came). Returns `Ok(None)` when cancelled.
+fn raster_of(root: &Path, received: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<PathBuf>, String> {
     if is_raster(received) {
-        return Ok(received.to_path_buf());
+        return Ok(Some(received.to_path_buf()));
     }
-    let prepared = prepare(received, &root.join(UNPACKED), &Limits::default(), &|| false);
+    let prepared = prepare(received, &root.join(UNPACKED), &Limits::default(), cancelled);
+    if prepared.canceled || cancelled() {
+        return Ok(None);
+    }
     if !prepared.error.is_empty() {
         return Err(prepared.error);
     }
-    prepared.files.into_iter().find(|file| is_raster(file)).ok_or_else(|| NO_RASTER.to_owned())
+    prepared.files.into_iter().find(|file| is_raster(file)).map(Some).ok_or_else(|| NO_RASTER.to_owned())
 }
 
 /// What a download handed on, as entries of the list, and what could not be made ready, said by sheet
 /// (`<도엽> · <이유>`). A file the portal has no DEM record for is left out.
+#[cfg(test)]
 pub(crate) fn entries_of(root: &Path, received: &[(PathBuf, Map<String, Value>)]) -> (Vec<DemEntry>, Vec<String>) {
+    entries_of_until(root, received, &|| false)
+}
+
+fn entries_of_until(
+    root: &Path,
+    received: &[(PathBuf, Map<String, Value>)],
+    cancelled: &dyn Fn() -> bool,
+) -> (Vec<DemEntry>, Vec<String>) {
     let text = |record: &Map<String, Value>, key: &str| record.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     // The unpacker names its files by the folder's full path; the list keeps them from the DEM folder.
     let full_root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     let (mut entries, mut problems) = (Vec::new(), Vec::new());
     for (path, record) in received.iter().filter(|(_, record)| text(record, "source") == "NGII demQuery.do" && !text(record, "num").is_empty()) {
-        match raster_of(root, path) {
-            Ok(raster) => {
+        if cancelled() {
+            break;
+        }
+        match raster_of(root, path, cancelled) {
+            Ok(Some(raster)) => {
                 let file = raster.strip_prefix(&full_root).or_else(|_| raster.strip_prefix(root)).unwrap_or(&raster).to_path_buf();
                 entries.push(DemEntry { num: text(record, "num"), name: text(record, "name"), year: text(record, "year"), file });
             }
+            Ok(None) => break,
             Err(reason) => problems.push(format!("{} · {reason}", text(record, "num"))),
         }
     }
@@ -191,37 +223,73 @@ impl StrataAppState {
         }
     }
 
-    /// The end of a DEM run: what it brought is unpacked and listed, and the DEM the survey now has goes on
-    /// the map. Nothing here takes long (a sheet's DEM is some hundred kilobytes), so nothing is left running.
+    /// Starts background ZIP unpacking and listing for a finished DEM run (M-05).
     pub(crate) fn begin_dem_post(&mut self, received: Vec<(PathBuf, Map<String, Value>)>, job: DownloadJobHandle) -> Option<TopoPost> {
         let Some(root) = crate::survey_folder::survey_folder(self.survey_path.as_deref()).map(|folder| folder.join("DEM")) else {
-            job.report_stopped(StopCode::Dir1, "먼저 새 조사를 만들거나 기존 조사를 여세요. 조사 폴더 안의 DEM 폴더에 저장합니다.");
+            let reason = "먼저 새 조사를 만들거나 기존 조사를 여세요. 조사 폴더 안의 DEM 폴더에 저장합니다.";
+            job.report_stopped(StopCode::Dir1, reason);
+            self.warn_field(FieldError::warn("DEM 처리 실패", "DEM 파일을 저장할 조사 폴더가 없습니다.", reason, "조사를 먼저 연 뒤 다시 시도하세요."));
             return None;
         };
-        let (entries, problems) = entries_of(&root, &received);
-        if self.snap.is_some() {
-            eprintln!("[SNAP] DEM 올리기: 받은 파일 {} · 목록에 넣을 도엽 {entries:?} · 문제 {problems:?}", received.len());
-        }
-        if !entries.is_empty() && add_to_list(&root, &entries).is_err() {
-            job.report_stopped(StopCode::Dir2, "DEM 보관 정보를 저장하지 못했습니다. 받은 원본은 유지됩니다.");
+        let (send, receiver) = std::sync::mpsc::channel();
+        let worker_job = job.clone();
+        let snap = self.snap.is_some();
+        let spawned = std::thread::Builder::new().name("dem-post".to_owned()).spawn(move || {
+            let (entries, problems) = entries_of_until(&root, &received, &|| worker_job.is_cancelled());
+            if snap {
+                eprintln!("[SNAP] DEM 올리기: 받은 파일 {} · 목록에 넣을 도엽 {entries:?} · 문제 {problems:?}", received.len());
+            }
+            if worker_job.is_cancelled() {
+                let _ = send.send(PostOutcome::Dem(DemPostOutcome { root, sheets: 0, entries_count: 0, problems, save_failed: false, cancelled: true }));
+                return;
+            }
+            let save_failed = !entries.is_empty() && add_to_list(&root, &entries).is_err();
+            let sheets = if save_failed { 0 } else { received_numbers(&root).len() };
+            let _ = send.send(PostOutcome::Dem(DemPostOutcome { root, sheets, entries_count: entries.len(), problems, save_failed, cancelled: false }));
+        });
+        if spawned.is_err() {
+            let reason = "DEM 압축 해제 스레드를 시작하지 못했습니다.";
+            job.report_stopped(StopCode::App1, reason);
+            self.warn_field(FieldError::warn("DEM 처리 실패", "DEM 압축 해제를 시작하지 못했습니다.", reason, "잠시 뒤 다시 시도하세요."));
             return None;
         }
-        let sheets = received_numbers(&root).len();
-        if sheets == 0 {
-            if problems.is_empty() {
+        Some(TopoPost::dem(receiver, job))
+    }
+
+    /// Applies the completed background DEM unpacking result to the map, gauge, and error UI.
+    pub(crate) fn finish_dem_post(&mut self, job: &DownloadJobHandle, outcome: DemPostOutcome) {
+        let active_root = crate::survey_folder::survey_folder(self.survey_path.as_deref()).map(|folder| folder.join("DEM"));
+        if outcome.cancelled || job.is_cancelled() || active_root.as_deref() != Some(outcome.root.as_path()) {
+            job.report_cancelled();
+            return;
+        }
+        if outcome.save_failed {
+            let reason = "DEM 보관 정보를 저장하지 못했습니다. 받은 원본은 유지됩니다.";
+            job.report_stopped(StopCode::Dir2, reason);
+            self.show_status_message(reason);
+            self.warn_field(FieldError::warn("DEM 보관 실패", "DEM 목록을 조사 폴더에 저장하지 못했습니다.", reason, "저장 공간과 폴더 권한을 확인한 뒤 다시 시도하세요."));
+            return;
+        }
+        if outcome.sheets == 0 {
+            if outcome.problems.is_empty() {
                 job.report_done(NO_DEM);
                 self.show_status_message(NO_DEM);
             } else {
-                self.show_status_message(problems.join(" "));
-                job.report_stopped(StopCode::Data1, problems.join(" "));
+                let reason = outcome.problems.join(" ");
+                self.show_status_message(reason.clone());
+                job.report_stopped(StopCode::Data1, reason.clone());
+                self.warn_field(FieldError::warn("DEM 압축 해제 실패", "받은 DEM 묶음을 지도에 올리지 못했습니다.", &reason, "받은 원본 ZIP 파일이 손상되었는지 확인하고 다시 받으세요."));
             }
-            return None;
+            return;
         }
-        self.show_dem_layers(&root);
+        self.show_dem_layers(&outcome.root);
         job.report_done(DEM_READY);
-        let mut said = vec![format!("{DEM_READY} 도엽 {sheets}장을 지도에 올렸습니다.")];
-        said.extend(problems);
+        let mut said = vec![format!("{DEM_READY} 도엽 {}장을 지도에 올렸습니다.", outcome.sheets)];
+        if !outcome.problems.is_empty() {
+            let detail = outcome.problems.join(" ");
+            self.warn_field(FieldError::warn("DEM 일부 실패", &format!("일부 DEM 묶음 처리에 실패했습니다(신규 {}건 반영).", outcome.entries_count), &detail, "실패한 도엽을 다시 받거나 원본 ZIP을 확인하세요."));
+            said.extend(outcome.problems);
+        }
         self.show_status_message(said.join(" "));
-        None
     }
 }

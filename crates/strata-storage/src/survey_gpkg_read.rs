@@ -153,15 +153,21 @@ fn read_table(conn: &Connection, table: &str, geom_col: Option<&str>) -> StrataR
     let mut layer = DomainLayerKey::from_id(table).map_or_else(LayerEditBuffer::default, LayerEditBuffer::new);
     while let Some(row) = rows.next().map_err(db)? {
         let mut fid = 0_i64;
-        let mut wkt_geom = String::new();
+        let mut geom_blob: Option<Vec<u8>> = None;
         let mut attributes = BTreeMap::new();
         for (i, name) in names.iter().enumerate() {
             let value = row.get_ref(i).map_err(db)?;
             if *name == fid_col {
                 fid = value.as_i64().map_err(|e| StrataError::Storage(e.to_string()))?;
             } else if Some(name.as_str()) == geom_col {
-                if let ValueRef::Blob(b) = value {
-                    wkt_geom = gpkg_blob_to_wkt(b).map(|(_, w)| w).unwrap_or_default();
+                match value {
+                    ValueRef::Null => {}
+                    ValueRef::Blob(b) => geom_blob = Some(b.to_vec()),
+                    _ => {
+                        return Err(StrataError::Storage(format!(
+                            "표 '{table}' 도형 열에 잘못된 데이터 형식이 있습니다."
+                        )));
+                    }
                 }
             } else {
                 let text = match value {
@@ -173,6 +179,15 @@ fn read_table(conn: &Connection, table: &str, geom_col: Option<&str>) -> StrataR
                 attributes.insert(name.clone(), text);
             }
         }
+        // H-06: never silently drop a corrupted WKB BLOB into an empty geometry string.
+        let wkt_geom = match geom_blob {
+            Some(blob) => gpkg_blob_to_wkt(&blob).map(|(_, w)| w).map_err(|e| {
+                StrataError::Storage(format!(
+                    "표 '{table}' 도형(fid={fid}) WKB 디코딩 실패: {e}"
+                ))
+            })?,
+            None => String::new(),
+        };
         layer.features.push(FeatureRecord { fid, wkt_geom, attributes });
     }
     Ok(layer)

@@ -1,9 +1,18 @@
 ﻿param(
   [ValidateSet('cpp','rust')]
   [string]$Which = 'cpp',
-  [string]$Out = 'target\shots\shot.png'
+  [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$targetRoot = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+  $env:CARGO_TARGET_DIR
+} else {
+  Join-Path $root 'target'
+}
+if ([string]::IsNullOrWhiteSpace($Out)) {
+  $Out = Join-Path $targetRoot 'shots\shot.png'
+}
 Add-Type -AssemblyName System.Drawing
 if (-not ('W32' -as [type])) {
   Add-Type @"
@@ -23,9 +32,24 @@ public class W32 {
 }
 "@
 }
-$want = if ($Which -eq 'cpp') { 'hgis\build\Release\ka-hgis.exe' } else { 'hgis\target\debug\ka-hgis.exe' }
+$rawExpected = if ($Which -eq 'cpp') {
+  @((Join-Path $root 'build\Release\ka-hgis.exe'))
+} else {
+  @(
+    (Join-Path $targetRoot 'debug\ka-hgis.exe'),
+    (Join-Path $targetRoot 'release\ka-hgis.exe'),
+    (Join-Path $root 'target\debug\ka-hgis.exe'),
+    (Join-Path $root 'target\release\ka-hgis.exe')
+  )
+}
+$expectedPaths = $rawExpected | ForEach-Object { [System.IO.Path]::GetFullPath($_) }
+
 $p = Get-Process ka-hgis -ErrorAction SilentlyContinue |
-     Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like "*$want" } | Select-Object -First 1
+     Where-Object {
+       $_.MainWindowHandle -ne 0 -and $_.Path -and (
+         $expectedPaths -contains ([System.IO.Path]::GetFullPath($_.Path))
+       )
+     } | Select-Object -First 1
 if (-not $p) { throw "$Which app window not found" }
 $h = $p.MainWindowHandle
 
@@ -49,9 +73,9 @@ $hdc = $g.GetHdc()
 $ok = [W32]::PrintWindow($h, $hdc, 2)
 $g.ReleaseHdc($hdc)
 $g.Dispose()
-$full = Join-Path (Split-Path $PSScriptRoot -Parent) $Out
+$full = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $dir = Split-Path $full -Parent
-if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 $bmp.Save($full, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 $fgAfter = [W32]::GetForegroundWindow() -eq $h

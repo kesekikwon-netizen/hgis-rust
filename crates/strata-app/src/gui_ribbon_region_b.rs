@@ -13,6 +13,7 @@ use super::gui_ribbon_consts::{
 impl StrataAppState {
     /// 검색 결과 선택과 실패 안내 모달.
     pub(crate) fn render_region_locator_popup_b(&mut self, ctx: &egui::Context) {
+        self.poll_location_search(ctx);
         let can_esc = !self.non_search_modal_open();
         if !self.ribbon.app_bar.search_results_modal.is_empty() {
             let mut close_results = false;
@@ -203,9 +204,8 @@ impl StrataAppState {
                                         .hint_text("법정동·읍·면·리")
                                         .desired_width(112.0),
                                 );
-                                if dong_resp.lost_focus()
-                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                {
+                                crate::ime_guard::refocus_if_ime_blocked(ctx, &dong_resp);
+                                if dong_resp.lost_focus() && crate::ime_guard::enter_confirmed(ctx) {
                                     run_search = true;
                                 }
                                 if !dongs.is_empty() {
@@ -240,9 +240,8 @@ impl StrataAppState {
                                         .desired_width(96.0),
                                     )
                                     .on_hover_text(REGION_LOT_HINT);
-                                if lot_resp.lost_focus()
-                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                {
+                                crate::ime_guard::refocus_if_ime_blocked(ctx, &lot_resp);
+                                if lot_resp.lost_focus() && crate::ime_guard::enter_confirmed(ctx) {
                                     run_search = true;
                                 }
 

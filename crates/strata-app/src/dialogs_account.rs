@@ -6,6 +6,15 @@ use strata_secrets::secret_store::parse_qt_ini_file;
 use strata_secrets::vworld::VworldSettings;
 use strata_types::error::StrataError;
 
+/// Portal task paused while the user enters missing API keys or site credentials (`D1-B10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingPortalRetry {
+    Cadastral,
+    RefMapKey(&'static str),
+    NgiiSheets,
+    NgiiDem,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct AccountDialogState {
     pub config_dir: PathBuf,
@@ -25,6 +34,8 @@ pub struct AccountDialogState {
     pub validation_error: Option<String>,
     /// 저장소에 넣어져 있는 자료 연결 다섯 곳(C++ AccountStatus::snapshot) — 홈 「연결 상태」.
     pub status: Vec<strata_secrets::account_status::Entry>,
+    /// Pending portal operation to resume automatically after saving credentials (`D1-B10`).
+    pub pending_portal_retry: Option<PendingPortalRetry>,
 }
 
 impl AccountDialogState {
@@ -44,14 +55,23 @@ impl AccountDialogState {
             .collect();
         strata_secrets::dpapi::prefetch_unprotect(&blobs);
         let vworld_ini = config_dir.join("ka-hgis-vworld.ini");
-        let vworld_key = VworldSettings::load_from_ini(&vworld_ini)
-            .ok()
-            .filter(|k| !k.is_empty())
-            .unwrap_or_else(VworldSettings::load_api_key);
-        let history_gis_key = VworldSettings::load_history_gis_from_ini(&vworld_ini)
-            .ok()
-            .filter(|k| !k.is_empty())
-            .unwrap_or_else(VworldSettings::load_history_gis_api_key);
+        let mut load_errors = Vec::new();
+        let vworld_key = match VworldSettings::load_from_ini(&vworld_ini) {
+            Ok(k) if !k.is_empty() => k,
+            Ok(_) => VworldSettings::load_api_key(),
+            Err(_) => {
+                load_errors.push("VWorld API 키 설정 파일(ka-hgis-vworld.ini)을 읽지 못했습니다.");
+                VworldSettings::load_api_key()
+            }
+        };
+        let history_gis_key = match VworldSettings::load_history_gis_from_ini(&vworld_ini) {
+            Ok(k) if !k.is_empty() => k,
+            Ok(_) => VworldSettings::load_history_gis_api_key(),
+            Err(_) => {
+                load_errors.push("역사지리정보DB 키 설정 파일을 읽지 못했습니다.");
+                VworldSettings::load_history_gis_api_key()
+            }
+        };
 
         let cadastral_creds =
             AccountSettings::read_from_dir(config_dir, AccountKind::VworldCadastral);
@@ -73,8 +93,9 @@ impl AccountDialogState {
             heritage_configured: false,
             status_summary_ko: String::new(),
             show_passwords: false,
-            validation_error: None,
+            validation_error: (!load_errors.is_empty()).then(|| load_errors.join(" ")),
             status: strata_secrets::account_status::Stores::in_dir(config_dir).snapshot(),
+            pending_portal_retry: None,
         };
         st.recompute_flags();
         st
@@ -133,28 +154,53 @@ impl AccountDialogState {
         self.status_summary_ko = SecretMask::redact(&raw_summary, &[]);
     }
 
+    /// Redacts API keys, site usernames, and passwords from error text before displaying (P2-3).
+    #[must_use]
+    pub(crate) fn redact_error(&self, raw: &str) -> String {
+        let secrets = [
+            self.vworld_key.as_str(),
+            self.history_gis_key.as_str(),
+            self.cadastral_creds.username.as_str(),
+            self.cadastral_creds.password.as_str(),
+            self.ngii_creds.username.as_str(),
+            self.ngii_creds.password.as_str(),
+            self.heritage_creds.username.as_str(),
+            self.heritage_creds.password.as_str(),
+        ];
+        SecretMask::redact(raw, &secrets)
+    }
+
     /// 저장 — 계정 비밀번호를 암호화하지 못하면 그 파일은 쓰지 않고 C++ 의 알림 글을 돌려준다
     /// (KaSecretStore.cpp:156-158, TopographicSettings.cpp:83).
     ///
     /// # Errors
     /// 처음 실패한 계정의 알림 글.
     pub fn save_all_to_disk(&mut self) -> Result<(), String> {
+        self.vworld_key = self.vworld_key.trim().to_owned();
+        self.history_gis_key = self.history_gis_key.trim().to_owned();
+        self.cadastral_creds.username = self.cadastral_creds.username.trim().to_owned();
+        self.ngii_creds.username = self.ngii_creds.username.trim().to_owned();
+        self.heritage_creds.username = self.heritage_creds.username.trim().to_owned();
         let dir = if self.config_dir.as_os_str().is_empty() {
             AccountSettings::user_config_dir()
         } else {
             self.config_dir.clone()
         };
         let vworld_ini = dir.join("ka-hgis-vworld.ini");
-        let _ = VworldSettings::save_to_ini(&vworld_ini, &self.vworld_key);
-        let _ = VworldSettings::save_history_gis_to_ini(&vworld_ini, &self.history_gis_key);
-        let mut first_error = None;
+        let mut errors: Vec<String> = Vec::new();
+        if VworldSettings::save_to_ini(&vworld_ini, &self.vworld_key).is_err() {
+            errors.push("VWorld API 키를 기록하지 못했습니다. 저장 공간과 폴더 권한을 확인하세요.".to_owned());
+        }
+        if VworldSettings::save_history_gis_to_ini(&vworld_ini, &self.history_gis_key).is_err() {
+            errors.push("역사지리정보DB 키를 기록하지 못했습니다. 저장 공간과 폴더 권한을 확인하세요.".to_owned());
+        }
         for (kind, creds) in [
             (AccountKind::VworldCadastral, &self.cadastral_creds),
             (AccountKind::NgiiTopographic, &self.ngii_creds),
             (AccountKind::HeritageIntranet, &self.heritage_creds),
         ] {
             if let Err(e) = AccountSettings::save_to_file(&dir.join(kind.file_name()), kind, creds, false) {
-                first_error.get_or_insert(match e {
+                errors.push(match e {
                     StrataError::Secret(message) => message,
                     _ => "계정 설정을 기록하지 못했습니다. 저장 공간과 폴더 권한을 확인하세요.".to_owned(),
                 });
@@ -163,6 +209,84 @@ impl AccountDialogState {
         self.recompute_flags();
         // 저장한 뒤 홈 「연결 상태」를 다시 센다(KaHomeConnectionCard::refresh).
         self.status = strata_secrets::account_status::Stores::in_dir(&dir).snapshot();
-        first_error.map_or(Ok(()), Err)
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(self.redact_error(&errors.join(" ")))
+        }
     }
 }
+
+impl crate::app_state::StrataAppState {
+    /// Syncs saved API keys immediately into in-memory tile/map state (`D1-B07`).
+    pub(crate) fn sync_in_memory_api_keys(&mut self) {
+        self.accounts.vworld_key = self.accounts.vworld_key.trim().to_owned();
+        self.accounts.history_gis_key = self.accounts.history_gis_key.trim().to_owned();
+        self.history_gis_key.clone_from(&self.accounts.history_gis_key);
+        self.vworld_api_key = crate::basemap_cadastral_jobs::CachedApiKey::default();
+        self.basemap_fetch.clear_failed();
+        self.cadastral_fetch.clear_failed();
+    }
+
+    /// Shared account-save path: validates, trims, persists INI/DPAPI, syncs in-memory keys,
+    /// closes the account dialog, and automatically resumes any paused portal task (`D1-B07`, `D1-B10`).
+    pub(crate) fn save_accounts_and_sync(&mut self) -> Result<(), String> {
+        if !self.accounts.validate_credentials() {
+            return Err(self.accounts.validation_error.clone().unwrap_or_default());
+        }
+        self.accounts.vworld_key = self.accounts.vworld_key.trim().to_owned();
+        self.accounts.history_gis_key = self.accounts.history_gis_key.trim().to_owned();
+        self.accounts.save_all_to_disk()?;
+        self.sync_in_memory_api_keys();
+        self.modals.active = None;
+        self.home_map.draw_guide_message =
+            Some("API 키와 사이트 계정(DPAPI 암호화)을 저장했습니다.".to_owned());
+        self.resume_pending_portal_retry();
+        Ok(())
+    }
+
+    /// Resumes the portal action that opened the account dialog when its required credentials are now set.
+    pub(crate) fn resume_pending_portal_retry(&mut self) {
+        let Some(retry) = self.accounts.pending_portal_retry.take() else {
+            return;
+        };
+        if self.survey_path.is_none() {
+            return;
+        }
+        match retry {
+            PendingPortalRetry::Cadastral => {
+                if self.accounts.vworld_configured && self.accounts.cadastral_configured {
+                    self.press_cadastral();
+                }
+            }
+            PendingPortalRetry::RefMapKey(key) => {
+                if !self.accounts.vworld_configured {
+                    return;
+                }
+                let kind = match key {
+                    "ref_geology" => Some(&crate::ref_vector::map::GEOLOGY),
+                    "ref_soil" => Some(&crate::ref_vector::map::SOIL),
+                    "ref_river" => Some(&crate::ref_vector::map::RIVER),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    self.press_reference_map(kind);
+                }
+            }
+            PendingPortalRetry::NgiiSheets => {
+                if self.accounts.ngii_configured {
+                    self.press_ngii_order(crate::topo_download::OrderOf::Sheets);
+                }
+            }
+            PendingPortalRetry::NgiiDem => {
+                if self.accounts.ngii_configured {
+                    self.press_ngii_order(crate::topo_download::OrderOf::Dem);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "dialogs_account_tests.rs"]
+mod tests;

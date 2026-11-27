@@ -11,6 +11,17 @@ use super::*;
 
 /// curl 로 GET — `vworld_client` 의 지적도·행정구역 다운로드도 같은 방식을 쓴다.
 pub(crate) fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
+    http_get_bytes_until(url, &|| false)
+}
+
+/// Cancellable curl GET via stdin `--config -` (PERF-02 / SEC1).
+pub(crate) fn http_get_bytes_until(
+    url: &str,
+    give_up: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    if give_up() {
+        return Err("cancelled".to_owned());
+    }
     if !crate::network::is_allowed() {
         return Err("network_error".to_owned());
     }
@@ -31,8 +42,9 @@ pub(crate) fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
     ]);
     strata_types::process::no_window(&mut cmd);
     // VWorld 검색·행정구역 주소에는 키가 든다 — 명령줄이 아니라 표준입력으로(SEC1).
-    let output = crate::curl_stdin::output_with_url_on_stdin(cmd, url)
-        .map_err(|e| format!("위치 검색 호출 실패: {e}"))?;
+    let output = crate::curl_stdin::output_with_url_on_stdin_until(cmd, url, give_up)
+        .map_err(|e| format!("위치 검색 호출 실패: {e}"))?
+        .ok_or_else(|| "cancelled".to_owned())?;
     if !output.status.success() {
         return Err("network_error".to_owned());
     }
@@ -60,12 +72,21 @@ pub(super) fn road_not_found_msg() -> String {
         .to_owned()
 }
 
-pub(super) fn search_nominatim_sync(query: &str) -> Result<Vec<LocationHit>, String> {
+pub(super) fn search_nominatim_sync(
+    query: &str,
+    give_up: &dyn Fn() -> bool,
+) -> Result<Vec<LocationHit>, String> {
+    if give_up() {
+        return Err("cancelled".to_owned());
+    }
     let q_enc = percent_encode(query);
     let url = format!(
         "https://nominatim.openstreetmap.org/search?q={q_enc}&format=json&addressdetails=1&limit=12&countrycodes=kr&accept-language=ko"
     );
-    let body = http_get_bytes(&url).map_err(|_| {
+    let body = http_get_bytes_until(&url, give_up).map_err(|e| {
+        if e == "cancelled" {
+            return e;
+        }
         "위치 검색 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 잠시 후 다시 검색하세요."
             .to_owned()
     })?;
@@ -146,6 +167,19 @@ pub fn execute_location_search(
     parcel: bool,
     vworld_api_key: &str,
 ) -> Result<Vec<LocationHit>, String> {
+    execute_location_search_until(query, parcel, vworld_api_key, &|| false)
+}
+
+/// Cancellable variant of [`execute_location_search`] for background worker threads (PERF-02).
+pub fn execute_location_search_until(
+    query: &str,
+    parcel: bool,
+    vworld_api_key: &str,
+    give_up: &dyn Fn() -> bool,
+) -> Result<Vec<LocationHit>, String> {
+    if give_up() {
+        return Err("cancelled".to_owned());
+    }
     let q_trim = query.trim();
     if q_trim.is_empty() {
         return Err("주소·지번·지역·상호를 입력하세요".to_owned());
@@ -159,7 +193,7 @@ pub fn execute_location_search(
                     .to_owned(),
             );
         }
-        return search_vworld_sync(q_trim, false, true, key);
+        return search_vworld_sync(q_trim, false, true, key, give_up);
     }
     if parcel {
         let Some(parsed) = parse_parcel_address(q_trim) else {
@@ -185,14 +219,17 @@ pub fn execute_location_search(
             format!("{}{}", if parsed.mountain { "산" } else { "" }, parsed.main)
         };
         let normalized_q = format!("{} {}", parsed.area.join(" "), lot_fmt);
-        return search_vworld_sync(&normalized_q, true, false, key);
+        return search_vworld_sync(&normalized_q, true, false, key, give_up);
     }
     if !key.is_empty() {
-        if let Ok(hits) = search_vworld_sync(q_trim, false, false, key) {
+        if let Ok(hits) = search_vworld_sync(q_trim, false, false, key, give_up) {
             if !hits.is_empty() {
                 return Ok(hits);
             }
         }
+        if give_up() {
+            return Err("cancelled".to_owned());
+        }
     }
-    search_nominatim_sync(q_trim)
+    search_nominatim_sync(q_trim, give_up)
 }

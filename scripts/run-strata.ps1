@@ -2,20 +2,39 @@
 # release 빌드가 debug 보다 새로우면 release 를, 아니면 debug 를 쓴다.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$log = Join-Path $root 'target\strata-launch.log'
+$targetRoot = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+  $env:CARGO_TARGET_DIR
+} else {
+  Join-Path $root 'target'
+}
+$log = Join-Path $targetRoot 'strata-launch.log'
 
 function Write-Log([string]$m) {
+  $logDir = Split-Path $log -Parent
+  if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+  }
   $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $m
   Add-Content -LiteralPath $log -Value $line -Encoding UTF8
 }
 
 try {
-  Write-Log "start psscriptroot=$PSScriptRoot root=$root"
+  Remove-Item Env:STRATA_OFFLINE -ErrorAction SilentlyContinue
+  Write-Log "start psscriptroot=$PSScriptRoot root=$root targetRoot=$targetRoot"
 
-  $candidates = @(
-    (Join-Path $root 'target\release\ka-hgis.exe'),
-    (Join-Path $root 'target\debug\ka-hgis.exe')
-  ) | Where-Object { Test-Path $_ }
+  $candidatePaths = @(
+    (Join-Path $targetRoot 'release\ka-hgis.exe'),
+    (Join-Path $targetRoot 'debug\ka-hgis.exe')
+  )
+  $defaultTarget = Join-Path $root 'target'
+  if ($targetRoot -ne $defaultTarget) {
+    $candidatePaths += @(
+      (Join-Path $defaultTarget 'release\ka-hgis.exe'),
+      (Join-Path $defaultTarget 'debug\ka-hgis.exe')
+    )
+  }
+
+  $candidates = $candidatePaths | Where-Object { Test-Path -LiteralPath $_ }
 
   if (-not $candidates) {
     Write-Log "ERROR no exe"
@@ -27,7 +46,7 @@ try {
   }
 
   $exe = $candidates |
-    ForEach-Object { Get-Item $_ } |
+    ForEach-Object { Get-Item -LiteralPath $_ } |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1
 

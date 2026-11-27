@@ -190,11 +190,11 @@ fn heritage_http_launch_site_respects_switch_and_preserves_command() {
         "fake_cookies.txt".to_owned(),
         "-c".to_owned(),
         "fake_cookies.txt".to_owned(),
-        "--data-binary".to_owned(),
-        body.to_owned(),
-        url,
+        "--config".to_owned(),
+        "-".to_owned(),
     ]);
     assert_eq!(on_cmds[0].args, expected_args);
+    assert_eq!(on_cmds[0].stdin, format!("url = \"{url}\"\ndata-binary = \"{body}\"\n").into_bytes());
 }
 
 #[test]

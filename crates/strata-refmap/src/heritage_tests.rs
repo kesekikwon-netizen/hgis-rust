@@ -67,6 +67,46 @@ fn the_encoding_of_a_received_shapefile() {
     assert_eq!(with(Some(""), "유적명 고분군".as_bytes()), "UTF-8", "an empty .cpg says nothing");
 }
 
+/// H-03: DBF header bytes (record count, field flags) can contain non-UTF-8 bytes such as `0xFF`,
+/// and a 32 KiB sample boundary can bisect a 3-byte Korean UTF-8 character. Both must still detect UTF-8.
+#[test]
+fn shapefile_encoding_skips_dbf_header_and_preserves_utf8_tail_at_32kb() {
+    let dir = tempfile::tempdir().unwrap();
+    let shp = dir.path().join("hdr_tail.shp");
+
+    // Case 1: valid 33-byte dBASE III+ header (32-byte fixed header + 0x0D terminator at byte 32)
+    // containing non-UTF-8 bytes in record count (bytes 4..8 = 0xFF, 0xFE, 0x00, 0x00),
+    // followed by UTF-8 Korean record bytes.
+    let mut dbf_hdr = vec![0u8; 33];
+    dbf_hdr[0] = 0x03; // dBASE III
+    dbf_hdr[4] = 0xFF;
+    dbf_hdr[5] = 0xFE;
+    dbf_hdr[8] = 33; // header_len low byte
+    dbf_hdr[9] = 0; // header_len high byte
+    dbf_hdr[32] = 0x0D; // header terminator
+    dbf_hdr.extend_from_slice(" 유적명 고분군 문화재".as_bytes());
+    std::fs::write(dir.path().join("hdr_tail.dbf"), &dbf_hdr).unwrap();
+    assert_eq!(shapefile_encoding(&shp), "UTF-8", "DBF header non-UTF-8 bytes must be skipped");
+
+    // Case 2: 32 KiB boundary splits a 3-byte UTF-8 Hangul char ('가' = EAB080) after its lead byte.
+    let mut dbf_tail = vec![0u8; 33];
+    dbf_tail[0] = 0x03;
+    dbf_tail[8] = 33;
+    dbf_tail[32] = 0x0D;
+    let body_prefix = "유적명 고분군 ".as_bytes();
+    dbf_tail.extend_from_slice(body_prefix);
+    let pad_len = 32_767 - body_prefix.len();
+    dbf_tail.extend(std::iter::repeat_n(b' ', pad_len));
+    // Byte 32_767 of body is lead byte 0xEA, bytes 32_768..32_770 are continuation bytes 0xB0, 0x80.
+    dbf_tail.extend_from_slice("가나다라".as_bytes());
+    std::fs::write(dir.path().join("hdr_tail.dbf"), &dbf_tail).unwrap();
+    assert_eq!(
+        shapefile_encoding(&shp),
+        "UTF-8",
+        "trailing truncated UTF-8 multi-byte sequence at 32 KiB boundary must not force CP949"
+    );
+}
+
 /// `HeritageImport::chooseNameField` (`HeritageImport.cpp:31-37, 131-157`) with the two kinds that show
 /// another column first (`:268-271`): the known names in their order, then the same loosely (case, blanks),
 /// then a text column whose name holds 「명」, then the first text column.

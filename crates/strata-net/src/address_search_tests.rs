@@ -75,3 +75,26 @@ fn read_json_coord_accepts_numbers_and_strings_and_rejects_the_rest() {
     // 값 자체가 없으면 좌표 없음
     assert_eq!(read_json_coord(None), None);
 }
+
+/// PERF-02: cancelled search stops early without launching external requests, and place search
+/// does not double-call Nominatim when VWorld fails.
+#[test]
+fn execute_location_search_until_respects_cancel_and_avoids_double_nominatim() {
+    // When already cancelled, zero curl launches occur.
+    let (launches, _cmds) = crate::network::probe_dry_run(true, || {
+        let res = execute_location_search_until("경주시청", false, "FAKE-KEY", &|| true);
+        assert!(res.is_err());
+    });
+    assert_eq!(launches, 0, "cancelled search must not launch curl");
+
+    // When VWorld place search fails (dry-run probe returns ConnectionRefused), Nominatim is tried at most once (total 2 launches: 1 VWorld + 1 Nominatim, not 3).
+    let (launches, cmds) = crate::network::probe_dry_run(true, || {
+        let res = execute_location_search_until("경주시청", false, "FAKE-KEY", &|| false);
+        assert!(res.is_err());
+    });
+    assert_eq!(
+        launches, 2,
+        "expected 1 VWorld + 1 Nominatim attempt (no duplicate Nominatim fallback), got {launches}: {cmds:?}"
+    );
+}
+

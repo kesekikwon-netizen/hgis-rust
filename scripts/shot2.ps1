@@ -8,6 +8,15 @@
   [int]$WaitMs = 1600
 )
 $ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$targetRoot = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+  $env:CARGO_TARGET_DIR
+} else {
+  Join-Path $root 'target'
+}
+if ([string]::IsNullOrWhiteSpace($Out)) {
+  $Out = Join-Path $targetRoot 'shots\shot2.png'
+}
 Add-Type -AssemblyName System.Drawing
 if (-not ('APPS2' -as [type])) {
   Add-Type @"
@@ -64,9 +73,24 @@ public class APPS2 {
 }
 "@ -ReferencedAssemblies System.Drawing
 }
-$want = if ($Which -eq 'cpp') { 'hgis\build\Release\ka-hgis.exe' } else { 'hgis\target\debug\ka-hgis.exe' }
+$rawExpected = if ($Which -eq 'cpp') {
+  @((Join-Path $root 'build\Release\ka-hgis.exe'))
+} else {
+  @(
+    (Join-Path $targetRoot 'debug\ka-hgis.exe'),
+    (Join-Path $targetRoot 'release\ka-hgis.exe'),
+    (Join-Path $root 'target\debug\ka-hgis.exe'),
+    (Join-Path $root 'target\release\ka-hgis.exe')
+  )
+}
+$expectedPaths = $rawExpected | ForEach-Object { [System.IO.Path]::GetFullPath($_) }
+
 $p = Get-Process ka-hgis -ErrorAction SilentlyContinue |
-     Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like "*$want" } | Select-Object -First 1
+     Where-Object {
+       $_.MainWindowHandle -ne 0 -and $_.Path -and (
+         $expectedPaths -contains ([System.IO.Path]::GetFullPath($_.Path))
+       )
+     } | Select-Object -First 1
 if (-not $p) { throw "$Which app not running" }
 $h = $p.MainWindowHandle
 
@@ -77,15 +101,18 @@ Start-Sleep -Milliseconds 500
 Start-Sleep -Milliseconds 900
 
 if ($Cmd) {
-  Set-Content -Path (Join-Path $env:TEMP 'ka_hgis_debug_cmd.txt') -Value $Cmd -Encoding utf8 -NoNewline
+  $cmdPath = Join-Path $env:TEMP 'ka_hgis_debug_cmd.txt'
+  $cmdDir = Split-Path $cmdPath -Parent
+  if ($cmdDir -and -not (Test-Path -LiteralPath $cmdDir)) { New-Item -ItemType Directory -Force -Path $cmdDir | Out-Null }
+  Set-Content -LiteralPath $cmdPath -Value $Cmd -Encoding utf8 -NoNewline
   [APPS2]::Raise($h)
   Start-Sleep -Milliseconds $WaitMs
   [APPS2]::Raise($h)
   Start-Sleep -Milliseconds 600
 }
 
-$full = Join-Path (Split-Path $PSScriptRoot -Parent) $Out
+$full = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $dir = Split-Path $full -Parent
-if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 $usePrint = ($Which -eq 'cpp')
 "$Out " + [APPS2]::ShotWindow($h, $full, $usePrint)

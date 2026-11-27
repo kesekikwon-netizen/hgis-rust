@@ -150,3 +150,40 @@ fn reads_column_order_types_and_geometry_type() -> StrataResult<()> {
     ]);
     Ok(())
 }
+
+/// H-06: a corrupted non-null WKB BLOB must not be silently turned into an empty geometry string.
+#[test]
+fn corrupted_wkb_blob_is_not_silently_dropped() -> StrataResult<()> {
+    let dir = tempfile::tempdir()?;
+    let path = demo_copy(dir.path(), "bad_wkb.gpkg")?;
+    {
+        let c = Connection::open(&path).map_err(db)?;
+        c.execute_batch(
+            "CREATE TABLE bad_wkb_tbl (fid INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom POLYGON, name TEXT);
+             INSERT INTO gpkg_contents (table_name, data_type, identifier, srs_id) VALUES ('bad_wkb_tbl', 'features', 'bad_wkb_tbl', 5186);
+             INSERT INTO gpkg_geometry_columns VALUES ('bad_wkb_tbl', 'geom', 'POLYGON', 5186, 0, 0);
+             INSERT INTO bad_wkb_tbl (geom, name) VALUES (X'DEADBEEF', 'corrupt');",
+        )
+        .map_err(db)?;
+    }
+    let res = read_survey_tables(&path);
+    assert!(
+        res.is_err(),
+        "corrupted WKB blob must fail loudly instead of silently returning empty WKT"
+    );
+
+    // Non-BLOB malformed value in geom column must also fail loudly (Goldfish finding #4).
+    let text_path = demo_copy(dir.path(), "text_geom.gpkg")?;
+    {
+        let c = Connection::open(&text_path).map_err(db)?;
+        c.execute_batch(
+            "CREATE TABLE bad_text_geom (fid INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom POLYGON, name TEXT);
+             INSERT INTO gpkg_contents (table_name, data_type, identifier, srs_id) VALUES ('bad_text_geom', 'features', 'bad_text_geom', 5186);
+             INSERT INTO gpkg_geometry_columns VALUES ('bad_text_geom', 'geom', 'POLYGON', 5186, 0, 0);
+             INSERT INTO bad_text_geom (geom, name) VALUES ('not-a-blob', 'corrupt');",
+        )
+        .map_err(db)?;
+    }
+    assert!(read_survey_tables(&text_path).is_err());
+    Ok(())
+}
