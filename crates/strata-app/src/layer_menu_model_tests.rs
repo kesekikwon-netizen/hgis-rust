@@ -77,18 +77,24 @@ fn each_survey_branch_shows_the_cpp_rows() {
     assert_eq!(rows("survey_area_2", MenuGeom::Polygon).len(), 17, "a named survey area table is still 조사구역");
 }
 
-/// 구분선은 C++ 자리(Qt 처럼 겹친 것·앞뒤 것은 숨김), 아직 잇지 않은 줄은 흐림.
+/// 구분선은 C++ 자리(Qt 처럼 겹친 것·앞뒤 것은 숨김), 이제 모든 줄이 연결됨.
 #[test]
 fn separators_and_deferred_rows() {
     let m = layer_menu_entries(&input("survey_area", Some(MenuGeom::Polygon), false));
     assert_eq!(
         outline(&m),
-        "~레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) 면·외곽선 색 ~도형 속성 >라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 | \
-         그리기·편집 시작 ~꼭짓점 수정 ~폴리곤 묶기 면적 확인 ~>시굴격자 | 제출 꾸러미 만들기… | ~그린 도형 모두 지우기… 레이어 삭제"
+        "레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) 면·외곽선 색 도형 속성 >라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 | \
+         그리기·편집 시작 꼭짓점 수정 폴리곤 묶기 면적 확인 >시굴격자 | 제출 꾸러미 만들기… | 그린 도형 모두 지우기… 레이어 삭제"
     );
-    assert_eq!(find(&m, "layer.attributes").tooltip, "아직 Rust 판에서 연결하지 않았습니다 (지시 CM2a-3)");
+    for id in ["layer.import", "layer.attributes", "layer.vertices", "layer.merge", "layer.trenchCreate", "layer.clear"] {
+        assert!(find(&m, id).enabled, "{id} should be enabled");
+        assert!(!find(&m, id).tooltip.contains("아직 Rust 판에서 연결하지 않았습니다"), "{id} tooltip should not be deferred");
+    }
+    let trench = find(&m, "layer.trenchCreate").submenu.as_ref().expect("trench submenu");
+    for id in ["layer.trench10", "layer.trench2", "layer.trenchCustom"] {
+        assert!(find(trench, id).enabled, "{id} should be enabled");
+    }
     assert_eq!(find(&m, "layer.export").tooltip, "현재 조사 전체를 검수한 뒤 5179 SHP·조사도면.pdf·MANIFEST 제출 꾸러미를 만듭니다. 검수 오류가 남아 있으면 한 번 묻고 README에 적습니다.");
-    assert_eq!(find(&m, "layer.trenchCreate").tooltip, "아직 Rust 판에서 연결하지 않았습니다 (지시 W-T1)");
     assert_eq!(find(&m, "layer.remove").tooltip, "목록에서 제거합니다. 원본 파일은 보존하며 Ctrl+Z로 복원할 수 있습니다.");
 }
 
@@ -158,8 +164,9 @@ fn reference_branches() {
     assert_eq!(
         outline(&m),
         // :408 — 편집 묶음 앞 구분선은 편집·면·조사구역일 때만, 래스터는 「오프라인 저장」이 바로 붙는다.
-        "~레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) ~면·외곽선 색 ~도형 속성 ~>라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 ~오프라인 저장 — 지금 화면 범위 | 레이어 삭제"
+        "레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) ~면·외곽선 색 ~도형 속성 ~>라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 오프라인 저장 — 지금 화면 범위 | 레이어 삭제"
     );
+    assert!(find(&m, "layer.offline").enabled);
     assert_eq!(find(&m, "layer.labels").tooltip, "영상에 포함된 글자는 별도로 크기를 바꿀 수 없습니다.");
     let mut cad = input("cadastral", Some(MenuGeom::Polygon), true);
     cad.shp = true;
@@ -172,8 +179,11 @@ fn reference_branches() {
 /// :195-213 — 레이어 아닌 줄: 지울 것이 있거나 묶음이면 「레이어 삭제」(묶음 툴팁), 늘 「참고 자료 불러오기…」.
 #[test]
 fn blank_and_group_rows() {
-    assert_eq!(texts(&blank_menu_entries(false, false)), vec!["참고 자료 불러오기…"]);
+    let blank = blank_menu_entries(false, false);
+    assert_eq!(texts(&blank), vec!["참고 자료 불러오기…"]);
+    assert!(find(&blank, "layer.import").enabled);
     let g = blank_menu_entries(true, true);
     assert_eq!(texts(&g), vec!["레이어 삭제", "참고 자료 불러오기…"]);
     assert!(find(&g, "layer.remove").tooltip.starts_with("이 묶음과 안의 레이어를"));
+    assert!(find(&g, "layer.import").enabled);
 }

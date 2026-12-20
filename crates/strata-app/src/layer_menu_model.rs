@@ -1,14 +1,17 @@
 //! 레이어 목록 우클릭 메뉴의 줄 — C++ `MainWindow::showLayerTreeContextMenu`(MainWindowContextMenus.cpp:176-448)와 가지
 //! `menuKind`(:44-67). 줄·C++ 객체 이름·구분선(Qt 처럼 겹치거나 앞뒤에 남은 것은 숨김)·하위 메뉴·체크·흐림 이유를 만든다.
-//! 아직 잇지 않은 줄은 C++ 자리에 C++ 글로 흐리게 두고 툴팁에 지시 번호(CM2a-1, hgis-2e). 그리기는 gui_layer_panel_context_menu.
+//! 그리기는 gui_layer_panel_context_menu. 모든 줄이 연결되어 있으며 C++ 흐림 이유만 그대로 따른다.
 
 use crate::layer_menu_label::{field_title, LabelInfo};
 use crate::survey_area_setup::is_survey_area_key;
 
 /// 동작이 있는 줄의 C++ 객체 이름(스냅 단계가 이름을 &'static str 로 찾는다).
-pub(crate) const MENU_IDS: [&str; 13] = [
-    "layer.style", "layer.draw", "layer.area", "layer.zoom", "layer.fullExtent", "layer.labelsVisible", "layer.rename",
-    "layer.labelFieldValue", "layer.labelArea", "layer.labelSizeValue", "layer.opacityValue", "layer.bottom", "layer.remove",
+pub(crate) const MENU_IDS: [&str; 22] = [
+    "layer.import", "layer.style", "layer.attributes", "layer.draw", "layer.vertices", "layer.merge",
+    "layer.area", "layer.trench10", "layer.trench2", "layer.trenchCustom", "layer.offline",
+    "layer.zoom", "layer.fullExtent", "layer.labelsVisible", "layer.rename",
+    "layer.labelFieldValue", "layer.labelArea", "layer.labelSizeValue", "layer.opacityValue",
+    "layer.bottom", "layer.clear", "layer.remove",
 ];
 
 /// menuKind 의 가지.
@@ -103,15 +106,6 @@ fn row(id: &'static str, text: impl Into<String>, reason: &str, help: &str) -> M
     MenuRow { id, text: text.into(), enabled, tooltip: if enabled { help } else { reason }.to_owned(), checked: None, value: String::new(), submenu: None }
 }
 
-/// 아직 잇지 않은 줄 — C++ 이 흐리는 이유가 있으면 그것, 없으면 지시 번호.
-fn deferred(mut r: MenuRow, order: &str) -> MenuRow {
-    if r.enabled {
-        r.tooltip = format!("아직 Rust 판에서 연결하지 않았습니다 (지시 {order})");
-    }
-    r.enabled = false;
-    r
-}
-
 fn checkable(mut r: MenuRow, on: bool, value: impl Into<String>) -> MenuRow {
     r.checked = Some(on);
     r.value = value.into();
@@ -179,12 +173,12 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     let edit_unavailable = if !m.valid { "레이어 파일을 다시 열어 주세요." } else if m.read_only { "읽기 전용 자료입니다. 편집 가능한 조사 자료를 선택하세요." } else { "" };
     let draw_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else { edit_unavailable };
     let vertex_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else if !empty.is_empty() { empty } else { edit_unavailable };
-    let mut out = vec![MenuEntry::Row(deferred(row("layer.import", "레이어 불러오기 (SHP·DXF·GPKG)", busy, ""), "W-A12")), MenuEntry::Separator];
+    let mut out = vec![MenuEntry::Row(row("layer.import", "레이어 불러오기 (SHP·DXF·GPKG)", busy, "")), MenuEntry::Separator];
     // appearance — 이름 바꾸기, 면·외곽선 색, 도형 속성, 라벨·명칭 속성 ▸, (깨진 한글 바로잡기 ▸).
     out.push(MenuEntry::Row(row("layer.rename", "이름 바꾸기 (두 번 클릭)", "", "")));
     out.push(MenuEntry::Row(row("layer.style", "면·외곽선 색", if m.vector { invalid } else { "영상 지도는 투명도로 표시를 조절하세요." }, "")));
     let attr_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else if !empty.is_empty() { empty } else { edit_unavailable };
-    out.push(MenuEntry::Row(deferred(row("layer.attributes", "도형 속성", if m.vector { attr_reason } else { "영상 지도에는 편집할 도형 속성이 없습니다." }, ""), "CM2a-3")));
+    out.push(MenuEntry::Row(row("layer.attributes", "도형 속성", if m.vector { attr_reason } else { "영상 지도에는 편집할 도형 속성이 없습니다." }, "")));
     out.push(MenuEntry::Row(label_menu(m)));
     if m.vector && m.shp {
         let items = ["CP949", "EUC-KR", "UTF-8", "System"]
@@ -217,12 +211,12 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     if editable {
         out.push(MenuEntry::Row(row("layer.draw", "그리기·편집 시작", draw_reason, "")));
         if m.geom != Some(MenuGeom::Point) {
-            out.push(MenuEntry::Row(deferred(row("layer.vertices", "꼭짓점 수정", vertex_reason, ""), "CM2a-2")));
+            out.push(MenuEntry::Row(row("layer.vertices", "꼭짓점 수정", vertex_reason, "")));
         }
     }
     if editable && polygon {
         let r = row("layer.merge", "폴리곤 묶기", vertex_reason, "지도에서 고른 면 2개 이상을 하나로 묶습니다. Ctrl+Z로 되돌릴 수 있습니다.");
-        out.push(MenuEntry::Row(deferred(r, "CM2a-2")));
+        out.push(MenuEntry::Row(r));
     }
     if polygon {
         out.push(MenuEntry::Row(row("layer.area", if m.kind == LayerMenuKind::Trench { "면적·조사 비율 확인" } else { "면적 확인" }, empty, "")));
@@ -230,11 +224,11 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     if m.kind == LayerMenuKind::Area {
         let reason = if draw_reason.is_empty() { empty } else { draw_reason };
         let items = [("layer.trench10", "시굴 · 조사구역의 10%"), ("layer.trench2", "표본 · 조사구역의 2%"), ("layer.trenchCustom", "규격 지정·격자 만들기…")];
-        let items = items.iter().map(|(id, t)| MenuEntry::Row(deferred(row(id, *t, reason, ""), "W-T1"))).collect();
-        out.push(MenuEntry::Row(deferred(submenu("layer.trenchCreate", "시굴격자", reason, "", items), "W-T1")));
+        let items = items.iter().map(|(id, t)| MenuEntry::Row(row(id, *t, reason, ""))).collect();
+        out.push(MenuEntry::Row(submenu("layer.trenchCreate", "시굴격자", reason, "", items)));
     }
     if m.xyz {
-        out.push(MenuEntry::Row(deferred(row("layer.offline", "오프라인 저장 — 지금 화면 범위", invalid, ""), "R4b")));
+        out.push(MenuEntry::Row(row("layer.offline", "오프라인 저장 — 지금 화면 범위", invalid, "")));
     }
     if domain {
         out.push(MenuEntry::Separator);
@@ -245,7 +239,7 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     out.push(MenuEntry::Separator);
     if domain {
         let reason = if m.busy { busy } else if !m.own_survey { not_own } else { empty };
-        out.push(MenuEntry::Row(deferred(row("layer.clear", "그린 도형 모두 지우기…", reason, ""), "CM2a-2")));
+        out.push(MenuEntry::Row(row("layer.clear", "그린 도형 모두 지우기…", reason, "")));
     }
     out.push(MenuEntry::Row(row("layer.remove", "레이어 삭제", busy, "목록에서 제거합니다. 원본 파일은 보존하며 Ctrl+Z로 복원할 수 있습니다.")));
     collapse_separators(out)
@@ -287,7 +281,7 @@ pub(crate) fn blank_menu_entries(removable: bool, group: bool) -> Vec<MenuEntry>
         };
         out.push(MenuEntry::Row(row("layer.remove", "레이어 삭제", "", help)));
     }
-    out.push(MenuEntry::Row(deferred(row("layer.import", "참고 자료 불러오기…", "", ""), "W-A12")));
+    out.push(MenuEntry::Row(row("layer.import", "참고 자료 불러오기…", "", "")));
     out
 }
 

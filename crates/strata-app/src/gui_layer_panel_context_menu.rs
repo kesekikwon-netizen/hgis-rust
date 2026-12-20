@@ -9,10 +9,34 @@ use crate::app_state::StrataAppState;
 use crate::layer_menu_model::{blank_menu_entries, layer_menu_entries, LayerMenuKind};
 use crate::menu_popup::{show_menu, MenuPick};
 
+#[path = "layer_menu_attrs.rs"]
+mod attrs;
+#[path = "layer_menu_clear.rs"]
+mod clear;
+#[path = "layer_menu_offline.rs"]
+mod offline;
+#[path = "layer_menu_offline_pack.rs"]
+mod offline_pack;
+#[path = "layer_menu_offline_policy.rs"]
+mod offline_policy;
+#[path = "layer_menu_trench.rs"]
+mod trench;
+#[path = "layer_menu_ui_state.rs"]
+mod ui_state;
+
 impl StrataAppState {
+    pub(crate) fn layer_menu_overlay_open(&self) -> bool {
+        ui_state::layer_menu_overlay_open(self)
+    }
+
     pub(crate) fn render_layer_context_menu(&mut self, ctx: &egui::Context) {
+        attrs::render_attr_picker(self, ctx);
+        clear::render_clear_ask(self, ctx);
+        offline::poll_and_render_offline(self, ctx);
+        trench::poll_trench_outside_dialog(self, ctx);
+
         let shown_id = egui::Id::new("ka_layer_menu_shown_at");
-        if !self.layer_context_menu_open || self.modal_window_open() {
+        if !self.layer_context_menu_open || self.modal_window_open() || ui_state::layer_menu_overlay_open(self) {
             self.layer_context_menu_open = false;
             ctx.data_mut(|d| d.remove::<[f32; 2]>(shown_id));
             return;
@@ -60,6 +84,10 @@ impl StrataAppState {
         }
         let label = entry.as_ref().map_or_else(String::new, |e| e.label_ko.clone());
         match pick.id {
+            // target/cpp-ref/src/app/MainWindowContextMenus.cpp:211,359: import vector/reference layer.
+            "layer.import" => self.open_vector_layer(),
+            // target/cpp-ref/src/app/MainWindowEditing.cpp:332-411: feature attributes editor / picker.
+            "layer.attributes" => attrs::open_layer_attributes(self, key.unwrap_or_default()),
             // target/cpp-ref/src/app/MainWindowEditing.cpp:443-451: reference lines keep their own dialog.
             "layer.style" if entry.as_ref().is_some_and(|e| e.layer_key == crate::ref_vector::cadastral::CADASTRAL_KEY) => self.open_cadastral_style(),
             "layer.style" if entry.as_ref().is_some_and(|e| e.group == LegendGroup::SurveyData) => {
@@ -76,6 +104,27 @@ impl StrataAppState {
                 self.active_tab = crate::app_state::MainTab::Map;
                 self.start_edit_from_legend(&label);
             }
+            // target/cpp-ref/src/app/MainWindowContextMenus.cpp:263-268: enter Select / vertex edit mode.
+            "layer.vertices" => {
+                self.active_tab = crate::app_state::MainTab::Map;
+                if self.active_tool != strata_canvas2d::map_tools::MapToolKind::Select {
+                    self.active_tool = strata_canvas2d::map_tools::MapToolKind::Select;
+                }
+                self.edit_layer_key = key.map(str::to_owned);
+                self.show_status_message("고칠 도형을 클릭한 뒤 꼭짓점을 끌어 옮기세요.");
+            }
+            // target/cpp-ref/src/app/MainWindowContextMenus.cpp:414-416: merge selected polygons.
+            "layer.merge" => self.merge_selected_polygons(),
+            // target/cpp-ref/src/app/MainWindowContextMenus.cpp:418-426: trench grid submenu.
+            "layer.trench10" => trench::apply_trench_ratio(self, key.unwrap_or_default(), 10.0),
+            "layer.trench2" => trench::apply_trench_ratio(self, key.unwrap_or_default(), 2.0),
+            "layer.trenchCustom" => trench::open_trench_custom_dialog(self),
+            // target/cpp-ref/src/app/MainWindowContextMenus.cpp:427-428, MainWindowOffline.cpp:230-315.
+            "layer.offline" => {
+                let _ = offline::request_offline_save(self, key.unwrap_or_default());
+            }
+            // target/cpp-ref/src/app/MainWindowEditing.cpp:1479-1515: confirm & clear features in one undo step.
+            "layer.clear" => clear::request_clear_layer(self, key.unwrap_or_default()),
             // showLayerAreaSummary — C++ 은 알림 창이다. 창이 생기기 전까지 상태줄에 이어 쓴다.
             "layer.area" => {
                 let trench = entry.as_ref().is_some_and(|e| crate::layer_menu_model::menu_kind(&e.layer_key, e.group != LegendGroup::Basemap, e.group != LegendGroup::SurveyData) == LayerMenuKind::Trench);
@@ -131,3 +180,11 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "gui_layer_panel_context_menu_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "layer_menu_actions_tests.rs"]
+mod action_tests;
+
+#[cfg(test)]
+#[path = "layer_menu_fix1_tests.rs"]
+mod fix1_tests;
