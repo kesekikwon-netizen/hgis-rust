@@ -112,6 +112,62 @@ pub(crate) fn edge_mesh(texture: egui::TextureId, pts: &[Pos2], circle: &ScreenC
     mesh
 }
 
+/// Per-layer GPU texture cap for reference tile layers (`~256` 256×256 RGBA tiles ≈ 64 MB max).
+pub(crate) const REF_TILE_LAYER_CAP: usize = 256;
+/// Start dropping tiles outside the 2× viewport once a reference layer holds more than this many tiles.
+const REF_TILE_SPATIAL_TRIM_FLOOR: usize = 64;
+
+fn in_keep_window(k: &TexKey, z: u8, grid: TileGrid, (kx0, ky0, kx1, ky1): (u32, u32, u32, u32)) -> bool {
+    if k.1 == z {
+        return k.2 >= kx0 && k.2 <= kx1 && k.3 >= ky0 && k.3 <= ky1;
+    }
+    if grid != TileGrid::WebMercator {
+        return false;
+    }
+    if k.1 < z && z - k.1 <= 3 {
+        let sh = z - k.1;
+        return k.2 >= (kx0 >> sh) && k.2 <= (kx1 >> sh) && k.3 >= (ky0 >> sh) && k.3 <= (ky1 >> sh);
+    }
+    k.1 == z.saturating_add(1) && z < BASEMAP_MAX_ZOOM && (k.2 >> 1) >= kx0 && (k.2 >> 1) <= kx1 && (k.3 >> 1) >= ky0 && (k.3 >> 1) <= ky1
+}
+
+/// Evicts off-viewport and oldest LRU textures of `kind` while preserving current-frame `used` tiles
+/// and all other tile kinds sharing `textures`.
+fn evict_ref_tiles(
+    kind: TileKind,
+    z: u8,
+    grid: TileGrid,
+    keep_box: (u32, u32, u32, u32),
+    used: &HashSet<TexKey>,
+    textures: &mut TileTextureCache,
+    lru: &mut super::RefTileLru,
+) {
+    let kind_count = textures.0.keys().filter(|k| k.0 == kind).count();
+    if kind_count > REF_TILE_SPATIAL_TRIM_FLOOR || textures.len() > BASEMAP_TEXTURE_LIMIT {
+        textures.0.retain(|k, _| {
+            let keep = k.0 != kind || used.contains(k) || in_keep_window(k, z, grid, keep_box);
+            if !keep { lru.last_used.remove(k); }
+            keep
+        });
+    }
+    let kind_count = textures.0.keys().filter(|k| k.0 == kind).count();
+    let excess = kind_count.saturating_sub(REF_TILE_LAYER_CAP).max(textures.len().saturating_sub(BASEMAP_TEXTURE_LIMIT));
+    if excess == 0 {
+        return;
+    }
+    let mut victims: Vec<(u64, TexKey)> = textures
+        .0
+        .keys()
+        .filter(|k| k.0 == kind && !used.contains(*k))
+        .map(|&k| (lru.last_used.get(&k).copied().unwrap_or(0), k))
+        .collect();
+    victims.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| (a.1.1, a.1.2, a.1.3).cmp(&(b.1.1, b.1.2, b.1.3))));
+    for (_, key) in victims.into_iter().take(excess) {
+        textures.0.remove(&key);
+        lru.last_used.remove(&key);
+    }
+}
+
 /// Draws the ready tiles of `kind` that reach into `circle` and asks for the missing ones, nearest to the
 /// view centre first. Returns the number of tiles painted from their own picture.
 // The same parts as paint_basemap_tiles_with, plus the circle.
@@ -125,6 +181,7 @@ pub(crate) fn paint_circle_tiles_with<M, F>(
     view: &TileView,
     circle: &ScreenCircle,
     textures: &mut TileTextureCache,
+    lru: &mut super::RefTileLru,
     fetcher: &BasemapFetcher,
     tint: Color32,
     make_job: &mut M,
@@ -133,7 +190,14 @@ where
     M: FnMut(TileKind, u8, u32, u32) -> F,
     F: FnOnce() -> Option<egui::ColorImage> + Send + 'static,
 {
-    if !kind.is_xyz() || !rect.is_positive() || tile_cover(rect, circle) == TileCover::Outside {
+    if !kind.is_xyz() || !rect.is_positive() {
+        return 0;
+    }
+    if tile_cover(rect, circle) == TileCover::Outside {
+        if tile_cover(rect.scale_from_center(2.0), circle) == TileCover::Outside {
+            textures.retain_kinds(&[kind], &HashSet::new());
+            lru.drop_kind(kind);
+        }
         return 0;
     }
     let Some(params) = tm_params_for(view.work_crs) else {
@@ -148,10 +212,14 @@ where
         return 0;
     }
 
+    let tick = lru.next_tick();
     let (done, more_done) = fetcher.take_done_limited(MAX_UPLOADS_PER_FRAME);
     for (dk, image) in done {
         let name = format!("{}_{}_{}_{}", tile_filename_key(dk.0), dk.1, dk.2, dk.3);
         textures.insert(dk, ctx.load_texture(name, image, egui::TextureOptions::LINEAR));
+        if dk.0 != TileKind::Satellite && dk.0 != TileKind::Base {
+            lru.touch(dk, tick);
+        }
     }
     if more_done {
         ctx.request_repaint();
@@ -182,6 +250,7 @@ where
                     painter.add(egui::Shape::mesh(edge_mesh(h.id(), &fine, circle, tint)));
                 }
                 used.insert(k);
+                lru.touch(k, tick);
                 painted += 1;
                 continue;
             }
@@ -192,6 +261,7 @@ where
                     let sk = (kind, sz, sx, sy);
                     textures.get(&sk).map(|h| {
                         used.insert(sk);
+                        lru.touch(sk, tick);
                         h.id()
                     })
                 });
@@ -213,8 +283,8 @@ where
         RestDecision::Waiting(delay) if !missing.is_empty() => ctx.request_repaint_after(delay),
         RestDecision::Dragging | RestDecision::Waiting(_) => {}
     }
-    if textures.len() > BASEMAP_TEXTURE_LIMIT {
-        textures.retain_kinds(&[kind], &used);
-    }
+    let (pad_x, pad_y) = (((x1 - x0) / 2).saturating_add(1), ((y1 - y0) / 2).saturating_add(1));
+    let keep_box = (x0.saturating_sub(pad_x), y0.saturating_sub(pad_y), x1.saturating_add(pad_x), y1.saturating_add(pad_y));
+    evict_ref_tiles(kind, z, grid, keep_box, &used, textures, lru);
     painted
 }

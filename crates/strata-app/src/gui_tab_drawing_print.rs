@@ -5,11 +5,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(test)]
 use super::sheet_scene::ready;
-use super::sheet_pdf_file::{print_dpi, render_note, DESIGN_PX_PER_MM};
-pub(crate) use super::sheet_pdf_file::CANCELLED;
+pub(crate) use super::sheet_pdf_file::{print_dpi, CANCELLED, DESIGN_PX_PER_MM};
+use super::sheet_pdf_file::render_note;
+pub(crate) use super::sheet_pdf_source::{build_vector_pdf, SheetPdfInputs};
 use super::sheet_pdf_source::spawn_pdf_worker;
 use super::sheet_scene::SheetScene;
 use crate::app_state::user_error::FieldError;
@@ -84,11 +86,14 @@ impl SheetPdf {
 }
 
 #[derive(Default)]
-pub(crate) struct SheetPdfSlot(pub(crate) Option<Box<SheetPdf>>);
+pub(crate) struct SheetPdfSlot(
+    pub(crate) Option<Box<SheetPdf>>,
+    pub(crate) crate::real_survey::AppAsyncSlots,
+);
 
 impl Clone for SheetPdfSlot {
     fn clone(&self) -> Self {
-        Self(None)
+        Self::default()
     }
 }
 
@@ -179,8 +184,10 @@ impl StrataAppState {
     }
 
     pub(crate) fn advance_sheet_pdf(&mut self, screen: &egui::Context) {
+        self.drawing.pdf.1.ui_ctx = Some(screen.clone());
+        self.poll_submit_export(screen);
+        self.poll_buffer_heritage(screen);
         let Some(mut job) = self.drawing.pdf.0.take() else { return };
-        screen.request_repaint();
         let cancelled = job.cancel.load(Ordering::Acquire);
         let ended = match &job.stage {
             Stage::Painting if cancelled => Some(Err(CANCELLED.to_owned())),
@@ -226,8 +233,11 @@ impl StrataAppState {
         let Some(ended) = ended else {
             self.modals.active = Some(ActiveModalDialog::PdfPreparing);
             self.drawing.pdf.0 = Some(job);
+            // Throttle polling to ~30 Hz instead of spinning 100% CPU via immediate request_repaint().
+            screen.request_repaint_after(Duration::from_millis(33));
             return;
         };
+        screen.request_repaint();
         if self.modals.active == Some(ActiveModalDialog::PdfPreparing) {
             self.modals.active = None;
         }
@@ -258,6 +268,8 @@ impl StrataAppState {
     }
 
     pub(crate) fn drop_sheet_pdf(&mut self) {
+        self.cancel_submit_export();
+        self.cancel_buffer_heritage();
         if let Some(job) = self.drawing.pdf.0.take() {
             job.cancel.store(true, Ordering::Release);
             if self.modals.active == Some(ActiveModalDialog::PdfPreparing) {

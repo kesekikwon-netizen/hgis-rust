@@ -24,6 +24,29 @@ pub(crate) use specs::{ref_tile_layer, RefTileLayer, ViewOnAdd, DAEDONGYEOJIDO, 
 use ref_tile_paint::{paint_circle_tiles_with, ScreenCircle};
 use specs::REF_TILE_LAYERS;
 
+/// Per-`StrataAppState` LRU recency tracker for reference tile GPU textures (`ref_tile_paint.rs`).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct RefTileLru {
+    tick: u64,
+    last_used: std::collections::HashMap<crate::basemap_cadastral_jobs::TexKey, u64>,
+}
+
+impl RefTileLru {
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1).max(1);
+        self.tick
+    }
+    fn touch(&mut self, key: crate::basemap_cadastral_jobs::TexKey, tick: u64) {
+        self.last_used.insert(key, tick);
+    }
+    fn drop_kind(&mut self, kind: TileKind) {
+        self.last_used.retain(|k, _| k.0 != kind);
+    }
+    fn clear(&mut self) {
+        self.last_used.clear();
+    }
+}
+
 /// The centre of the circle, kept between frames. Working it out builds a coordinate transformer for each
 /// survey-area table (`survey_paint_layers.rs` table_extent_in: a new PROJ pipeline, milliseconds), so it is done
 /// again only when the survey-area shapes or the work CRS change.
@@ -32,6 +55,7 @@ pub(crate) struct RefCircleCache {
     key: Option<u64>,
     centre: Option<[f64; 2]>,
     worked_out: u32,
+    lru: RefTileLru,
 }
 
 impl RefCircleCache {
@@ -133,6 +157,11 @@ impl StrataAppState {
     /// Rows of an earlier survey do not belong to the next one (its survey area is elsewhere).
     pub(crate) fn remove_reference_tile_rows(&mut self) {
         self.left_layers.entries.retain(|e| ref_tile_layer(&e.layer_key).is_none());
+        let empty = std::collections::HashSet::new();
+        for layer in REF_TILE_LAYERS {
+            self.basemap_textures.retain_kinds(&[layer.kind], &empty);
+        }
+        self.ref_circle.lru.clear();
     }
 
     /// Centre of the survey area the maps are centred on (its largest shape), work CRS metres.
@@ -154,8 +183,9 @@ impl StrataAppState {
         }
         let key = hasher.finish();
         if self.ref_circle.key != Some(key) {
-            self.ref_circle =
-                RefCircleCache { key: Some(key), centre: self.reference_circle_centre(), worked_out: self.ref_circle.worked_out + 1 };
+            self.ref_circle.key = Some(key);
+            self.ref_circle.centre = self.reference_circle_centre();
+            self.ref_circle.worked_out += 1;
         }
         self.ref_circle.centre
     }
@@ -194,6 +224,7 @@ impl StrataAppState {
         for layer in REF_TILE_LAYERS {
             if !rows.iter().any(|(shown, _)| shown.key == layer.key) {
                 self.basemap_textures.retain_kinds(&[layer.kind], &std::collections::HashSet::new());
+                self.ref_circle.lru.drop_kind(layer.kind);
             }
         }
         if rows.is_empty() {
@@ -215,6 +246,7 @@ impl StrataAppState {
                 &view,
                 &circle,
                 &mut self.basemap_textures,
+                &mut self.ref_circle.lru,
                 &self.basemap_fetch,
                 Color32::WHITE.gamma_multiply(opacity),
                 &mut make_job,

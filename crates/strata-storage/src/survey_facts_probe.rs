@@ -71,17 +71,86 @@ pub fn probe_block_for(path: &str, open: &[String], drive_kind: &dyn Fn(char) ->
     }
 }
 
+/// Tables whose presence in `gpkg_contents` + `sqlite_master` marks a GeoPackage as a Strata survey
+/// (`target/cpp-ref/src/app/MainWindowFiles.cpp:2982-2993`).
+pub const SURVEY_MARKER_TABLES: [&str; 4] = [
+    "survey_area",
+    "feature_poly",
+    "trial_trench",
+    "control_points",
+];
+
+/// Fast SQLite table-name-only probe for whether `path` is a Strata survey GeoPackage.
+///
+/// Queries `sqlite_master` and `gpkg_contents` metadata only without scanning feature rows or
+/// decoding WKB geometries (`MainWindowFiles.cpp:2982-2993`). Uses `open_survey_read_only` so
+/// probing never writes sidecar files beside the user's file.
+#[must_use]
+pub fn is_survey_file(path: &Path) -> bool {
+    let Ok(conn) = open_survey_read_only(path) else {
+        return false;
+    };
+    let has_contents = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gpkg_contents' LIMIT 1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok();
+    if !has_contents {
+        return false;
+    }
+    conn.query_row(
+        "SELECT 1 FROM gpkg_contents c \
+         INNER JOIN sqlite_master m ON m.type = 'table' AND m.name = c.table_name \
+         WHERE c.data_type = 'features' \
+           AND c.table_name IN ('survey_area', 'feature_poly', 'trial_trench', 'control_points') \
+         LIMIT 1",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .is_ok()
+}
+
 /// countLayers — GPKG 의 survey_area, feature_poly + feature_line 도형 수(읽기만). GPKG 가 아니면 None.
 #[must_use]
 pub fn count_layers(path: &str) -> Option<(i32, i32)> {
     let conn = open_survey_read_only(Path::new(path)).ok()?;
-    let has = |t: &str| conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [t], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0;
-    if !has("gpkg_contents") {
+    let (has_contents, has_area, has_poly, has_line) = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('gpkg_contents', 'survey_area', 'feature_poly', 'feature_line')",
+            )
+            .ok()?;
+        let names = stmt.query_map([], |r| r.get::<_, String>(0)).ok()?;
+        let (mut contents, mut area, mut poly, mut line) = (false, false, false, false);
+        for name in names.flatten() {
+            match name.as_str() {
+                "gpkg_contents" => contents = true,
+                "survey_area" => area = true,
+                "feature_poly" => poly = true,
+                "feature_line" => line = true,
+                _ => {}
+            }
+        }
+        (contents, area, poly, line)
+    };
+    if !has_contents {
         return None;
     }
-    let count = |t: &str| if has(t) { conn.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get::<_, i64>(0)).unwrap_or(0) } else { 0 };
+    let count = |present: bool, t: &str| {
+        if present {
+            conn.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get::<_, i64>(0))
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    };
     let as_i32 = |n: i64| i32::try_from(n).unwrap_or(i32::MAX);
-    Some((as_i32(count("survey_area")), as_i32(count("feature_poly") + count("feature_line"))))
+    let areas = count(has_area, "survey_area");
+    let features = count(has_poly, "feature_poly").saturating_add(count(has_line, "feature_line"));
+    Some((as_i32(areas), as_i32(features)))
 }
 
 /// probeCountsIfUnknown — 아직 개수를 모르는 조사를 `max` 개까지 세어 기록한다. 기록한 수.
@@ -117,3 +186,39 @@ pub fn probe_counts_if_unknown(ini: &Path, paths: &[String], open: &[String], ma
 #[cfg(test)]
 #[path = "survey_facts_probe_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod is_survey_file_tests {
+    use super::is_survey_file;
+
+    #[test]
+    fn table_name_probe_distinguishes_survey_and_plain_gpkg_without_sidecars() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let survey = dir.path().join("demo.gpkg");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../samples/demo_survey/demo.gpkg"),
+            &survey,
+        )
+        .expect("copy demo");
+        assert!(is_survey_file(&survey));
+        assert!(!dir.path().join("demo.gpkg-wal").exists());
+        assert!(!dir.path().join("demo.gpkg-shm").exists());
+
+        let other = dir.path().join("other.gpkg");
+        let conn = rusqlite::Connection::open(&other).expect("sqlite");
+        conn.execute_batch(
+            "CREATE TABLE gpkg_contents (table_name TEXT NOT NULL, data_type TEXT NOT NULL);
+             CREATE TABLE parcels (fid INTEGER PRIMARY KEY);
+             INSERT INTO gpkg_contents (table_name, data_type) VALUES ('parcels', 'features');",
+        )
+        .expect("seed non-survey gpkg");
+        drop(conn);
+        assert!(!is_survey_file(&other));
+
+        let plain = dir.path().join("not_sqlite.gpkg");
+        std::fs::write(&plain, b"not a database").expect("write");
+        assert!(!is_survey_file(&plain));
+        assert!(!is_survey_file(&dir.path().join("missing.gpkg")));
+    }
+}

@@ -108,12 +108,26 @@ fn fnv1a_128_hex(text: &str) -> String {
     format!("{hash:032x}")
 }
 
+fn cached_layout_signature(app: &StrataAppState, table: &SurveyFileTable) -> String {
+    let snapshot = table.layer.snapshot();
+    if let Ok(guard) = app.drawing.pdf.1.trench_sig_cache.try_borrow() {
+        if let Some((_, sig)) = guard.as_ref().filter(|(s, _)| s.same_revision(&snapshot)) {
+            return sig.clone();
+        }
+    }
+    let sig = layout_signature(table);
+    if let Ok(mut guard) = app.drawing.pdf.1.trench_sig_cache.try_borrow_mut() {
+        *guard = Some((snapshot, sig.clone()));
+    }
+    sig
+}
+
 fn differs_from_placed(app: &StrataAppState, table: &SurveyFileTable) -> bool {
     let placed = &app.home_map.real_survey.placed_trench_signatures;
     if placed.is_empty() {
         return true;
     }
-    let current = layout_signature(table);
+    let current = cached_layout_signature(app, table);
     !placed.iter().any(|sig| sig == &current)
 }
 
@@ -122,7 +136,7 @@ pub(crate) fn remember_placed_layout(app: &mut StrataAppState) {
     let Some(i) = trench_index(app) else {
         return;
     };
-    let current = layout_signature(&app.survey_tables[i]);
+    let current = cached_layout_signature(app, &app.survey_tables[i]);
     let placed = &mut app.home_map.real_survey.placed_trench_signatures;
     placed.retain(|sig| sig != &current);
     placed.insert(0, current);
