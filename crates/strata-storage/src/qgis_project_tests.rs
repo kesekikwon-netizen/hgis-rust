@@ -189,14 +189,19 @@ fn corrupt_embedded_strict_fails_closed_while_fallback_uses_companion() {
         .expect("reopen")
         .execute("UPDATE qgis_projects SET content = ?1 WHERE name = 'survey'", [hex_encode(&bad_xml_zip)])
         .expect("update corrupt xml");
+    // Corrupt embedded + corrupt .qgz fails closed (C++ MainWindowSession.cpp:323-325 does not fall back to .qgs).
     std::fs::write(&qgz, b"corrupt zip bytes").expect("write bad qgz");
     std::fs::write(&qgs, &xml_qgs).expect("write valid qgs");
     assert_ascii_err(read_workspace_xml_strict(&gpkg));
+    assert_ascii_err(read_workspace_xml_with_fallback(&gpkg));
+
+    // Corrupt embedded + absent .qgz + valid .qgs falls back cleanly to companion .qgs.
+    std::fs::remove_file(&qgz).expect("rm qgz");
     let fb_qgs = read_workspace_xml_with_fallback(&gpkg).expect("fallback qgs").expect("some");
     assert_eq!((fb_qgs.source, fb_qgs.xml_bytes.as_slice()), (WorkspaceOrigin::CompanionQgs, xml_qgs.as_bytes()));
+    assert_eq!(fb_qgs.snapshot.project_epsg, Some(5186));
     assert!(fb_qgs.fallback_warning.is_some());
 
-    std::fs::remove_file(&qgz).expect("rm qgz");
     std::fs::remove_file(&qgs).expect("rm qgs");
     assert_ascii_err(read_workspace_xml_with_fallback(&gpkg));
 }

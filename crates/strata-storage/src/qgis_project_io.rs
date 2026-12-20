@@ -1,72 +1,88 @@
-//! Bounded ZIP extraction and GeoPackage `layer_styles` SQLite reader (`ORDER.yaml` S3-8).
+//! GeoPackage `qgis_projects` / `layer_styles` SQLite readers and hex helpers (`ORDER.yaml` S3-8-FIX1).
 //!
 //! C++ refs: `target/cpp-ref/src/core/SurveyStorage.cpp:345-370`,
 //! `target/cpp-ref/src/core/LayerOps.cpp:1763-1793`.
 
-use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 use rusqlite::types::ValueRef;
+use rusqlite::Connection;
 
 use crate::sqlite_read::open_survey_read_only;
 
-use super::{GpkgLayerStyle, MAX_STYLE_QML_BYTES, MAX_UNCOMPRESSED_QGS_BYTES, MAX_ZIP_ENTRIES};
+use super::{
+    extract_qgs_from_zip_bytes, GpkgLayerStyle, MAX_EMBEDDED_CONTENT_BYTES, MAX_STYLE_QML_BYTES,
+    MAX_STYLE_ROWS, MAX_TOTAL_STYLE_BYTES,
+};
 
-/// Extracts the `.qgs` entry from a `.qgz` ZIP reader with strict entry-count and size caps.
-///
-/// Picks `<preferred_stem>.qgs` if present, else the unique `.qgs` entry. Rejects multi-`.qgs`
-/// ambiguity, missing `.qgs`, archives exceeding [`MAX_ZIP_ENTRIES`], and entries exceeding
-/// [`MAX_UNCOMPRESSED_QGS_BYTES`] without unbounded allocation.
-///
-/// # Errors
-/// Returns an ASCII English reason on corrupt, missing, ambiguous, or oversized input.
-pub fn extract_qgs_from_zip<R: Read + Seek>(
-    reader: R,
-    preferred_stem: Option<&str>,
-) -> Result<Vec<u8>, String> {
-    let mut archive =
-        zip::ZipArchive::new(reader).map_err(|e| format!("corrupt workspace zip: {e}"))?;
-    if archive.len() > MAX_ZIP_ENTRIES {
-        return Err(format!(
-            "workspace zip has too many entries ({} > {MAX_ZIP_ENTRIES})",
-            archive.len()
-        ));
-    }
-    let chosen_idx = select_qgs_entry(&archive, preferred_stem)?;
-    let entry = archive
-        .by_index(chosen_idx)
-        .map_err(|e| format!("corrupt workspace zip entry: {e}"))?;
-    if entry.is_dir() {
-        return Err("workspace zip .qgs entry is a directory".to_owned());
-    }
-    if entry.size() > MAX_UNCOMPRESSED_QGS_BYTES {
-        return Err(format!(
-            "workspace .qgs entry exceeds maximum allowed size ({MAX_UNCOMPRESSED_QGS_BYTES} bytes)"
-        ));
-    }
-    let init_cap = usize::try_from(entry.size().min(256 * 1024)).unwrap_or(0);
-    let mut buf = Vec::with_capacity(init_cap);
-    entry
-        .take(MAX_UNCOMPRESSED_QGS_BYTES + 1)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("corrupt .qgs entry in workspace zip ({:?})", e.kind()))?;
-    if (buf.len() as u64) > MAX_UNCOMPRESSED_QGS_BYTES {
-        return Err(format!(
-            "workspace .qgs entry exceeds maximum allowed size ({MAX_UNCOMPRESSED_QGS_BYTES} bytes)"
-        ));
-    }
-    Ok(buf)
+const MAX_STYLE_META_BYTES: i64 = 4 * 1024;
+
+pub(super) enum EmbeddedQuery {
+    Absent,
+    Bytes(Vec<u8>),
+    Err(String),
 }
 
-/// Extracts the `.qgs` entry from in-memory `.qgz` ZIP bytes with strict entry-count and size caps.
-///
-/// # Errors
-/// Returns an ASCII English reason on corrupt, missing, ambiguous, or oversized input.
-pub fn extract_qgs_from_zip_bytes(
-    bytes: &[u8],
-    preferred_stem: Option<&str>,
-) -> Result<Vec<u8>, String> {
-    extract_qgs_from_zip(Cursor::new(bytes), preferred_stem)
+/// Queries `qgis_projects` (`name = 'survey'`) and releases SQLite cursors before returning.
+pub(super) fn load_embedded_bytes(conn: &Connection) -> Result<EmbeddedQuery, String> {
+    let has_table: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'qgis_projects'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("cannot query survey file: {}", sqlite_reason(&e)))?;
+    if has_table == 0 {
+        return Ok(EmbeddedQuery::Absent);
+    }
+    let mut stmt = match conn.prepare(
+        "SELECT octet_length(content), \
+         CASE WHEN octet_length(content) > ?1 THEN NULL ELSE content END \
+         FROM qgis_projects WHERE name = 'survey'",
+    ) {
+        Ok(s) => s,
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot read qgis_projects table: {}", sqlite_reason(&e)))),
+    };
+    let mut rows = match stmt.query([MAX_EMBEDDED_CONTENT_BYTES]) {
+        Ok(r) => r,
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot query qgis_projects table: {}", sqlite_reason(&e)))),
+    };
+    let row = match rows.next() {
+        Ok(Some(r)) => r,
+        Ok(None) => return Ok(EmbeddedQuery::Absent),
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot read embedded workspace row: {}", sqlite_reason(&e)))),
+    };
+    let content_len: Option<i64> = match row.get(0) {
+        Ok(v) => v,
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot read embedded workspace size: {}", sqlite_reason(&e)))),
+    };
+    if content_len.is_some_and(|n| n > MAX_EMBEDDED_CONTENT_BYTES) {
+        return Ok(EmbeddedQuery::Err("embedded workspace content exceeds maximum allowed size".to_owned()));
+    }
+    let content = match row.get_ref(1) {
+        Ok(v) => v,
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot read embedded workspace content: {}", sqlite_reason(&e)))),
+    };
+    let extracted = match content {
+        ValueRef::Text(hex) => decode_hex(hex).and_then(|z| extract_qgs_from_zip_bytes(&z, Some("survey"))),
+        ValueRef::Blob(bytes) if bytes.starts_with(b"PK") => extract_qgs_from_zip_bytes(bytes, Some("survey")),
+        ValueRef::Blob(bytes) => match decode_hex(bytes) {
+            Ok(z) => extract_qgs_from_zip_bytes(&z, Some("survey")),
+            Err(_) => extract_qgs_from_zip_bytes(bytes, Some("survey")),
+        },
+        ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) => {
+            Err("embedded workspace content is empty or invalid".to_owned())
+        }
+    };
+    match rows.next() {
+        Ok(Some(_)) => return Ok(EmbeddedQuery::Err("duplicate embedded 'survey' rows in qgis_projects".to_owned())),
+        Err(e) => return Ok(EmbeddedQuery::Err(format!("cannot read embedded workspace row: {}", sqlite_reason(&e)))),
+        Ok(None) => {}
+    }
+    Ok(match extracted {
+        Ok(b) => EmbeddedQuery::Bytes(b),
+        Err(e) => EmbeddedQuery::Err(e),
+    })
 }
 
 /// Reads all rows from a GeoPackage's `layer_styles` table (if present) via `open_survey_read_only`
@@ -74,7 +90,7 @@ pub fn extract_qgs_from_zip_bytes(
 ///
 /// # Errors
 /// Returns an ASCII English reason if `survey` cannot be opened, `layer_styles` cannot be queried,
-/// or a `styleQML` cell exceeds [`MAX_STYLE_QML_BYTES`].
+/// or any row/column/total size cap is exceeded.
 pub fn read_gpkg_layer_styles(survey: &Path) -> Result<Vec<GpkgLayerStyle>, String> {
     let conn = open_survey_read_only(survey).map_err(|e| e.english_reason())?;
     let has_table: i64 = conn
@@ -87,45 +103,54 @@ pub fn read_gpkg_layer_styles(survey: &Path) -> Result<Vec<GpkgLayerStyle>, Stri
     if has_table == 0 {
         return Ok(Vec::new());
     }
-    let limit = MAX_STYLE_QML_BYTES as i64;
+    let qml_limit = MAX_STYLE_QML_BYTES as i64;
+    let row_limit = (MAX_STYLE_ROWS as i64) + 1;
     let mut stmt = conn
         .prepare(
-            "SELECT f_table_name, styleName, useAsDefault, octet_length(styleQML), \
-             CASE WHEN octet_length(styleQML) > ?1 THEN NULL ELSE styleQML END \
-             FROM layer_styles ORDER BY rowid",
+            "SELECT \
+             octet_length(f_table_name), CASE WHEN octet_length(f_table_name) > ?1 THEN NULL ELSE f_table_name END, \
+             octet_length(styleName),    CASE WHEN octet_length(styleName)    > ?1 THEN NULL ELSE styleName    END, \
+             octet_length(useAsDefault), CASE WHEN octet_length(useAsDefault) > ?1 THEN NULL ELSE useAsDefault END, \
+             octet_length(styleQML),     CASE WHEN octet_length(styleQML)     > ?2 THEN NULL ELSE styleQML     END \
+             FROM layer_styles ORDER BY rowid LIMIT ?3",
         )
         .map_err(|e| format!("cannot read layer_styles table: {}", sqlite_reason(&e)))?;
     let mut rows = stmt
-        .query([limit])
+        .query([MAX_STYLE_META_BYTES, qml_limit, row_limit])
         .map_err(|e| format!("cannot query layer_styles table: {}", sqlite_reason(&e)))?;
     let mut out = Vec::new();
+    let mut total_bytes = 0usize;
     while let Some(row) = rows
         .next()
         .map_err(|e| format!("cannot read layer_styles row: {}", sqlite_reason(&e)))?
     {
-        let qml_len: Option<i64> = row
-            .get(3)
-            .map_err(|e| format!("cannot read styleQML size: {}", sqlite_reason(&e)))?;
-        if qml_len.is_some_and(|n| n > limit) {
-            return Err(format!(
-                "layer_styles styleQML exceeds maximum allowed size ({MAX_STYLE_QML_BYTES} bytes)"
-            ));
+        if out.len() >= MAX_STYLE_ROWS {
+            return Err(format!("layer_styles exceeds maximum allowed row count ({MAX_STYLE_ROWS})"));
         }
+        check_len(row, 0, MAX_STYLE_META_BYTES, "f_table_name")?;
+        check_len(row, 2, MAX_STYLE_META_BYTES, "styleName")?;
+        check_len(row, 4, MAX_STYLE_META_BYTES, "useAsDefault")?;
+        check_len(row, 6, qml_limit, "styleQML")?;
+
         let table_name = value_to_string(
-            row.get_ref(0).map_err(|e| format!("cannot read f_table_name: {}", sqlite_reason(&e)))?,
+            row.get_ref(1).map_err(|e| format!("cannot read f_table_name: {}", sqlite_reason(&e)))?,
         )?;
         let style_name = value_to_string(
-            row.get_ref(1).map_err(|e| format!("cannot read styleName: {}", sqlite_reason(&e)))?,
+            row.get_ref(3).map_err(|e| format!("cannot read styleName: {}", sqlite_reason(&e)))?,
         )?;
         let use_as_default = value_to_bool(
-            row.get_ref(2).map_err(|e| format!("cannot read useAsDefault: {}", sqlite_reason(&e)))?,
+            row.get_ref(5).map_err(|e| format!("cannot read useAsDefault: {}", sqlite_reason(&e)))?,
         );
         let style_qml = value_to_string(
-            row.get_ref(4).map_err(|e| format!("cannot read styleQML: {}", sqlite_reason(&e)))?,
+            row.get_ref(7).map_err(|e| format!("cannot read styleQML: {}", sqlite_reason(&e)))?,
         )?;
-        if style_qml.len() > MAX_STYLE_QML_BYTES {
+        total_bytes = total_bytes
+            .saturating_add(table_name.len())
+            .saturating_add(style_name.len())
+            .saturating_add(style_qml.len());
+        if total_bytes > MAX_TOTAL_STYLE_BYTES {
             return Err(format!(
-                "layer_styles styleQML exceeds maximum allowed size ({MAX_STYLE_QML_BYTES} bytes)"
+                "layer_styles total size exceeds maximum allowed size ({MAX_TOTAL_STYLE_BYTES} bytes)"
             ));
         }
         out.push(GpkgLayerStyle { table_name, style_name, use_as_default, style_qml });
@@ -133,46 +158,20 @@ pub fn read_gpkg_layer_styles(survey: &Path) -> Result<Vec<GpkgLayerStyle>, Stri
     Ok(out)
 }
 
-fn select_qgs_entry<R: Read + Seek>(
-    archive: &zip::ZipArchive<R>,
-    preferred_stem: Option<&str>,
-) -> Result<usize, String> {
-    let mut qgs_entries = Vec::new();
-    for i in 0..archive.len() {
-        let Some(name) = archive.name_for_index(i) else { continue };
-        if name.ends_with('/') || name.ends_with('\\') {
-            continue;
-        }
-        let b = name.as_bytes();
-        if b.len() > 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".qgs") {
-            qgs_entries.push((i, name));
-        }
+fn check_len(row: &rusqlite::Row<'_>, col: usize, limit: i64, name: &str) -> Result<(), String> {
+    let len: Option<i64> = row
+        .get(col)
+        .map_err(|e| format!("cannot read {name} size: {}", sqlite_reason(&e)))?;
+    if len.is_some_and(|n| n > limit) {
+        return Err(format!("layer_styles {name} exceeds maximum allowed size ({limit} bytes)"));
     }
-    if qgs_entries.is_empty() {
-        return Err("workspace zip has no .qgs entry".to_owned());
-    }
-    if let Some(stem) = preferred_stem.filter(|s| !s.is_empty()) {
-        let expected = format!("{stem}.qgs");
-        let matched: Vec<usize> = qgs_entries
-            .iter()
-            .filter(|(_, n)| n.strip_prefix("./").unwrap_or(n).eq_ignore_ascii_case(&expected))
-            .map(|(idx, _)| *idx)
-            .collect();
-        if matched.len() == 1 {
-            return Ok(matched[0]);
-        }
-        if matched.len() > 1 {
-            return Err("workspace zip has multiple matching .qgs entries".to_owned());
-        }
-    }
-    if qgs_entries.len() == 1 {
-        Ok(qgs_entries[0].0)
-    } else {
-        Err("workspace zip has multiple .qgs entries".to_owned())
-    }
+    Ok(())
 }
 
-pub(super) fn decode_hex(hex: &[u8]) -> Result<Vec<u8>, String> {
+fn decode_hex(hex: &[u8]) -> Result<Vec<u8>, String> {
+    if hex.len() as u64 > MAX_EMBEDDED_CONTENT_BYTES as u64 {
+        return Err("embedded workspace content exceeds maximum allowed size".to_owned());
+    }
     if hex.is_empty() || !hex.len().is_multiple_of(2) {
         return Err("corrupt hex in embedded workspace".to_owned());
     }
@@ -194,7 +193,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-pub(super) fn sqlite_reason(err: &rusqlite::Error) -> String {
+fn sqlite_reason(err: &rusqlite::Error) -> String {
     match err {
         rusqlite::Error::SqliteFailure(ffi_err, _) => ffi_err.to_string(),
         rusqlite::Error::InvalidPath(_) => "invalid path".to_owned(),
@@ -213,11 +212,11 @@ fn value_to_string(val: ValueRef<'_>) -> Result<String, String> {
     }
 }
 
-fn value_to_bool(val: ValueRef<'_>) -> bool {
+pub(super) fn value_to_bool(val: ValueRef<'_>) -> bool {
     match val {
         ValueRef::Null => false,
         ValueRef::Integer(n) => n != 0,
-        ValueRef::Real(f) => f != 0.0,
+        ValueRef::Real(f) => f.is_finite() && f != 0.0,
         ValueRef::Text(b) | ValueRef::Blob(b) => std::str::from_utf8(b).is_ok_and(|s| {
             let t = s.trim();
             t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("t")

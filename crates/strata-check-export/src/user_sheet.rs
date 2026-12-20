@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use strata_storage::qgis_project::{parse_workspace_snapshot, read_workspace_xml_strict};
+use strata_storage::qgis_project::read_workspace_xml_strict;
 
 /// Result of checking a survey's workspace for the `user_sheet` print layout and map items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +44,9 @@ pub fn survey_user_sheet(survey: &Path) -> Result<SheetCheck, String> {
     let Some(workspace) = read_workspace_xml_strict(survey)? else {
         return Ok(SheetCheck::NoWorkspace);
     };
-    let snapshot = parse_workspace_snapshot(&workspace.xml_bytes)?;
-    if snapshot.user_sheet_has_map {
+    if workspace.snapshot.user_sheet_has_map {
         Ok(SheetCheck::UserSheetWithMap)
-    } else if snapshot.has_user_sheet_layout {
+    } else if workspace.snapshot.has_user_sheet_layout {
         Ok(SheetCheck::UserSheetWithoutMap)
     } else {
         Ok(SheetCheck::NoUserSheet)

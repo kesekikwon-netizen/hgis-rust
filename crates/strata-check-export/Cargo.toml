@@ -10,10 +10,8 @@ strata-storage = { path = "../strata-storage" }
 strata-layout = { path = "../strata-layout" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-rusqlite = { workspace = true }
 sha2 = { workspace = true }
 zip = { workspace = true }
-quick-xml = { workspace = true }
 # R2 submit package builder (feature `gdal`). The app enables it for the package button (WU-06).
 strata-engine = { path = "../strata-engine", optional = true }
 tempfile = { workspace = true, optional = true }
@@ -21,6 +19,8 @@ chrono = { workspace = true, optional = true }
 iana-time-zone = { version = "=0.1.65", optional = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
+quick-xml = { workspace = true }
 tempfile = { workspace = true }
 
 [features]
