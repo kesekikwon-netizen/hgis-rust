@@ -22,11 +22,12 @@ fn menu_id() -> egui::Id {
 
 impl StrataAppState {
     pub(crate) fn store_select_context_menu(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         pos: [f32; 2],
         items: Vec<SelectMenuItem>,
     ) {
+        self.home_map.select_menu_open = true;
         ctx.data_mut(|d| {
             d.insert_temp(
                 menu_id(),
@@ -41,8 +42,13 @@ impl StrataAppState {
 
     pub(crate) fn render_select_context_menu(&mut self, ctx: &egui::Context) {
         let Some(mut open) = ctx.data(|d| d.get_temp::<OpenSelectMenu>(menu_id())) else {
+            self.home_map.select_menu_open = false;
             return;
         };
+        if !self.home_map.select_menu_open {
+            ctx.data_mut(|d| d.remove::<OpenSelectMenu>(menu_id()));
+            return;
+        }
         let screen = ctx.screen_rect();
         let bounds = if screen.width() > 8.0 && screen.height() > 8.0 {
             screen.shrink(4.0)
@@ -50,6 +56,7 @@ impl StrataAppState {
             screen
         };
         let mut chosen: Option<SelectMenuAction> = None;
+        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let area = egui::Area::new(egui::Id::new("ka_select_context_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(open.pos[0], open.pos[1]))
@@ -80,7 +87,7 @@ impl StrataAppState {
                     }
                 });
             });
-        let mut close = chosen.is_some() || ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let mut close = chosen.is_some() || escape;
         if !open.just_opened
             && ctx.input(|i| {
                 i.pointer.any_click()
@@ -92,21 +99,37 @@ impl StrataAppState {
             close = true;
         }
         if let Some(action) = chosen {
+            let before = self.status_left_message().to_owned();
             match action {
                 SelectMenuAction::DeleteVertex { index } => {
-                    let _ = self.delete_vertex(index);
+                    if !self.delete_vertex(index) && self.status_left_message() == before {
+                        self.show_status_message("점을 지우지 못했습니다.");
+                    }
                 }
                 SelectMenuAction::InsertVertex { place } => {
-                    let _ = self.insert_vertex_at(place);
+                    if !self.insert_vertex_at_tol(place, super::SEGMENT_MENU_PX)
+                        && self.status_left_message() == before
+                    {
+                        self.show_status_message("점을 넣지 못했습니다.");
+                    }
                 }
                 SelectMenuAction::RemoveInnerPiece { piece, cut_hole } => {
-                    let _ = self.remove_inner_piece(piece, cut_hole);
+                    if !self.remove_inner_piece(piece, cut_hole)
+                        && self.status_left_message() == before
+                    {
+                        self.show_status_message(if cut_hole {
+                            "안쪽 도형만큼 구멍을 내지 못했습니다."
+                        } else {
+                            "안쪽 도형을 지우지 못했습니다."
+                        });
+                    }
                 }
                 SelectMenuAction::EraseOverlap => self.erase_overlap_with_shape(),
             }
         }
         if close {
             ctx.data_mut(|d| d.remove::<OpenSelectMenu>(menu_id()));
+            self.home_map.select_menu_open = false;
         } else {
             open.just_opened = false;
             ctx.data_mut(|d| d.insert_temp(menu_id(), open));

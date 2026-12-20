@@ -60,6 +60,10 @@ impl HistoryAction {
 }
 
 impl StrataAppState {
+    fn local_popup_or_dialog_open(&self) -> bool {
+        self.home_map.section_split_open || self.home_map.select_menu_open
+    }
+
     pub(super) fn pending_canvas_input(&self, ctx: &egui::Context) -> PendingCanvasInput {
         // Window rejection owns Escape, not the background tool (target/cpp-ref/src/app/KaSubmitDialog.cpp:23,99).
         let modal_escape = self.modals.active.filter(|kind| {
@@ -70,6 +74,7 @@ impl StrataAppState {
                     | ActiveModalDialog::PdfPreparing
                     | ActiveModalDialog::VectorStyle
             ) && !self.non_search_overlay_modal_open()
+                && !self.local_popup_or_dialog_open()
                 && !self.app_popup_menu_open()
                 && !self.ribbon.app_bar.address_popup_open
                 && !ctx.memory(|m| m.any_popup_open())
@@ -78,7 +83,7 @@ impl StrataAppState {
         let escape = self.pending_canvas_escape(ctx).map(CanvasAction::Escape);
         let action = if ctx.input(|i| i.key_pressed(Key::Escape)) {
             escape
-        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && !self.modal_window_open() && !self.app_popup_menu_open() && !self.ribbon.app_bar.address_popup_open {
+        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && !self.modal_window_open() && !self.local_popup_or_dialog_open() && !self.app_popup_menu_open() && !self.ribbon.app_bar.address_popup_open {
             ctx.input(|i| {
                 if self.capture_active() {
                     if i.key_pressed(Key::Enter) {
@@ -137,6 +142,7 @@ impl StrataAppState {
         if !ctx.input(|i| i.key_pressed(Key::Escape))
             || self.modals.active.is_some()
             || self.modal_window_open()
+            || self.local_popup_or_dialog_open()
             || self.app_popup_menu_open()
             || self.ribbon.app_bar.address_popup_open
         {
@@ -160,7 +166,7 @@ impl StrataAppState {
 impl PendingCanvasInput {
     pub(super) fn with_history(mut self, app: &StrataAppState, ctx: &egui::Context, history: Option<HistoryAction>) -> Self {
         // target/cpp-ref/src/app/MainWindowUndo.cpp:325-484: keep the original shortcut routing and edit-before-history order.
-        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.modal_window_open() && !app.app_popup_menu_open() && !app.ribbon.app_bar.address_popup_open {
+        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.modal_window_open() && !app.local_popup_or_dialog_open() && !app.app_popup_menu_open() && !app.ribbon.app_bar.address_popup_open {
             self.history = history;
         }
         self
@@ -196,6 +202,7 @@ impl PendingCanvasInput {
             || app.active_tab != tab
             || app.modal_window_open()
             || app.modals.active.is_some()
+            || app.local_popup_or_dialog_open()
             || app.app_popup_menu_open()
             || app.ribbon.app_bar.address_popup_open
         {
@@ -253,6 +260,7 @@ impl PendingCanvasInput {
             || app.active_tab != tab
             || app.modal_window_open()
             || app.modals.active.is_some()
+            || app.local_popup_or_dialog_open()
             || app.app_popup_menu_open()
             || app.ribbon.app_bar.address_popup_open
         {

@@ -253,22 +253,24 @@ fn paused_and_modal_clear_open_map_and_vertex_menus() {
     let corner = [200_010.0, 450_000.0];
     let corner_px = w2s(h.canvas_rect, &h.app.home_map.viewport, corner);
 
-    // Pause clears both vertex_menu and map_context_menu_open
-    assert!(h.app.open_vertex_menu(corner_px, corner));
+    // Pause clears both select_menu_open and map_context_menu_open
+    let items = h.app.build_select_context_menu(corner);
+    assert!(!items.is_empty());
+    h.app.store_select_context_menu(&h.ctx, [corner_px.x, corner_px.y], items.clone());
     h.app.map_context_menu_open = true;
     h.app.map_menu_sub_open = true;
     h.app.map_rendering_enabled = false;
     h.frame(vec![]);
-    assert!(h.app.home_map.vertex_menu.is_none(), "paused rendering must clear vertex_menu");
+    assert!(!h.app.home_map.select_menu_open, "paused rendering must clear select_menu_open");
     assert!(!h.app.map_context_menu_open, "paused rendering must clear map_context_menu_open");
     assert!(!h.app.map_menu_sub_open, "paused rendering must clear map_menu_sub_open");
 
-    // Modal window open clears both vertex_menu and map_context_menu_open
+    // Modal window open clears both select_menu_open and map_context_menu_open
     h.app.map_rendering_enabled = true;
-    assert!(h.app.open_vertex_menu(corner_px, corner));
+    h.app.store_select_context_menu(&h.ctx, [corner_px.x, corner_px.y], items);
     h.app.map_context_menu_open = true;
     h.app.close_prompt_open = true;
     h.frame(vec![]);
-    assert!(h.app.home_map.vertex_menu.is_none(), "modal_window_open must clear vertex_menu");
+    assert!(!h.app.home_map.select_menu_open, "modal_window_open must clear select_menu_open");
     assert!(!h.app.map_context_menu_open, "modal_window_open must clear map_context_menu_open");
 }

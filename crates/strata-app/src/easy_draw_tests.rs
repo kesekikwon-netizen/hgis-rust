@@ -100,3 +100,46 @@ fn easy_draw_click_on_existing_sketch_vertex_truncates_and_undo_removes_last() {
     assert!(s.undo_last());
     assert_eq!(s.points, vec![[0.0, 0.0]]);
 }
+
+#[test]
+fn easy_draw_dwell_commits_through_handle_polygon_capture_input() {
+    use eframe::egui::{self, pos2, vec2, Event, RawInput, Rect};
+    let (mut app, _dir) = open_demo();
+    app.start_easy_draw();
+    app.home_map.viewport.center_xy = [200_010.0, 450_010.0];
+    app.home_map.viewport.meters_per_pixel = 0.25;
+    app.draw_sketch.points = vec![[200_000.0, 450_000.0]];
+    app.home_map.snap_hit = Some(crate::gui_tab_map::map_snap::MapSnapHit {
+        point: [200_012.0, 450_000.0],
+        kind: crate::gui_tab_map::map_snap::MapSnapKind::Segment,
+    });
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
+    let ctx = egui::Context::default();
+    let step = |app: &mut StrataAppState, time: f64| {
+        let raw = RawInput {
+            screen_rect: Some(rect),
+            time: Some(time),
+            events: vec![Event::PointerMoved(pos2(400.0, 300.0))],
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+                let _ = app.handle_polygon_capture_input(ui, &resp, rect);
+            });
+        });
+    };
+    // Warm up one frame so egui registers the allocated canvas rect for response.hovered().
+    step(&mut app, 0.5);
+    app.draw_sketch.clear_dwell();
+    step(&mut app, 1.0);
+    assert_eq!(app.draw_sketch.points.len(), 1, "dwell starts at t=1.0s");
+    step(&mut app, 1.5);
+    assert_eq!(app.draw_sketch.points.len(), 1, "500 ms is before 700 ms dwell");
+    step(&mut app, 1.75);
+    assert_eq!(
+        app.draw_sketch.points,
+        vec![[200_000.0, 450_000.0], [200_012.0, 450_000.0]],
+        "750 ms hover dwell must append snapped edge point through capture handler"
+    );
+}

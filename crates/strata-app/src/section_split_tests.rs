@@ -238,3 +238,6 @@ fn section_split_clips_line_layer_with_boundary_and_handles_cross_crs() {
     assert!((len - 10.0).abs() < 1e-3, "expected ~10 m clipped line, got {len}");
     assert_eq!(clipped.layer.features[0].attributes.get("note").map(String::as_str), Some("단면"));
 }
+
+#[path = "section_split_tests_b.rs"]
+mod extra_tests;

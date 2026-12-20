@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use geo::{BooleanOps, Contains, LineString, MultiLineString, MultiPolygon, Point, Polygon};
+use geo::{BooleanOps, Intersects, LineString, MultiLineString, MultiPolygon, Point, Polygon};
 use strata_geo::polygon_erase::{merged, Rings};
 use strata_geo::polygon_split::overlap;
 use strata_storage::edit_buffer::LayerEditBuffer;
@@ -60,7 +60,8 @@ fn clip_feature_parts(
             WkbGeometry::Polygon(r) => target_polys.push(r.clone()),
             WkbGeometry::LineString(l) => target_lines.push(l.clone()),
             WkbGeometry::Point(xy) => {
-                if boundary_mp.contains(&Point::new(xy[0], xy[1])) {
+                // target/cpp-ref/src/core/LayerOps.cpp:753-755: intersects keeps boundary points too.
+                if boundary_mp.intersects(&Point::new(xy[0], xy[1])) {
                     out.push(WkbGeometry::Point(*xy));
                 }
             }

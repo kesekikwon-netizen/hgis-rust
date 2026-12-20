@@ -75,7 +75,7 @@ impl StrataAppState {
         let hover_world = response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp));
         let mut flags = MapToolFlags { is_trench, is_measure, is_draw_tool, is_select_tool, is_style, effective_tool: self.active_tool, cursor_world: hover_world };
         let rail_guide = self.map_guide_band_spec(flags).is_some();
-        let modal_blocks = self.modal_window_open();
+        let modal_blocks = self.modal_window_open() || self.home_map.section_split_open;
         let dragging_select = self.home_map.held_vertex.is_some() || self.home_map.select_box.is_some();
         let rail_pointer = !modal_blocks && !dragging_select && self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
@@ -94,10 +94,10 @@ impl StrataAppState {
         self.update_map_snap_hover(effective_tool, (!modal_blocks && !rail_pointer).then_some(hover_world).flatten());
         flags.cursor_world = hover_world.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         let paused = !self.map_rendering_enabled;
-        if paused || modal_blocks {
+        if paused || self.modal_window_open() {
             self.home_map.held_vertex = None;
             self.home_map.select_box = None;
-            self.home_map.vertex_menu = None;
+            self.home_map.select_menu_open = false;
             self.map_context_menu_open = false;
             self.map_menu_sub_open = false;
         }
@@ -225,8 +225,8 @@ impl StrataAppState {
             if effective_tool == MapToolKind::Measure {
                 let _ = self.home_map.cad.on_right_click(effective_tool, &mut self.home_map.scene);
             } else if !self.capture_active() {
-                if let Some(pos) = response.interact_pointer_pos().filter(|pos| !self.open_vertex_menu(*pos, s2w(rect, &self.home_map.viewport, *pos))) {
-                    // MainWindowContextMenus.cpp:112-161 mapContextMenu
+                // Route all Select right-clicks through CM3 select_context_menu (KaFeatureSelectTool.cpp:276-420).
+                if let Some(pos) = response.interact_pointer_pos() {
                     let wxy = s2w(rect, &self.home_map.viewport, pos);
                     self.map_context_menu_open = true;
                     self.map_context_menu_pos = [pos.x, pos.y];
@@ -267,7 +267,6 @@ impl StrataAppState {
         }
         self.paint_map_hud(ui, &p, rect, flags);
         self.paint_map_overlays(ctx, ui, &p, rect);
-        self.render_vertex_menu(ctx);
         self.render_merge_ask(ctx);
         ui.add_enabled_ui(!modal_blocks, |ui| self.paint_map_opacity_rail(ctx, ui, &p, rect, rail_guide));
     }

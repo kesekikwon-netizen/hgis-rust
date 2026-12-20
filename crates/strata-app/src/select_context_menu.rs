@@ -17,7 +17,7 @@ mod ui;
 
 /// `KaEditTolerance.h:10,12` — right-click vertex and edge tolerances (screen pixels).
 const VERTEX_MENU_PX: f64 = 24.0;
-const SEGMENT_MENU_PX: f64 = 16.0;
+pub(super) const SEGMENT_MENU_PX: f64 = 16.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SelectMenuAction {
@@ -153,15 +153,29 @@ impl StrataAppState {
                                         separator_before: false,
                                     });
                                 } else if let Some((pt_s, s_reach)) = self.work_pt_in_table(table.srs_id, click_world, SEGMENT_MENU_PX) {
-                                    if segment_near(&parts, pt_s, s_reach).is_some() {
-                                        has_vertex = true;
-                                        items.push(SelectMenuItem {
-                                            label: "점추가",
-                                            enabled: vertex_reason.is_empty(),
-                                            tooltip: vertex_reason.clone(),
-                                            action: SelectMenuAction::InsertVertex { place: click_world },
-                                            separator_before: false,
-                                        });
+                                    if let Some((_, on_line)) = segment_near(&parts, pt_s, s_reach) {
+                                        let resolved_work = if table.srs_id > 0 {
+                                            let work = CrsCode::from(self.work_crs).epsg_number();
+                                            u32::try_from(table.srs_id).ok().and_then(|src| {
+                                                if src == work {
+                                                    Some(on_line)
+                                                } else {
+                                                    strata_engine::Transformer::new(src, work).ok().and_then(|t| t.transform(on_line).ok())
+                                                }
+                                            })
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(place) = resolved_work {
+                                            has_vertex = true;
+                                            items.push(SelectMenuItem {
+                                                label: "점추가",
+                                                enabled: vertex_reason.is_empty(),
+                                                tooltip: vertex_reason.clone(),
+                                                action: SelectMenuAction::InsertVertex { place },
+                                                separator_before: false,
+                                            });
+                                        }
                                     }
                                 }
                                 let polys = polygon_rings(&parts);

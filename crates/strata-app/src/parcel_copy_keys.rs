@@ -95,7 +95,8 @@ impl StrataAppState {
             && !self.ribbon.app_bar.address_popup_open
             && !ctx.memory(|m| m.any_popup_open())
             && !self.home_map.legend_focus
-            && self.home_map.vertex_menu.is_none()
+            && !self.home_map.select_menu_open
+            && !self.home_map.section_split_open
             && self.home_map.held_vertex.is_none()
             && self.home_map.select_box.is_none()
     }

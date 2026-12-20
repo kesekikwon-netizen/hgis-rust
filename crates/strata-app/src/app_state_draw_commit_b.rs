@@ -68,9 +68,9 @@ impl StrataAppState {
                         self.stop_capture_tool();
                         self.edit_layer_key = None;
                     }
+                    self.home_map.also_selected.retain(|(t, _)| t != &key);
                     if self.home_map.selected_shape.as_ref().is_some_and(|(t, _)| *t == key) {
-                        self.home_map.selected_shape = None;
-                        self.home_map.also_selected.clear();
+                        self.home_map.selected_shape = self.home_map.also_selected.pop();
                     }
                     if let Some(pos) = self.left_layers.entries.iter().position(|e| e.layer_key == key) {
                         let removed = self.left_layers.entries.remove(pos);

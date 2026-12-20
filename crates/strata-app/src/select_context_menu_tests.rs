@@ -141,3 +141,61 @@ fn select_menu_empty_when_no_selection() {
     app.active_tool = MapToolKind::Select;
     assert!(app.build_select_context_menu([500.0, 500.0]).is_empty());
 }
+
+#[test]
+fn select_menu_insert_vertex_works_at_13px_between_10px_and_16px() {
+    let (mut app, _) = make_app_with_polygon(
+        "POLYGON",
+        "POLYGON ((0 0, 20 0, 20 20, 0 20, 0 0))",
+    );
+    // mupp = 0.25 m/px -> 13 px = 3.25 m (> 10 px = 2.5 m, <= 16 px = 4.0 m)
+    let items = app.build_select_context_menu([10.0, 3.25]);
+    let add = items
+        .iter()
+        .find(|i| i.label == "점추가")
+        .expect("점추가 must be offered at 13 px");
+    let SelectMenuAction::InsertVertex { place } = add.action else {
+        panic!("expected InsertVertex");
+    };
+    assert!(
+        app.insert_vertex_at_tol(place, super::SEGMENT_MENU_PX),
+        "insert_vertex_at_tol must succeed with the same 16 px tolerance"
+    );
+    let parts = strata_storage::gpkg_wkt::wkt_to_parts(&app.survey_tables[0].layer.features[0].wkt_geom).unwrap();
+    let strata_storage::wkb_codec::WkbGeometry::Polygon(rings) = &parts[0] else {
+        panic!("expected polygon");
+    };
+    assert_eq!(rings[0].len(), 6, "vertex inserted into polygon ring");
+}
+
+#[test]
+fn select_menu_consumes_escape_without_clearing_active_vertex_or_tool() {
+    use eframe::egui::{self, pos2, vec2, Event, Key, Modifiers, RawInput, Rect};
+    let (mut app, _) = make_app_with_polygon(
+        "POLYGON",
+        "POLYGON ((0 0, 20 0, 20 20, 0 20, 0 0))",
+    );
+    app.active_tab = crate::app_state::MainTab::Map;
+    app.home_map.active_vertex = Some(0);
+    let ctx = egui::Context::default();
+    let items = app.build_select_context_menu([0.2, 0.2]);
+    assert!(!items.is_empty());
+    app.store_select_context_menu(&ctx, [400.0, 300.0], items);
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))),
+        events: vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| {
+        let _ = app.render_workspace_egui(ctx);
+    });
+    assert!(!app.home_map.select_menu_open, "Escape closes select menu");
+    assert_eq!(app.home_map.active_vertex, Some(0), "Escape must not leak to active_vertex");
+    assert_eq!(app.active_tool, MapToolKind::Select, "Escape must not leave Select tool");
+}

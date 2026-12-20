@@ -122,18 +122,30 @@ fn a_clicked_handle_is_picked_and_the_delete_key_takes_its_vertex_out() {
     assert_eq!(bench.app.status_left_message(), "점을 지웠습니다. Ctrl+Z로 되돌릴 수 있습니다.");
 }
 
-/// A right click on a handle offers 「점삭제」 and on a side 「점추가」; elsewhere the menu of the map opens.
+/// A right click in 「도형선택」 on a handle or a side opens CM3 select context menu; away from the shape the
+/// map's own menu opens (`KaFeatureSelectTool.cpp:276-420`).
 #[test]
 fn a_right_click_offers_the_vertex_menu_on_a_handle_and_on_a_side() {
     let (mut bench, corners) = bench();
     let side = pos2(760.0, 500.0);
-    for (at, vertex) in [(corners[0], true), (side, false)] {
+    for (at, label) in [(corners[0], "점삭제"), (side, "점추가")] {
         let place = bench.ground(at);
-        assert!(bench.app.open_vertex_menu(at, place));
-        assert_eq!(bench.app.home_map.vertex_menu.is_some_and(|menu| format!("{menu:?}").contains("vertex: Some")), vertex);
-        bench.app.home_map.vertex_menu = None;
+        let items = bench.app.build_select_context_menu(place);
+        assert!(items.iter().any(|i| i.label == label), "expected {label} in {items:?}");
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::default() }]);
+        bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::default() }]);
+        assert!(bench.app.home_map.select_menu_open, "right click on {label} must open CM3 menu");
+        assert!(bench.ctx.memory(|m| m.area_rect(egui::Id::new("ka_select_context_menu"))).is_some());
+        bench.key(egui::Key::Escape);
+        assert!(!bench.app.home_map.select_menu_open);
     }
     let far = pos2(1000.0, 700.0);
     let place = bench.ground(far);
-    assert!(!bench.app.open_vertex_menu(far, place), "away from the shape the map's own menu opens");
+    assert!(bench.app.build_select_context_menu(place).is_empty(), "away from the shape CM3 offers nothing");
+    bench.app.home_map.selected_shape = None;
+    bench.frame(vec![Event::PointerMoved(far)]);
+    bench.frame(vec![Event::PointerButton { pos: far, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::default() }]);
+    bench.frame(vec![Event::PointerButton { pos: far, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::default() }]);
+    assert!(bench.app.map_context_menu_open, "with no shape selected or under click the map menu opens");
 }

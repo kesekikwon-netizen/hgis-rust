@@ -147,6 +147,7 @@ impl StrataAppState {
                         self.show_status_message("점 위에서 우클릭하면 점삭제, 선 위에서 우클릭하면 점추가입니다.");
                     } else {
                         self.store_select_context_menu(ctx, self.map_context_menu_pos, items);
+                        self.render_select_context_menu(ctx);
                     }
                     return;
                 }

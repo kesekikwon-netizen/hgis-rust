@@ -48,6 +48,7 @@ impl StrataAppState {
                 name.contains("바운더리") || name.contains("구역") || name.contains("허가")
             })
             .unwrap_or(0);
+        self.home_map.section_split_open = true;
         ctx.data_mut(|d| {
             d.insert_temp(
                 dialog_id(),
@@ -65,9 +66,15 @@ impl StrataAppState {
     pub(crate) fn render_section_split_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut state) = ctx.data(|d| d.get_temp::<SectionSplitDialogState>(dialog_id()))
         else {
+            self.home_map.section_split_open = false;
             return;
         };
+        if !self.home_map.section_split_open {
+            ctx.data_mut(|d| d.remove::<SectionSplitDialogState>(dialog_id()));
+            return;
+        }
         let (mut run, mut cancel) = (false, false);
+        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new(SECTION_SPLIT_TITLE)
             .id(egui::Id::new("ka_section_split_window"))
             .collapsible(false)
@@ -113,19 +120,36 @@ impl StrataAppState {
                     run = ui.button("분리 실행").clicked();
                     cancel = ui.button("취소").clicked();
                 });
-                cancel |= ui.input(|i| i.key_pressed(egui::Key::Escape));
             });
+        cancel |= escape;
         if run {
             let target = state.all_keys.get(state.target_idx).map(|(k, _)| k.clone());
             let boundary = state.poly_keys.get(state.boundary_idx).map(|(k, _)| k.clone());
             ctx.data_mut(|d| d.remove::<SectionSplitDialogState>(dialog_id()));
+            self.home_map.section_split_open = false;
             if let (Some(t), Some(b)) = (target, boundary) {
                 if let Err(err) = self.clip_layer_by_boundary(&t, &b) {
+                    // target/cpp-ref/src/app/MainWindowEditing.cpp:1357-1375: KaUserError::warn.
+                    let (what, why, how) = if err == super::SECTION_SPLIT_SAME_LAYER {
+                        (
+                            "같은 레이어로는 구간을 나눌 수 없습니다.",
+                            "자를 대상과 기준 바운더리에 같은 레이어를 골랐습니다.",
+                            "기준 바운더리에 다른 면 레이어를 고른 뒤 다시 실행하세요.",
+                        )
+                    } else {
+                        (
+                            "겹치는 구간을 새 레이어로 떼어 내지 못했습니다.",
+                            err.as_str(),
+                            "두 레이어가 실제로 겹치는지 지도에서 확인한 뒤 다시 실행하세요.",
+                        )
+                    };
+                    self.warn_field(crate::app_state::user_error::FieldError::warn("구간 분리", what, why, how));
                     self.show_status_message(err);
                 }
             }
         } else if cancel {
             ctx.data_mut(|d| d.remove::<SectionSplitDialogState>(dialog_id()));
+            self.home_map.section_split_open = false;
         } else {
             ctx.data_mut(|d| d.insert_temp(dialog_id(), state));
         }

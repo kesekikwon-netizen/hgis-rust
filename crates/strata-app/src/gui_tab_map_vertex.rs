@@ -1,6 +1,6 @@
 //! The handles of the selected shape on the map (C++ `KaVertexEditTool` markers and the vertex part of
-//! `KaFeatureSelectTool`): a box on every vertex, the clicked one red; a held handle moves its vertex; a
-//! right click on a handle offers 「점삭제」 and on a side 「점추가」.
+//! `KaFeatureSelectTool`): a box on every vertex, the clicked one red; a held handle moves its vertex.
+//! Right-click menus are handled by CM3 (`select_context_menu.rs`).
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use strata_canvas2d::map_tools::MapToolKind;
@@ -8,11 +8,9 @@ use strata_canvas2d::map_tools::MapToolKind;
 use super::gui_tab_map_geom::{s2w, w2s};
 use crate::app_state::StrataAppState;
 
-/// `KaEditTolerance.h`: a handle is grabbed within 10 screen points, the menu finds a vertex within 12 and a
-/// side within 10, and a press that moves no further than 4 points is a click.
+/// `KaEditTolerance.h`: a handle is grabbed within 10 screen points and a press that moves no further than
+/// 4 points is a click.
 const GRAB_PX: f64 = 10.0;
-const MENU_VERTEX_PX: f64 = 12.0;
-const MENU_SIDE_PX: f64 = 10.0;
 const CLICK_SLOP_PX: f32 = 4.0;
 
 /// A handle held with the mouse: its vertex, where the press was, and where the vertex is now (work CRS)
@@ -22,14 +20,6 @@ pub(crate) struct HeldVertex {
     index: usize,
     pressed_at: [f32; 2],
     to: Option<[f64; 2]>,
-}
-
-/// The one-row menu of a right click on a handle (「점삭제」) or on a side (「점추가」).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct VertexMenu {
-    at: [f32; 2],
-    place: [f64; 2],
-    vertex: Option<usize>,
 }
 
 impl StrataAppState {
@@ -71,42 +61,6 @@ impl StrataAppState {
             self.pick_vertex(held.index);
         }
         true
-    }
-
-    /// A right click in 「도형선택」 on a handle or a side of the selected shape opens the vertex menu;
-    /// `false` leaves the click to the menu of the map.
-    pub(crate) fn open_vertex_menu(&mut self, at: Pos2, place: [f64; 2]) -> bool {
-        if self.active_tool != MapToolKind::Select {
-            return false;
-        }
-        let vertex = self.vertex_at(place, MENU_VERTEX_PX);
-        if vertex.is_none() && !self.side_at(place, MENU_SIDE_PX) {
-            return false;
-        }
-        self.home_map.vertex_menu = Some(VertexMenu { at: [at.x, at.y], place, vertex });
-        true
-    }
-
-    /// The vertex menu: one row, and a click anywhere else closes it.
-    pub(crate) fn render_vertex_menu(&mut self, ctx: &egui::Context) {
-        let Some(menu) = self.home_map.vertex_menu else { return };
-        let label = if menu.vertex.is_some() { "점삭제" } else { "점추가" };
-        let screen = ctx.screen_rect();
-        let bounds = if screen.width() > 8.0 && screen.height() > 8.0 { screen.shrink(4.0) } else { screen };
-        let area = egui::Area::new(egui::Id::new("ka_vertex_menu"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(menu.at[0], menu.at[1]))
-            .constrain_to(bounds);
-        let shown = area.show(ctx, |ui| egui::Frame::popup(ui.style()).show(ui, |ui| ui.button(label).clicked()).inner);
-        if shown.inner {
-            self.home_map.vertex_menu = None;
-            match menu.vertex {
-                Some(index) => drop(self.delete_vertex(index)),
-                None => drop(self.insert_vertex_at(menu.place)),
-            }
-        } else if shown.response.clicked_elsewhere() || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.home_map.vertex_menu = None;
-        }
     }
 
     /// The handles: a white box with a blue edge on every vertex, the clicked one red and larger; while a
