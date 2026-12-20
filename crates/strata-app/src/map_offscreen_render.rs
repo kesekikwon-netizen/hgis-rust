@@ -9,7 +9,10 @@ use tiny_skia::{Color, Pixmap};
 
 use super::map_offscreen_labels::{composite_labels_rgb888, OffscreenLabel};
 use super::map_offscreen_survey::{render_survey_and_extra, ExtraShapesSnapshot, SurveyRenderItem};
-use crate::app_state::picture_layers::{knock_out_paper, pixel_at};
+use crate::app_state::picture_layers::pixel_at;
+use crate::app_state::picture_layers::pixels::{
+    apply_brightness, apply_ink_scan_premultiplied, file_looks_like_paper_scan,
+};
 use crate::basemap_tiles::TileKind;
 use crate::ref_vector::data::LoadSpec;
 use crate::ref_vector::raster::RasterView;
@@ -137,15 +140,12 @@ fn render_picture_sync(
     let Ok(mut rgba) = read_picture(&pic.file, window, [out_w, out_h]) else {
         return Ok(());
     };
-    if pic.knock_out_white {
-        knock_out_paper(&mut rgba);
-    }
-    if pic.brightness != 0 {
-        for px in rgba.as_chunks_mut::<4>().0 {
-            for c in &mut px[..3] {
-                *c = u8::try_from((i32::from(*c) + pic.brightness).clamp(0, 255)).unwrap_or(0);
-            }
-        }
+    let _ = pic.knock_out_white;
+    let is_paper = file_looks_like_paper_scan(&pic.file, pic.size);
+    if is_paper {
+        apply_ink_scan_premultiplied(&mut rgba, pic.brightness);
+    } else if pic.brightness != 0 {
+        apply_brightness(&mut rgba, pic.brightness);
     }
     let gt = snap.geo_transform;
     let dst = pixmap.data_mut();
@@ -172,7 +172,12 @@ fn render_picture_sync(
             }
             let si = (lr as usize * out_w + lc as usize) * 4;
             let di = (row * snap.width + col) * 4;
-            blend_straight_pixel(&mut dst[di..di + 4], [rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]], pic.opacity);
+            let sample = [rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]];
+            if is_paper {
+                blend_premul_over(&mut dst[di..di + 4], &sample, pic.opacity);
+            } else {
+                blend_straight_pixel(&mut dst[di..di + 4], sample, pic.opacity);
+            }
         }
     }
     Ok(())

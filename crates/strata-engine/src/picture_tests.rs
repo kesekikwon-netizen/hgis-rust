@@ -143,12 +143,15 @@ fn downsampling_preserves_thin_one_pixel_black_line_via_average() {
     }
     let tif = copy_as(&mem, "GTiff", &dir.path().join("thin_ink.tif"));
     let down = read_picture(&tif, [0, 0, 8, 8], [2, 2]).unwrap();
-    // Left pixels (col 0 of 2x2) must retain the darkened ink line (~191), right pixels stay white (255).
-    assert!(
-        down[0] <= 195 && down[1] <= 195 && down[2] <= 195,
-        "thin 1px black line vanished under downsampling: top-left pixel = {:?}",
-        &down[0..4]
-    );
+    // Exact derivation: (0 + 3 * 255) / 4 = 191.25 -> 191 (+-1 for GDAL rounding).
+    for ch in 0..3 {
+        assert!(
+            (190..=192).contains(&down[ch]),
+            "thin 1px black line expected 191+-1 under GRIORA_Average, got {:?} (ch {ch})",
+            &down[0..4]
+        );
+    }
+    assert_eq!(down[3], 255);
     assert_eq!(&down[4..8], &[255, 255, 255, 255], "white half must remain pure white");
 }
 
@@ -177,4 +180,67 @@ fn palette_indexed_raster_downsampling_stays_nearest_neighbour() {
         down == [255, 0, 0, 255] || down == [0, 0, 255, 255],
         "palette index must not average 0 and 2 into index 1 (green): got {down:?}"
     );
+}
+
+/// P0-3: invalid windows, zero sizes, >4096x4096 pixel budgets, and non-UInt8 (e.g. UInt16)
+/// rasters must fail cleanly before allocating or clamping >8-bit samples to 255.
+#[test]
+fn read_picture_validates_bounds_budget_and_uint8_band_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let tif = copy_as(&memory_picture(None, None), "GTiff", &dir.path().join("valid8.tif"));
+    assert!(read_picture(&tif, [0, 0, 0, 2], [4, 2]).is_err(), "zero window width must fail");
+    assert!(read_picture(&tif, [0, 0, 4, 2], [0, 2]).is_err(), "zero output width must fail");
+    assert!(read_picture(&tif, [2, 0, 4, 2], [2, 2]).is_err(), "window past raster width must fail");
+    assert!(read_picture(&tif, [0, 0, 4, 2], [5000, 5000]).is_err(), ">4096x4096 budget must fail");
+
+    let mem16 = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u16, _>("", 4, 4, 3)
+        .unwrap();
+    for b in 1..=3 {
+        mem16.rasterband(b).unwrap().write((0, 0), (4, 4), &mut Buffer::new((4, 4), vec![1024_u16; 16])).unwrap();
+    }
+    let tif16 = copy_as(&mem16, "GTiff", &dir.path().join("u16.tif"));
+    assert!(read_picture(&tif16, [0, 0, 4, 4], [4, 4]).is_err(), "16-bit raster must not silently clamp to 255");
+}
+
+/// P1-4 + P1-2: 4th band with non-alpha interpretation (e.g. NIR) stays opaque, NoData collars
+/// map to `alpha = 0`, and `PictureInfo::read_sample_nearest` samples at <= 32x32 nearest-neighbour.
+#[test]
+fn non_alpha_fourth_band_stays_opaque_and_nodata_collar_becomes_transparent() {
+    let dir = tempfile::tempdir().unwrap();
+    // 4-band RGB+NIR (band 4 Undefined, value 10): must remain opaque (alpha = 255), not 10!
+    let mem4 = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u8, _>("", 4, 4, 4)
+        .unwrap();
+    for (b, val) in [(1, 80_u8), (2, 120), (3, 90), (4, 10)] {
+        mem4.rasterband(b).unwrap().write((0, 0), (4, 4), &mut Buffer::new((4, 4), vec![val; 16])).unwrap();
+    }
+    mem4.rasterband(4).unwrap().set_color_interpretation(gdal::raster::ColorInterpretation::Undefined).unwrap();
+    let nir = copy_as(&mem4, "GTiff", &dir.path().join("rgbnir.tif"));
+    let px = read_picture(&nir, [0, 0, 4, 4], [4, 4]).unwrap();
+    assert_eq!(&px[0..4], &[80, 120, 90, 255], "NIR band must not be treated as alpha");
+
+    // 3-band RGB with NoData = 0 collar on top row and valid green [0, 140, 0] on bottom row.
+    let mem_nd = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u8, _>("", 4, 2, 3)
+        .unwrap();
+    let r = vec![0, 0, 0, 0, 0, 0, 0, 0];
+    let g = vec![0, 0, 0, 0, 140, 140, 140, 140];
+    let b = vec![0, 0, 0, 0, 0, 0, 0, 0];
+    for (idx, vals) in [(1, r), (2, g), (3, b)] {
+        let mut band = mem_nd.rasterband(idx).unwrap();
+        band.set_no_data_value(Some(0.0)).unwrap();
+        band.write((0, 0), (4, 2), &mut Buffer::new((4, 2), vals)).unwrap();
+    }
+    let nd_tif = copy_as(&mem_nd, "GTiff", &dir.path().join("nodata.tif"));
+    let got = read_picture(&nd_tif, [0, 0, 4, 2], [4, 2]).unwrap();
+    assert_eq!(got[3], 0, "NoData [0,0,0] collar must have alpha = 0");
+    assert_eq!(&got[16..20], &[0, 140, 0, 255], "valid pixel [0,140,0] must stay opaque");
+
+    let sample = super::PictureInfo::read_sample_nearest(&nd_tif, [32, 32]).unwrap();
+    assert_eq!(sample.len(), 4 * 2 * 4);
+    assert_eq!(sample[3], 0, "nearest sample must also mask NoData collar to alpha = 0");
 }

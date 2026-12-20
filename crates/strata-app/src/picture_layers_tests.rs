@@ -181,26 +181,27 @@ fn pan_zoom_debounces_detail_reload_for_200ms() {
     let want_a = Wanted { window: [0, 0, 4, 4], size: [4, 4] };
     let want_b = Wanted { window: [0, 0, 2, 2], size: [2, 2] };
     let t0 = Instant::now();
-    assert!(!layer.poll_detail_debounce(want_a, t0, &ctx), "must wait 200 ms on first view change");
-    assert!(!layer.poll_detail_debounce(want_a, t0 + Duration::from_millis(150), &ctx), "still within 200 ms");
-    assert!(!layer.poll_detail_debounce(want_b, t0 + Duration::from_millis(160), &ctx), "view change resets 200 ms timer");
-    assert!(!layer.poll_detail_debounce(want_b, t0 + Duration::from_millis(300), &ctx), "only 140 ms elapsed since reset");
-    assert!(layer.poll_detail_debounce(want_b, t0 + Duration::from_millis(365), &ctx), "must fire after 200 ms at rest");
+    assert!(!layer.poll_detail_debounce(0, want_a, t0, &ctx), "must wait 200 ms on first view change");
+    assert!(!layer.poll_detail_debounce(0, want_a, t0 + Duration::from_millis(150), &ctx), "still within 200 ms");
+    assert!(!layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(160), &ctx), "view change resets 200 ms timer");
+    assert!(!layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(300), &ctx), "only 140 ms elapsed since reset");
+    assert!(layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(365), &ctx), "must fire after 200 ms at rest");
 }
 
-/// Drawing Studio (`gui_tab_drawing_refs.rs`): visible georeferenced `picture:*` layers
-/// render clipped inside the sheet map frame on Drawing previews & exported sheets,
-/// without clobbering the live map context's cached texture.
+/// P0-1 + P0-2: visible georeferenced `picture:*` layers render inside the Drawing sheet map frame
+/// through isolated `SheetScene` (`swap_caches` + `is_quiet`), without clobbering live map textures.
 #[test]
 fn drawing_sheet_paints_visible_georeferenced_picture_inside_map_frame() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = survey(dir.path());
+    app.home_map.real_survey.layer_visible.insert("위성지도 (VWorld)".to_owned(), false);
+    app.home_map.real_survey.layer_visible.insert("연속지적도 (VWorld WMS)".to_owned(), false);
     let tif = picture(dir.path(), "배치도.tif", "GTiff", [64, 64], Some([219_000.0, 1.0, 0.0, 360_064.0, 0.0, -1.0]), Some(5187));
     app.activate_drawer_file(&tif);
     app.drawing.sheet_center = Some([219_032.0, 360_032.0]);
     app.drawing.sheet.scale_denominator = 1_000;
 
-    // First populate the live map context cache so we also verify cross-context isolation.
+    // Populate live Map slot (slot 0) first to prove SheetScene cache swap isolates it cleanly.
     let map_ctx = egui::Context::default();
     let map_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
     let end = Instant::now() + Duration::from_secs(10);
@@ -216,27 +217,21 @@ fn drawing_sheet_paints_visible_georeferenced_picture_inside_map_frame() {
     }
     let map_epoch = app.pictures.layers[0].cache_epoch;
 
-    // Offscreen sheet export uses a separate egui::Context and LayerId::background().
-    let sheet_ctx = egui::Context::default();
-    let paper = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 297.0));
-    let mut expected_map_rect = egui::Rect::NOTHING;
-    let out = sheet_ctx.run(egui::RawInput { screen_rect: Some(paper), ..Default::default() }, |ctx| {
-        let p = ctx.layer_painter(egui::LayerId::background());
-        let f = app.sheet_frame_for(paper, paper, 1.0, p, false);
-        expected_map_rect = f.map_rect;
-        app.paint_sheet_reference_layers(&f);
-    });
-    let mut textures = crate::gui_tab_drawing::sheet_raster::Textures::default();
-    textures.apply(&out.textures_delta);
-    let painted_mesh_clip = out.shapes.iter().find_map(|cs| match &cs.shape {
-        egui::Shape::Mesh(m) if !m.vertices.is_empty() && m.texture_id != egui::TextureId::default() => Some(cs.clip_rect),
-        _ => None,
-    });
-    assert_eq!(painted_mesh_clip, Some(expected_map_rect), "picture mesh must paint and clip strictly to the sheet map frame");
-    let prims = sheet_ctx.tessellate(out.shapes, 1.0);
-    let raster = crate::gui_tab_drawing::sheet_raster::paint(&prims, &textures, 1.0, [420, 297]);
-    assert_eq!(raster.unknown_pictures, 0, "sheet texture must belong to sheet_ctx (no foreign TextureId)");
-    let c = expected_map_rect.center();
-    assert_eq!(raster.at([c.x as usize, c.y as usize]), [90, 90, 90], "real raster pixels must appear inside the sheet frame");
-    assert_eq!(app.pictures.layers[0].cache_epoch, map_epoch, "offscreen sheet pass must not clobber live map cache");
+    // Run isolated SheetScene (same pipeline as print & Drawing Studio PDF) until settled_local().
+    let mut scene = crate::gui_tab_drawing::sheet_scene::SheetScene::new([297.0, 210.0], 1.5, 72.0);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !scene.settled_local() && Instant::now() < deadline {
+        scene.pass(&mut app);
+        if !scene.is_quiet() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert!(scene.settled_local(), "SheetScene must settle once offscreen picture worker finishes");
+    let raster = scene.raster().paint();
+    assert_eq!(raster.unknown_pictures, 0, "SheetScene must upload its own texture (no foreign TextureId)");
+    let chrome = app.drawing.sheet.standard_chrome().map;
+    let cx = ((chrome.x_mm + chrome.width_mm * 0.5) / 25.4 * 72.0) as usize;
+    let cy = ((chrome.y_mm + chrome.height_mm * 0.5) / 25.4 * 72.0) as usize;
+    assert_eq!(raster.at([cx, cy]), [90, 90, 90], "real raster pixels must appear inside the sheet map frame");
+    assert_eq!(app.pictures.layers[0].cache_epoch, map_epoch, "SheetScene swap must not clobber live map cache");
 }

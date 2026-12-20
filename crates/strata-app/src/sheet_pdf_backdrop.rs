@@ -35,21 +35,38 @@ impl StrataAppState {
         })
     }
 
-    /// True when `scene` painted either arrived tile layers or visible downloaded reference
-    /// vectors, shared by both Drawing Studio PDF export and submit-package `조사도면.pdf`.
+    pub(crate) fn has_visible_sheet_pictures(&self) -> bool {
+        self.left_layers.entries.iter().any(|entry| {
+            entry.layer_key.starts_with(crate::app_state::picture_layers::PICTURE_PREFIX)
+                && self.home_map.real_survey.is_layer_visible(&entry.label_ko)
+                && self
+                    .pictures
+                    .layers
+                    .iter()
+                    .any(|l| l.key == entry.layer_key && !l.align_pending)
+        })
+    }
+
+    /// True when `scene` painted arrived tile layers, visible downloaded reference vectors, or
+    /// visible georeferenced user pictures, shared by Drawing Studio PDF and submit `조사도면.pdf`.
     pub(crate) fn has_rendered_sheet_backdrop(&self, scene: &SheetScene) -> bool {
-        !scene.basemap_empty() || self.has_visible_sheet_ref_vectors()
+        !scene.basemap_empty()
+            || self.has_visible_sheet_ref_vectors()
+            || self.has_visible_sheet_pictures()
     }
 
     /// Renders the offscreen backdrop-only JPEG inside `self.drawing.sheet.map_frame`.
     ///
     /// Returns `None` immediately before creating `SheetScene` when offline with no visible
-    /// reference vectors (or when neither tiles nor reference vectors are visible), preserving
-    /// pure vector PDFs and avoiding host tile cache / API key reads in offline mode.
+    /// reference vectors or georeferenced pictures, preserving pure vector PDFs and avoiding
+    /// host tile cache / API key reads in offline mode.
     pub(crate) fn sheet_pdf_map_jpeg(&mut self) -> Option<(Vec<u8>, [u32; 2])> {
         let wait_for_tiles =
             self.has_visible_sheet_tile_layers() && strata_net::network::is_allowed();
-        if !wait_for_tiles && !self.has_visible_sheet_ref_vectors() {
+        if !wait_for_tiles
+            && !self.has_visible_sheet_ref_vectors()
+            && !self.has_visible_sheet_pictures()
+        {
             return None;
         }
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];

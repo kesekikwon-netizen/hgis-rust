@@ -16,7 +16,10 @@ struct Texture {
 
 /// The pictures a page uses (the letters among them), kept as egui hands them over after a pass.
 #[derive(Default)]
-pub(crate) struct Textures(HashMap<TextureId, Texture>);
+pub(crate) struct Textures {
+    map: HashMap<TextureId, Texture>,
+    pending_free: Vec<TextureId>,
+}
 
 /// A page painted in memory: red, green and blue of every pixel, row by row from the top.
 pub(crate) struct Picture {
@@ -35,8 +38,12 @@ impl Picture {
 }
 
 impl Textures {
-    /// Takes over what a pass made new or changed (a part of a picture goes into its place).
+    /// Takes over what a pass made new or changed, freeing textures retired after the previous pass
+    /// (`epaint::TexturesDelta`: `set` before painting, `free` after painting).
     pub(crate) fn apply(&mut self, delta: &TexturesDelta) {
+        for id in self.pending_free.drain(..) {
+            self.map.remove(&id);
+        }
         for (id, change) in &delta.set {
             let (size, pixels): ([usize; 2], Vec<Color32>) = match &change.image {
                 ImageData::Color(image) => (image.size, image.pixels.clone()),
@@ -45,7 +52,7 @@ impl Textures {
             };
             let smooth = change.options.magnification == TextureFilter::Linear;
             let repeat = change.options.wrap_mode == eframe::egui::TextureWrapMode::Repeat;
-            match (change.pos, self.0.get_mut(id)) {
+            match (change.pos, self.map.get_mut(id)) {
                 (Some([left, top]), Some(whole)) => {
                     for (row, line) in pixels.chunks_exact(size[0].max(1)).enumerate() {
                         let first = (top + row) * whole.size[0] + left;
@@ -54,9 +61,15 @@ impl Textures {
                         }
                     }
                 }
-                _ => drop(self.0.insert(*id, Texture { size, pixels, smooth, repeat })),
+                _ => drop(self.map.insert(*id, Texture { size, pixels, smooth, repeat })),
             }
         }
+        self.pending_free.extend_from_slice(&delta.free);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.map.len()
     }
 }
 
@@ -164,7 +177,7 @@ pub(crate) fn paint_region(primitives: &[ClippedPrimitive], textures: &Textures,
     let mut picture = Picture { size, rgb: vec![255; size[0] * size[1] * 3], unknown_pictures: 0 };
     for clipped in primitives {
         let Primitive::Mesh(mesh) = &clipped.primitive else { continue };
-        let Some(texture) = textures.0.get(&mesh.texture_id) else {
+        let Some(texture) = textures.map.get(&mesh.texture_id) else {
             picture.unknown_pictures += 1;
             continue;
         };

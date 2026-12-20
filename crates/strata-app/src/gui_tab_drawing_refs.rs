@@ -57,7 +57,7 @@ impl StrataAppState {
 
     /// The base map, tile maps, cadastral tiles, and aligned user pictures (`MainWindowAlign.cpp:653-664`)
     /// checked on the map, clipped to the sheet map frame under the reference vector and survey layers.
-    fn paint_sheet_tile_layers(&mut self, f: &SheetFrame, view: ViewportTransform, paper_zoom: f32) {
+    pub(super) fn paint_sheet_tile_layers(&mut self, f: &SheetFrame, view: ViewportTransform, paper_zoom: f32) {
         let ctx = f.map_p.ctx().clone();
         self.with_map_view(view, paper_zoom, |app| {
             app.paint_basemap_layer(&ctx, &f.map_p, f.map_rect);

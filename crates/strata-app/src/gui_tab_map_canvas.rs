@@ -248,12 +248,13 @@ impl StrataAppState {
                 self.paint_basemap_layer(ctx, &p, rect);
                 self.paint_reference_tile_layers(ctx, &p, rect);
             }
-            // Pictures of the user over the background, under the cadastral lines (picture_layers.rs).
-            self.paint_picture_layers(ctx, &p, rect);
             {
                 let _perf = crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::CadastralTiles);
                 self.paint_cadastral_layer(ctx, &p, rect);
             }
+            // Aligned user pictures paint above basemap & cadastral tiles (`MainWindowAlign.cpp:653-664`),
+            // matching Drawing Studio and PDF backdrop order (`gui_tab_drawing_refs.rs`).
+            self.paint_picture_layers(ctx, &p, rect);
             self.paint_reference_vector_layers(ctx, &p, rect);
             self.paint_gyeongju_heritage_canvas(ctx, &p, rect, is_trench || is_measure || is_style);
             self.paint_selected_shape(&p, rect);

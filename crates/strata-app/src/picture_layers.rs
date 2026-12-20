@@ -1,13 +1,10 @@
-//! Pictures of the user on the map — C++ `MainWindow::addRasterFromPath` (MainWindow.cpp:2884-2937): a scanned plan,
-//! a photo, a GeoTIFF. Each is a row of 주변·참조 (`markReferenceLayer`, :2904), drawn where its world file or its
-//! GeoTIFF says (a turned picture too), read through GDAL at the size it is shown at (strata-engine picture.rs). A
-//! picture without coordinates waits for 맞추기 with its row unchecked (`setAlignPending`, :2892-2895, :2910-2913);
-//! paper scans render ink-only over aerial/cadastral maps (`GeorefService.cpp:526-610`).
+//! Pictures of the user on the map and Drawing Studio sheets — C++ `MainWindow::addRasterFromPath`
+//! (`MainWindow.cpp:2884-2937`), `MainWindow::applyAlignMove` (`MainWindowAlign.cpp:653-664`), and
+//! paper-scan ink display (`GeorefService.cpp:526-610`).
 
 use std::path::{Path, PathBuf};
 
 use strata_engine::{picture_info, PictureInfo};
-use strata_types::crs::CrsCode;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
@@ -22,7 +19,9 @@ const MOST_SIDE: usize = 4096;
 /// The words of a picture without coordinates (MainWindow.cpp:2916-2917).
 pub(crate) const UNREFERENCED: &str = "좌표 없는 그림입니다. 더보기 → 맞추기로 지적 위에 올리세요.";
 
+#[cfg(test)]
 pub(crate) use pixels::knock_out_paper;
+pub(crate) use read::PictureCacheSet;
 
 /// The part of the picture a view needs: `window` is `[col, row, cols, rows]` of the file, read at `size`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +37,11 @@ pub(crate) struct PictureLayer {
     pub(crate) size: [usize; 2],
     /// Pixel → the picture's CRS, GDAL's order.
     pub(crate) transform: [f64; 6],
-    /// The picture's CRS when it is not the work CRS.
+    /// The picture's CRS when known (retained across work-CRS switches so EPSG:5187<->5186 never shifts 200 km).
     pub(crate) source_epsg: Option<u32>,
     /// Without coordinates: it waits for 맞추기.
     pub(crate) align_pending: bool,
-    /// A GeoTIFF of three bands or more: its paper white is see-through in offscreen GeoTIFF export.
+    /// Legacy flag kept for snapshot/align undo compatibility; styling uses unified `looks_like_paper_scan`.
     pub(crate) knock_out_white: bool,
     /// `QgsBrightnessContrastFilter` sample offset, −255..255, 0 is the file (`BasemapOps.cpp:2316-2329`).
     pub(crate) brightness: i32,
@@ -53,7 +52,7 @@ pub(crate) struct PictureLayer {
 
 impl PictureLayer {
     pub(crate) fn clear_picture_cache(&mut self) {
-        self.cache.clear();
+        self.cache.clear_for_reload();
         self.retry_read();
         self.cache_epoch = self.cache_epoch.saturating_add(1);
     }
@@ -83,7 +82,12 @@ impl PictureLayer {
 
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Option<Wanted> {
-        self.cache.shown.as_ref().map(|s| s.want)
+        self.cache.slots[0].shown.as_ref().map(|(w, _, _)| *w)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drawing_shown(&self) -> Option<Wanted> {
+        self.cache.slots[1].shown.as_ref().map(|(w, _, _)| *w)
     }
 }
 
@@ -91,6 +95,21 @@ impl PictureLayer {
 #[derive(Default)]
 pub(crate) struct PictureLayers {
     pub(crate) layers: Vec<PictureLayer>,
+    pub(super) immediate: bool,
+}
+
+impl PictureLayers {
+    /// Swaps runtime GPU/worker caches with an isolated `SheetScene` (`ref_vector_print.rs` mirror).
+    pub(crate) fn swap_caches(&mut self, set: &mut PictureCacheSet) {
+        read::swap_picture_caches(self, set);
+    }
+
+    /// True when any visible picture key in `keys` currently has an in-flight or queued decode.
+    pub(crate) fn is_shown_busy(&self, keys: &[&str]) -> bool {
+        self.layers
+            .iter()
+            .any(|l| keys.contains(&l.key.as_str()) && l.cache.slots.iter().any(|s| s.reading.is_some() || s.pending_detail.is_some()))
+    }
 }
 
 /// A copy of the app state knows which pictures there are; what is shown stays with the original.
@@ -112,7 +131,7 @@ impl Clone for PictureLayers {
                 cache: PictureCache::default(),
             })
             .collect();
-        Self { layers }
+        Self { layers, immediate: false }
     }
 }
 
@@ -154,44 +173,46 @@ pub(crate) fn looks_unreferenced(info: &PictureInfo) -> bool {
     if min_x > -2.0 && min_y > -2.0 && max_x < w + 2.0 && max_y < h + 2.0 {
         return true;
     }
-    // A box of about one unit a pixel is a raw scan only near the pixel origin (1 m pixels in EPSG:5186 are not).
     ((max_x - min_x) - w).abs() < 2.0 && ((max_y - min_y) - h).abs() < 2.0 && min_x < w + 10.0 && min_y < h + 10.0
 }
 
-/// C++ `MainWindow::applyAlignMove` (`MainWindowAlign.cpp:653-664`): a picture row stacks above
-/// basemap, satellite, cadastral, and reference rows so it is never buried under opaque tiles.
+/// C++ `MainWindow::applyAlignMove` (`MainWindowAlign.cpp:653-664`): non-`SurveyData` basemap,
+/// WMS-cadastral, reference-tile, and reference rows sit below aligned pictures (pictures never jump above `SurveyData`).
 fn is_underlay_row(entry: &LayerTreeEntry) -> bool {
-    matches!(
-        entry.group,
-        LegendGroup::ReferenceMap | LegendGroup::Basemap | LegendGroup::Cadastral
-    ) || entry.label_ko.contains("위성")
+    if entry.group == LegendGroup::SurveyData {
+        return false;
+    }
+    matches!(entry.group, LegendGroup::ReferenceMap | LegendGroup::Basemap | LegendGroup::Cadastral)
+        || entry.layer_key == "vworld_cadastral_wms"
+        || crate::ref_tile_layers::ref_tile_layer(&entry.layer_key).is_some()
+        || entry.label_ko.contains("위성")
         || entry.label_ko.contains("지적")
 }
 
 /// The layer of a picture file; with whether it has no coordinates. `None` when GDAL cannot open it.
-pub(crate) fn picture_layer_of(path: &Path, key: String, work_epsg: u32) -> Option<(PictureLayer, PictureInfo)> {
+pub(crate) fn picture_layer_of(path: &Path, key: String, _work_epsg: u32) -> Option<(PictureLayer, PictureInfo)> {
     let info = picture_info(path).ok()?;
     let unreferenced = looks_unreferenced(&info);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     let geotiff = matches!(ext.as_str(), "tif" | "tiff" | "gtiff");
     // Without coordinates it sits on its pixel plane until 맞추기 (GDAL's own transform for such a file).
     let transform = info.transform.unwrap_or([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
-    let source_epsg = info.epsg.filter(|epsg| *epsg != work_epsg);
-    let layer = PictureLayer::new(key, path.to_path_buf(), &info, transform, source_epsg, unreferenced, geotiff && info.bands >= 3);
+    // Retain `info.epsg` even when it matches `work_epsg` so later 5187<->5186 switches reproject properly.
+    let layer = PictureLayer::new(key, path.to_path_buf(), &info, transform, info.epsg, unreferenced, geotiff && info.bands >= 3);
     Some((layer, info))
 }
 
 impl StrataAppState {
-    /// `addRasterFromPath` (MainWindow.cpp:2884-2937): the row of a picture above basemap/cadastral, unchecked
-    /// while it waits for 맞추기; the map goes to a GeoTIFF on the work map. The title and the words it leaves on
-    /// the status line; `None` when GDAL cannot open the file.
+    /// `addRasterFromPath` (MainWindow.cpp:2884-2937): places a picture above basemap/cadastral, unchecked
+    /// while waiting for 맞추기; zooms the map to a GeoTIFF on the work map.
     pub(crate) fn add_raster_from_path(&mut self, path: &Path) -> Option<(String, String)> {
-        let work_epsg = CrsCode::from(self.work_crs).epsg_number();
+        let work_epsg = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.free_layer_title(&stem, PICTURE_PREFIX);
         let key = format!("{PICTURE_PREFIX}{title}");
         let (layer, info) = picture_layer_of(path, key.clone(), work_epsg)?;
-        let (unreferenced, geotiff_box) = (layer.align_pending, layer.knock_out_white.then(|| layer.work_box(work_epsg)).flatten());
+        let geotiff = path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "tif" | "tiff" | "gtiff"));
+        let (unreferenced, geotiff_box) = (layer.align_pending, geotiff.then(|| layer.work_box(work_epsg)).flatten());
         self.put_picture_row(layer, &title);
         if unreferenced {
             return Some((title, UNREFERENCED.to_owned()));
@@ -204,37 +225,37 @@ impl StrataAppState {
         Some((title, words))
     }
 
+    /// Re-stacks an existing picture row above basemap/cadastral (`MainWindowAlign.cpp:653-664`).
+    pub(crate) fn restack_picture_row(&mut self, key: &str) {
+        let Some(idx) = self.left_layers.entries.iter().position(|e| e.layer_key == key) else { return };
+        let row = self.left_layers.entries.remove(idx);
+        let at = self.left_layers.entries.iter().position(is_underlay_row).unwrap_or(self.left_layers.entries.len());
+        self.left_layers.entries.insert(at, row);
+    }
+
     /// Places or re-stacks the picture row above basemap/cadastral (`MainWindowAlign.cpp:653-664`),
     /// checked unless the picture waits for 맞추기.
     pub(crate) fn put_picture_row(&mut self, layer: PictureLayer, title: &str) {
         let (key, waiting) = (layer.key.clone(), layer.align_pending);
         self.pictures.layers.retain(|l| l.key != key);
         self.pictures.layers.push(layer);
-        let kept = self
-            .left_layers
-            .entries
-            .iter()
-            .position(|e| e.layer_key == key)
-            .map(|idx| self.left_layers.entries.remove(idx));
+        let kept = self.left_layers.entries.iter().position(|e| e.layer_key == key).map(|i| self.left_layers.entries.remove(i));
         let (opacity, brightness) = kept.map_or((1.0, 0.0), |old| (old.opacity, old.brightness));
-        let at = self
-            .left_layers
-            .entries
-            .iter()
-            .position(is_underlay_row)
-            .unwrap_or(self.left_layers.entries.len());
-        let row = LayerTreeEntry {
-            layer_key: key,
-            label_ko: title.to_owned(),
-            group: LegendGroup::ReferenceMap,
-            visible: !waiting,
-            opacity,
-            brightness,
-            read_only: true,
-            snap_enabled: false,
-            feature_count: 0,
-        };
-        self.left_layers.entries.insert(at, row);
+        let at = self.left_layers.entries.iter().position(is_underlay_row).unwrap_or(self.left_layers.entries.len());
+        self.left_layers.entries.insert(
+            at,
+            LayerTreeEntry {
+                layer_key: key,
+                label_ko: title.to_owned(),
+                group: LegendGroup::ReferenceMap,
+                visible: !waiting,
+                opacity,
+                brightness,
+                read_only: true,
+                snap_enabled: false,
+                feature_count: 0,
+            },
+        );
         self.home_map.real_survey.layer_visible.insert(title.to_owned(), !waiting);
         self.is_dirty = true;
     }
@@ -249,6 +270,10 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "picture_layers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "picture_layers_tests_b.rs"]
+mod tests_b;
 
 #[cfg(test)]
 #[path = "picture_layers_c05_tests.rs"]

@@ -139,8 +139,30 @@ pub(crate) fn submit_reference_lines_with(
         if !app.home_map.real_survey.is_layer_visible(&entry.label_ko) {
             continue;
         }
-        // Omit picture layers until Drawing Studio actually renders pictures onto sheets.
+        // Include aligned georeferenced pictures rendered onto sheets (`SubmitReadme.cpp:59-60`);
+        // omit unaligned (`align_pending`) or unbacked legend rows that are not painted.
         if entry.layer_key.starts_with(PICTURE_PREFIX) {
+            let Some(pic) = app
+                .pictures
+                .layers
+                .iter()
+                .find(|l| l.key == entry.layer_key && !l.align_pending)
+            else {
+                continue;
+            };
+            if !seen.insert(entry.layer_key.as_str()) {
+                continue;
+            }
+            let file_name = pic
+                .file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| entry.label_ko.clone());
+            let date = file_modified_date(&pic.file);
+            lines.push(format!(
+                "- 「{}」 · 파일 {file_name} · 파일 날짜 {date}",
+                entry.label_ko
+            ));
             continue;
         }
         if entry.layer_key == "vworld_satellite" && active_basemap != Some(TileKind::Satellite) {
@@ -204,4 +226,33 @@ pub(crate) fn submit_reference_lines_with(
     }
 
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// P0-2 (`S3-6-FIX1`): `submit_reference_lines_with` includes aligned visible `picture:*`
+    /// layers in C++ `SubmitReadme.cpp:59-60` format while omitting `align_pending` pictures.
+    #[test]
+    fn submit_reference_lines_includes_aligned_picture_and_omits_pending_picture() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let aligned_tif = dir.path().join("조사도.tif");
+        let mut mem = gdal::DriverManager::get_driver_by_name("MEM")
+            .expect("MEM")
+            .create_with_band_type::<u8, _>("", 8, 8, 3)
+            .expect("create");
+        mem.set_geo_transform(&[219_000.0, 1.0, 0.0, 360_008.0, 0.0, -1.0]).expect("gt");
+        mem.create_copy(&gdal::DriverManager::get_driver_by_name("GTiff").expect("GTiff"), &aligned_tif, &Default::default()).expect("copy");
+        let pending_png = dir.path().join("미정합.png");
+        image::save_buffer(&pending_png, &vec![240_u8; 16 * 16 * 3], 16, 16, image::ColorType::Rgb8).expect("png");
+
+        let mut app = StrataAppState::new_startup();
+        app.add_raster_from_path(&aligned_tif).expect("aligned");
+        app.add_raster_from_path(&pending_png).expect("pending");
+        app.home_map.real_survey.layer_visible.insert("미정합".to_owned(), true);
+        let joined = submit_reference_lines_with(&app, "", "").join("\n");
+        assert!(joined.contains("「조사도」 · 파일 조사도.tif · 파일 날짜 "), "aligned picture missing:\n{joined}");
+        assert!(!joined.contains("미정합"), "align_pending picture must be omitted:\n{joined}");
+    }
 }

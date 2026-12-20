@@ -58,11 +58,7 @@ impl StrataAppState {
         let (view, paper_zoom) =
             sheet_reference_view(f.map_rect, f.m2w(f.map_rect.center()), f.px_per_meter, f.px_per_mm);
         let ctx = f.map_p.ctx().clone();
-        self.with_map_view(view, paper_zoom, |app| {
-            app.paint_basemap_layer(&ctx, &f.map_p, f.map_rect);
-            app.paint_reference_tile_layers(&ctx, &f.map_p, f.map_rect);
-            app.paint_cadastral_layer(&ctx, &f.map_p, f.map_rect);
-        });
+        self.paint_sheet_tile_layers(&f, view, paper_zoom);
         self.paint_reference_vector_layers_in(&ctx, &f.map_p, f.map_rect, &view, paper_zoom, sheet_writes_labels_of);
         self.paint_sheet_heritage_badges(&f);
         self.drawing.item_rects = screen_items;
