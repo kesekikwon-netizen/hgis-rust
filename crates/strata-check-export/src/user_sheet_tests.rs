@@ -276,3 +276,25 @@ fn corrupt_hex_zip_missing_qgs_and_malformed_xml_return_err() {
     std::fs::write(dir.path().join("comp_bad.qgz"), b"not a zip").expect("write bad qgz");
     assert_english_err(survey_user_sheet(&comp_gpkg));
 }
+
+#[test]
+fn ambiguous_multi_qgs_and_zip_bomb_return_err() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gpkg = dir.path().join("bounded.gpkg");
+    drop(create_qgis_projects_db(&gpkg));
+
+    let ambig = build_zip(&[("a.qgs", b"<qgis/>"), ("b.qgs", b"<qgis/>")]);
+    std::fs::write(dir.path().join("bounded.qgz"), &ambig).expect("write ambiguous qgz");
+    assert_english_err(survey_user_sheet(&gpkg));
+
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    w.start_file("bounded.qgs", opts).expect("start bomb");
+    let chunk = vec![b' '; 64 * 1024];
+    for _ in 0..=1024 {
+        w.write_all(&chunk).expect("write chunk");
+    }
+    std::fs::write(dir.path().join("bounded.qgz"), w.finish().expect("finish").into_inner())
+        .expect("write bomb");
+    assert_english_err(survey_user_sheet(&gpkg));
+}
