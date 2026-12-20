@@ -10,7 +10,6 @@ use strata_layout::sheet_composer::SheetOrientation;
 
 // D8 KaNewSurveyDialog / KaLongitudeRuler / KaLayerInformationPanel
 // D16 KaLineColorDialog / KaSurveyAreaDialog / KaSubmitDialog
-// D18 최신 kyi/main 정본 — 고지형 자료 창 반경 3항목·버튼 순서
 // D19 KaTrenchDialog 하단 버튼·개별편집 + KaDrawingStudio SpinBox 범위
 
 #[test]

@@ -234,3 +234,56 @@ fn reference_status_download_button_triggers_real_ref_map_and_preserves_account_
         "RIVER without VWorld key must keep AccountSettings open after closing ReferenceStatus"
     );
 }
+
+#[test]
+fn reference_status_download_never_toggles_existing_layer_off_and_fetches_when_online_only() {
+    use crate::ref_vector::map::{GEOLOGY, RIVER};
+    let dir = tempfile::tempdir().expect("temp");
+    let survey = dir.path().join("existing_ref.gpkg");
+    strata_storage::gpkg::GpkgRepository::create_new_survey(&survey, strata_types::crs::WorkCrs::Epsg5187)
+        .expect("new survey");
+    let geo_file = dir.path().join("지질도_KIGAM.gpkg");
+    std::fs::write(&geo_file, b"stub").expect("geo file");
+
+    let mut app = StrataAppState::new_startup();
+    assert!(app.open_survey_gpkg(&survey));
+    let area = app.survey_tables.iter_mut().find(|t| t.table == "survey_area").expect("survey_area");
+    area.layer.features.push(strata_storage::edit_buffer::FeatureRecord {
+        fid: 1,
+        wkt_geom: "POLYGON ((220000 460000, 220100 460000, 220100 460100, 220000 460100, 220000 460000))".to_owned(),
+        attributes: std::collections::BTreeMap::new(),
+    });
+    // 1) Offline local geology layer already loaded & visible: 「받기」 must keep it visible (never toggle OFF).
+    app.show_reference_vector_layer(GEOLOGY.key, GEOLOGY.title, app.load_spec(&GEOLOGY, geo_file));
+    assert!(app.home_map.real_survey.is_layer_visible(GEOLOGY.title));
+    app.modals.active = Some(ActiveModalDialog::ReferenceStatus);
+    click_reference_download(&mut app, "지질도");
+    assert!(
+        app.home_map.real_survey.is_layer_visible(GEOLOGY.title),
+        "clicking 받기 on an already-loaded local geology layer must NEVER toggle it OFF"
+    );
+    assert_eq!(app.modals.active, None);
+    // And when hidden, clicking 「받기」 turns the local geology layer back ON.
+    app.home_map.real_survey.layer_visible.insert(GEOLOGY.title.to_owned(), false);
+    app.modals.active = Some(ActiveModalDialog::ReferenceStatus);
+    click_reference_download(&mut app, "지질도");
+    assert!(app.home_map.real_survey.is_layer_visible(GEOLOGY.title));
+    assert_eq!(app.modals.active, None);
+
+    // 2) Online-only river legend row (no local file on disk) with no VWorld key: 「받기」 must
+    //    NOT toggle it OFF, and must proceed to fetch / AccountSettings redirect.
+    let missing_river = dir.path().join("missing_river.gpkg");
+    app.show_reference_vector_layer(RIVER.key, RIVER.title, app.load_spec(&RIVER, missing_river));
+    app.ref_maps.set_key(String::new);
+    app.modals.active = Some(ActiveModalDialog::ReferenceStatus);
+    click_reference_download(&mut app, "수계도");
+    assert!(
+        app.home_map.real_survey.is_layer_visible(RIVER.title),
+        "clicking 받기 on an online-only river row must NOT toggle it OFF"
+    );
+    assert_eq!(
+        app.modals.active,
+        Some(ActiveModalDialog::AccountSettings),
+        "online-only river row without VWorld key must proceed to AccountSettings redirect"
+    );
+}

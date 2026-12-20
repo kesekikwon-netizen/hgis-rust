@@ -154,19 +154,21 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                     }
                 });
 
-            match next_action {
-                Some(ReferenceDownloadAction::Modal(target_modal)) => {
-                    app.modals.active = Some(target_modal);
+            if *open {
+                match next_action {
+                    Some(ReferenceDownloadAction::Modal(target_modal)) => {
+                        CACHE.with(|c| *c.borrow_mut() = None);
+                        app.modals.active = Some(target_modal);
+                    }
+                    Some(ReferenceDownloadAction::RefMap(kind)) => {
+                        // Close ReferenceStatus and drop cached rows before download, keeping *open = true
+                        // so dialogs_modal.rs does not clear an AccountSettings redirect (e.g. RIVER without VWorld key).
+                        app.modals.active = None;
+                        CACHE.with(|c| *c.borrow_mut() = None);
+                        app.request_reference_map_download(kind);
+                    }
+                    None => {}
                 }
-                Some(ReferenceDownloadAction::RefMap(kind)) => {
-                    // Close ReferenceStatus and drop cached rows before press_reference_map,
-                    // keeping *open = true so dialogs_modal.rs does not clear an AccountSettings
-                    // redirect (e.g. RIVER without a stored VWorld key).
-                    app.modals.active = None;
-                    CACHE.with(|c| *c.borrow_mut() = None);
-                    app.press_reference_map(kind);
-                }
-                None => {}
             }
 
             ui.add_space(6.0);

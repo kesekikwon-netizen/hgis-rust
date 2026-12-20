@@ -3,7 +3,7 @@
 //! C++ `KaIconsMockupMap.cpp` 의 버튼 라벨 → 아이콘 id, `MainWindowRibbon.cpp` 의 툴팁 원문 1:1.
 //! `ribbon_icons.rs` 가 300줄 규칙에 맞춰 나눈 파일이다. 옮긴 항목은 그대로다.
 
-/// C++ `KaIcons.cpp` 23개 리본 벡터 라인 아이콘 1:1 드로잉
+/// C++ `KaIcons.cpp` 리본 벡터 라인 아이콘 1:1 드로잉
 /// C++ `MainWindowRibbon.cpp` 의 버튼 라벨 → `KaIconsMockupMap.cpp` 아이콘 id.
 /// 리본 칩은 이 id 로 Lucide 원문 SVG 를 그린다.
 #[must_use]
@@ -37,7 +37,7 @@ pub fn cpp_icon_id(label: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// C++ `MainWindowRibbon.cpp` 25개 리본 단추 툴팁 및 단축키 안내 1:1
+/// C++ `MainWindowRibbon.cpp` 24개 리본 단추 툴팁 및 단축키 안내 1:1
 pub fn cpp_ribbon_tooltip(label: &str) -> &'static str {
     // C++ MainWindowRibbon.cpp setToolTip 원문
     match label {

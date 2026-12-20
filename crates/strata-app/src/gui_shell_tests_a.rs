@@ -166,9 +166,10 @@ fn test_u1_ux_layout_spec_1600x900_skeleton_ribbon_and_3_column_split() {
     // Group widths are computed from the chip width table and fit in the one-row ribbon.
     let (xs, widths) = (ux_ribbon_group_xs(), ux_ribbon_group_widths());
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "group x must ascend");
+    let design_w = crate::gui_ribbon_bar::ux_ribbon_design_width();
     assert!(
-        xs.iter().zip(widths.iter()).all(|(x, w)| x + w <= 1328.0),
-        "every ribbon group must fit inside the 1328 px one-row ribbon"
+        xs.iter().zip(widths.iter()).all(|(x, w)| x + w <= design_w),
+        "every ribbon group must fit inside the {design_w} px one-row ribbon"
     );
     assert_eq!(UX_RIBBON_GROUPS.len(), 7);
     assert_eq!(UX_RIBBON_GROUPS[2].0, "자료 받기");
@@ -252,10 +253,10 @@ fn ribbon_groups_hold_cpp_buttons_in_cpp_order() {
 }
 
 // Order RB1a — group widths use unreduced base chip widths (target/cpp-ref/src/app/KaTheme.h:97-98)
-// and fit within the 1328 px one-row ribbon at 1600 px window width.
+// and fit within ux_ribbon_design_width() (1281 px) at 1600 px window width.
 #[test]
 fn ribbon_group_layout_uses_unreduced_chip_base_widths() {
-    assert_eq!(ribbon_chip_base_width(3, "DEM"), 47.0);
+    assert_eq!(ribbon_chip_base_width(2, "DEM"), 47.0);
     let (xs, widths) = ribbon_group_layout();
     let mut expected_x = 9.0_f32;
     for (g_idx, (_title, items)) in UX_RIBBON_GROUPS.iter().enumerate() {
@@ -265,9 +266,10 @@ fn ribbon_group_layout_uses_unreduced_chip_base_widths() {
         expected_x += widths[g_idx];
     }
     assert_eq!(expected_x, 1274.0);
-    assert_eq!(crate::gui_ribbon_bar::ux_ribbon_design_width(), 1281.0);
+    let design_w = crate::gui_ribbon_bar::ux_ribbon_design_width();
+    assert_eq!(design_w, 1281.0);
     assert_eq!(crate::gui_ribbon_bar::ux_ribbon_appbar_start_x(), 1287.0);
-    assert!(expected_x <= 1328.0);
+    assert!(expected_x <= design_w);
 }
 
 /// A `--snap` run works on temporary copies and ends by itself: closing it never waits on the save prompt.

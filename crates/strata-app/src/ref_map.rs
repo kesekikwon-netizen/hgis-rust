@@ -248,3 +248,20 @@ pub(crate) fn kept_map(survey_folder: &Path, kind: &RefMapKind, scope: &[Polygon
     }
     newest.map(|(_, file)| file)
 }
+
+impl crate::app_state::StrataAppState {
+    /// ReferenceStatus 「받기」 entrypoint: never toggles an existing layer OFF.
+    /// If the legend row already exists with a local file on disk, ensures it is visible;
+    /// otherwise proceeds to the real fetch / AccountSettings redirect path.
+    pub(crate) fn request_reference_map_download(&mut self, kind: &'static RefMapKind) {
+        self.active_tab = crate::app_state::MainTab::Map;
+        if let Some(name) = self.left_layers.entries.iter().find(|e| e.layer_key == kind.key).map(|e| e.label_ko.clone()) {
+            if self.ref_vectors.spec_of(kind.key).is_some_and(|s| s.file.is_file()) {
+                self.home_map.real_survey.layer_visible.insert(name, true);
+                self.show_status_message(kind.kept);
+                return;
+            }
+        }
+        self.start_reference_map_fetch(kind);
+    }
+}

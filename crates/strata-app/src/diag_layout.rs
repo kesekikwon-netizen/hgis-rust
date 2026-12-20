@@ -4,8 +4,8 @@
 use eframe::egui;
 
 use crate::gui_ribbon_bar::{
-    ribbon_chip_base_width, ribbon_group_layout, ux_ribbon_design_width, UX_RIBBON_GROUPS,
-    UX_RIBBON_HEIGHT,
+    ribbon_chip_base_width, ribbon_group_layout, ux_ribbon_appbar_start_x, ux_ribbon_design_width,
+    UX_RIBBON_GROUPS, UX_RIBBON_HEIGHT,
 };
 
 pub fn run() {
@@ -50,17 +50,19 @@ pub fn run() {
             let full = ctx.screen_rect();
             let avail_for_ribbon = (full.width() - 266.0).max(640.0);
             let h_scale = (avail_for_ribbon / ux_ribbon_design_width()).clamp(0.72, 1.38);
+            let right_left = (full.left() + ux_ribbon_appbar_start_x() * h_scale).max(full.right() - 264.0);
             println!("  screen_rect       = {:.1} x {:.1}", full.width(), full.height());
             println!("  pixels_per_point  = {:.4}", ctx.pixels_per_point());
             println!("  avail_for_ribbon  = {:.1}", avail_for_ribbon);
             println!("  h_scale           = {:.4}", h_scale);
             println!("  리본 필요 폭(h_scale 후) = {:.1}", total * h_scale);
+            println!("  앱바 시작 x       = {:.1}", right_left);
             println!(
-                "  → 화면 폭 대비 {}",
-                if total * h_scale > full.width() {
-                    format!("초과 {:.1}px — 잘린다!", total * h_scale - full.width())
+                "  → 앱바 시작 대비 {}",
+                if total * h_scale > right_left {
+                    format!("초과 {:.1}px — 앱바와 겹친다!", total * h_scale - right_left)
                 } else {
-                    format!("여유 {:.1}px", full.width() - total * h_scale)
+                    format!("여유 {:.1}px", right_left - total * h_scale)
                 }
             );
             println!("  UX_RIBBON_HEIGHT  = {UX_RIBBON_HEIGHT}");

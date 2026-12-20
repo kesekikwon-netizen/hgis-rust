@@ -220,7 +220,6 @@ mod trench_place;
 #[path = "dialogs_download_print_tests.rs"]
 mod dialogs_download_print_tests;
 mod modal_control;
-mod modal_downloads;
 mod modal_export;
 mod modal_export_footer;
 mod modal_export_table;

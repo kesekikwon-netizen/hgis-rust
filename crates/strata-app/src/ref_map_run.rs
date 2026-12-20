@@ -132,9 +132,7 @@ impl StrataAppState {
         self.left_layers.entries.iter().any(|e| e.layer_key == kind.key && self.home_map.real_survey.is_layer_visible(&e.label_ko))
     }
 
-    /// The ribbon button of a reference map. With its row in the legend the press hides and shows the row
-    /// (`toggleExistingOverlay`, `MainWindowOverlay.cpp:221-236`); without it the map is fetched, or a map
-    /// kept for this very area is put on the map.
+    /// Ribbon button of a reference map: toggles an existing row (`MainWindowOverlay.cpp:221-236`) or fetches.
     pub(crate) fn press_reference_map(&mut self, kind: &'static RefMapKind) {
         self.active_tab = MainTab::Map;
         if let Some(name) = self.left_layers.entries.iter().find(|e| e.layer_key == kind.key).map(|e| e.label_ko.clone()) {
@@ -143,6 +141,10 @@ impl StrataAppState {
             self.show_status_message(format!("{}{}", kind.title, if shown { "를 껐습니다." } else { "를 다시 켰습니다." }));
             return;
         }
+        self.start_reference_map_fetch(kind);
+    }
+
+    pub(super) fn start_reference_map_fetch(&mut self, kind: &'static RefMapKind) {
         if self.ref_maps.is_busy() {
             self.show_status_message(BUSY);
             return;
@@ -189,9 +191,7 @@ impl StrataAppState {
         self.ref_maps.wanted = Some(Wanted { kind, scope, requested: folder.join(kind.file_name), key });
     }
 
-    /// A fetch belongs to the survey it was started for. When another survey takes its place the fetch is
-    /// told to stop (the worker then takes away what it stored) and its result is not waited for; the C++
-    /// drops such a result by its survey generation (`MainWindowOverlay.cpp:614`, `:633`, `:656`).
+    /// Drops in-flight fetches on survey switch (`MainWindowOverlay.cpp:614`, `:633`, `:656`).
     pub(crate) fn drop_reference_map_fetches(&mut self) {
         (self.ref_maps.wanted, self.ref_maps.refused) = (None, None);
         if matches!(self.accounts.pending_portal_retry, Some(PendingPortalRetry::RefMapKey(_))) {
