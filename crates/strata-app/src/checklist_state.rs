@@ -1,9 +1,8 @@
-//! 검수 상태 — C++ `ProjectStateBuilder::empty`·`fromProject`(core/ProjectStateBuilder.cpp)와 `Offenders`
-//! (ChecklistStateGeometry.cpp:61-90). 규칙 판정은 같은 규칙 파일을 읽는 `ChecklistEngine` 이 한다.
+//! Checklist project state builder (`target/cpp-ref/src/core/ProjectStateBuilder.cpp:17-141`,
+//! `ChecklistStateGeometry.cpp:61-90`, `ChecklistStateSheets.cpp:52-108`, `HeritagePledge.cpp:89-109`).
 //!
-//! 「프로젝트의 조사 레이어」는 범례에 있는 조사 표(그 표 이름 = layer_key)이고, 도형·속성은 열어 둔 표의 편집 버퍼
-//! (저장 안 한 것 포함 — QGIS 도 편집 버퍼를 읽는다)다. 도면 판정은 조판한 용지(user_sheet 등)를 보는데, Rust 에는
-//! 아직 조판 용지가 없어 C++ 에서 용지가 없을 때와 같다(유적위치도·유구배치도·개별유구실측도 없음, 용지 검사 통과).
+//! Domain layers are the survey tables listed in the legend (`layer_key`), read from the live edit
+//! buffers (including unsaved edits). Layout checks evaluate the active user-composed working sheet.
 
 use std::collections::HashMap;
 
@@ -11,6 +10,9 @@ use serde_json::{json, Map, Value};
 use strata_storage::survey_gpkg_read::SurveyFileTable;
 
 use crate::app_state::StrataAppState;
+
+#[path = "checklist_state_sheets.rs"]
+mod sheets;
 
 /// `LayerOps::domainLayerKeys` 차례.
 pub(crate) const DOMAIN_KEYS: [&str; 7] =
@@ -95,8 +97,16 @@ fn empty() -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
 
-/// `ProjectStateBuilder::fromProject` — 조사 표(범례에 있는 것), 작업 좌표계, 국가유산 인트라넷 자료 여부로.
-pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, heritage_ok: bool) -> Value {
+/// Builds checklist state from legend survey tables, work CRS, heritage intranet status, and
+/// active composed working sheet (`target/cpp-ref/src/core/ProjectStateBuilder.cpp:53-141`).
+fn build_checklist_state(
+    layers: &[DomainLayer<'_>],
+    work_crs: strata_types::crs::WorkCrs,
+    heritage_ok: bool,
+    is_visible: &dyn Fn(&str) -> bool,
+    composed_sheet: Option<&sheets::ComposedSheetSnapshot>,
+) -> Value {
+    let work_epsg = strata_types::crs::CrsCode::from(work_crs).epsg_number();
     let mut st = empty();
     let mut off = Offenders::default();
     st.insert("HERITAGE_PLEDGE_SCOPE".to_owned(), json!(heritage_ok));
@@ -104,9 +114,13 @@ pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, 
     st.insert("project_crs_authid".to_owned(), json!(format!("EPSG:{work_epsg}")));
     off.note("project_crs_authid", format!("지금 EPSG:{work_epsg}"));
     let total = |key: &str| layers_for(layers, key).map(|l| l.table.layer.features.len()).sum::<usize>();
-    for key in ["survey_area", "feature_poly", "feature_line", "control_points"] {
-        st.insert(format!("{key}_count"), json!(total(key)));
-    }
+    let sa_count = total("survey_area");
+    let fp_count = total("feature_poly");
+    let fl_count = total("feature_line");
+    st.insert("survey_area_count".to_owned(), json!(sa_count));
+    st.insert("feature_poly_count".to_owned(), json!(fp_count));
+    st.insert("feature_line_count".to_owned(), json!(fl_count));
+    st.insert("control_points_count".to_owned(), json!(total("control_points")));
     crate::checklist_state_geometry::scan_geometry(layers, work_epsg, &mut st, &mut off);
     crate::checklist_state_fields::scan_fields(layers, &mut st, &mut off);
     let mut unique_numbers = true;
@@ -117,7 +131,9 @@ pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, 
         }
     }
     st.insert("feature_poly_feature_no_unique".to_owned(), json!(unique_numbers));
-    // 도면 판정(layout_exists:*·sheet_*)은 조판한 용지가 있을 때만 바뀐다 — 아직 없으므로 empty() 값 그대로.
+    if let Some(sheet) = composed_sheet {
+        sheets::apply_sheet_checks(sheet, layers, is_visible, (sa_count, fp_count > 0 || fl_count > 0), &mut st, &mut off);
+    }
     off.write_to(&mut st);
     Value::Object(st)
 }
@@ -134,8 +150,17 @@ impl StrataAppState {
                 })
             })
             .collect();
-        let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
-        build_checklist_state(&layers, work, self.home_map.real_survey.heritage_polys.is_empty())
+        // HeritagePledge.cpp:89-109 — fail warning when either legacy fixture polygons or downloaded
+        // intranet `ref_heritage:*` layers are present in the project.
+        let has_heritage = !self.home_map.real_survey.heritage_polys.is_empty()
+            || self
+                .left_layers
+                .entries
+                .iter()
+                .any(|e| e.layer_key.starts_with(crate::heritage_run::KEY_PREFIX));
+        let composed = sheets::snapshot_for(self);
+        let is_visible = |name: &str| self.home_map.real_survey.is_layer_visible(name);
+        build_checklist_state(&layers, self.work_crs, !has_heritage, &is_visible, composed.as_ref())
     }
 }
 

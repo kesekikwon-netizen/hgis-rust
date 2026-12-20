@@ -211,3 +211,6 @@ fn failed_rows_show_the_cpp_buttons() {
     let newcpp = buttons(&cpp_new_survey(fixture.path()), &[]);
     assert_eq!(find(&newcpp, "REQ_DRAWING_SURVEY_AREA"), vec!["조사구역 그리기"]);
 }
+
+#[path = "checklist_state_tests_b.rs"]
+mod s3_15a_tests;

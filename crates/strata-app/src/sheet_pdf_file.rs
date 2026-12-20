@@ -69,6 +69,26 @@ pub(crate) fn put_pdf(target: &Path, pdf: &[u8], cancel: &AtomicBool) -> Result<
     put_pdf_with_hook(target, pdf, cancel, || {})
 }
 
+/// Surfaces Windows open-file lock errors (`ERROR_SHARING_VIOLATION` = 32,
+/// `ERROR_LOCK_VIOLATION` = 33, `ERROR_USER_MAPPED_FILE` = 1224) and access-denied
+/// (`ERROR_ACCESS_DENIED` = 5) clearly when overwriting a PDF.
+fn commit_error_message(err: &std::io::Error) -> String {
+    if cfg!(windows) {
+        match err.raw_os_error() {
+            Some(32 | 33 | 1224) => {
+                return "PDF 파일을 덮어쓸 수 없습니다. 파일이 다른 프로그램에서 열려 있는지 확인한 뒤 다시 저장하세요."
+                    .to_owned();
+            }
+            Some(5) => {
+                return "PDF 파일을 덮어쓸 수 없습니다. 파일이 다른 프로그램에서 열려 있거나 읽기 전용·폴더 쓰기 권한이 제한되어 있는지 확인하세요."
+                    .to_owned();
+            }
+            _ => {}
+        }
+    }
+    "PDF 파일을 확정하지 못했습니다.".to_owned()
+}
+
 pub(crate) fn put_pdf_with_hook(target: &Path, pdf: &[u8], cancel: &AtomicBool, before_commit: impl FnOnce()) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.to_owned());
@@ -85,12 +105,68 @@ pub(crate) fn put_pdf_with_hook(target: &Path, pdf: &[u8], cancel: &AtomicBool, 
         drop(std::fs::remove_file(&draft));
         return Err(CANCELLED.to_owned());
     }
-    std::fs::rename(&draft, target).map_err(|_| {
+    std::fs::rename(&draft, target).map_err(|err| {
         drop(std::fs::remove_file(&draft));
-        "PDF 파일을 확정하지 못했습니다.".to_owned()
+        commit_error_message(&err)
     })
 }
 
 #[cfg(test)]
 #[path = "sheet_pdf_file_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod lock_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::sync::atomic::AtomicBool;
+
+    use super::{commit_error_message, put_pdf};
+
+    #[cfg(windows)]
+    #[test]
+    fn commit_error_message_classifies_windows_lock_codes() {
+        for code in [32, 33, 1224] {
+            let msg = commit_error_message(&std::io::Error::from_raw_os_error(code));
+            assert!(msg.contains("다른 프로그램") && msg.contains("열려"), "code {code}: {msg}");
+        }
+        let denied = commit_error_message(&std::io::Error::from_raw_os_error(5));
+        assert!(
+            denied.contains("다른 프로그램") && denied.contains("읽기 전용") && denied.contains("권한"),
+            "code 5: {denied}"
+        );
+        let other = commit_error_message(&std::io::Error::from_raw_os_error(2));
+        assert_eq!(other, "PDF 파일을 확정하지 못했습니다.");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn overwriting_locked_pdf_surfaces_clear_sharing_violation_message() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("열린도면.pdf");
+        std::fs::write(&target, b"%PDF-1.4\nold").unwrap();
+        // Hold exclusive lock (share_mode = 0) simulating an external PDF viewer locking the file.
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&target)
+            .unwrap();
+        let cancel = AtomicBool::new(false);
+        let err = put_pdf(&target, b"%PDF-1.4\nnew", &cancel).expect_err("must fail on locked target");
+        assert!(
+            err.contains("다른 프로그램") && err.contains("열려"),
+            "expected clear sharing/lock guidance, got: {err}"
+        );
+        // Draft must be cleaned up and original file untouched.
+        drop(_lock);
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.4\nold");
+        let parts: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .collect();
+        assert!(parts.is_empty(), "leftover .part files: {parts:?}");
+    }
+}

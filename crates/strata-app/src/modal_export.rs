@@ -53,29 +53,52 @@ fn checklist_revision_key(app: &StrataAppState) -> u64 {
     let mut h = Fnv64::new();
     h.u64(u64::from(app.work_crs.epsg_code()));
     h.u64(u64::from(app.is_dirty));
-    h.u64(u64::from(app.home_map.real_survey.heritage_polys.is_empty()));
+    let rs = &app.home_map.real_survey;
+    h.u64(u64::from(rs.heritage_polys.is_empty()));
+    h.u64(u64::from(rs.survey_rings.is_empty()));
+    h.u64(u64::from(rs.is_layer_visible("조사구역")));
+    h.u64(u64::from(rs.trenches.is_empty()));
+    h.u64(u64::from(rs.is_layer_visible("시굴격자")));
+    h.u64(u64::from(app.home_map.scene.polygons.is_empty()));
     h.u64(app.modals.checklist_recheck_nonce);
     if let Some(p) = &app.survey_path {
         h.bytes(p.to_string_lossy().as_bytes());
     }
+    let s = &app.drawing.sheet;
     h.u64(u64::from(app.drawing.user_composed));
-    h.u64(app.drawing.sheet.width_mm.to_bits());
-    h.u64(app.drawing.sheet.height_mm.to_bits());
-    h.u64(u64::from(app.drawing.sheet.scale_denominator));
-    h.u64(app.drawing.stored_sheets.len() as u64);
-    for ss in &app.drawing.stored_sheets {
-        h.bytes(ss.title.as_bytes());
-        h.bytes(ss.drawing_title.as_bytes());
-        h.u64(ss.sheet.width_mm.to_bits());
-        h.u64(ss.sheet.height_mm.to_bits());
-        h.u64(u64::from(ss.sheet.scale_denominator));
-        h.u64(ss.removed_items.len() as u64);
-        h.u64(ss.coord_callouts.len() as u64);
+    h.u64(s.width_mm.to_bits());
+    h.u64(s.height_mm.to_bits());
+    h.u64(u64::from(s.scale_denominator));
+    h.u64(s.map_frame.x_mm.to_bits());
+    h.u64(s.map_frame.y_mm.to_bits());
+    h.u64(s.map_frame.width_mm.to_bits());
+    h.u64(s.map_frame.height_mm.to_bits());
+    h.u64(u64::from(s.legend_visible));
+    match app.drawing.sheet_center {
+        Some([cx, cy]) => {
+            h.u64(1);
+            h.u64(cx.to_bits());
+            h.u64(cy.to_bits());
+        }
+        None => {
+            h.u64(0);
+            h.u64(app.home_map.viewport.center_xy[0].to_bits());
+            h.u64(app.home_map.viewport.center_xy[1].to_bits());
+        }
+    }
+    h.u64(app.drawing.removed_items.len() as u64);
+    for &item in &app.drawing.removed_items {
+        h.u64(item as u64);
     }
     for e in &app.left_layers.entries {
-        if crate::checklist_state::DOMAIN_KEYS.contains(&e.layer_key.as_str()) {
+        let is_survey = e.group == strata_types::schema::LegendGroup::SurveyData
+            || crate::checklist_state::DOMAIN_KEYS.contains(&e.layer_key.as_str());
+        let is_heritage = e.layer_key.starts_with(crate::heritage_run::KEY_PREFIX);
+        if is_survey || is_heritage {
             h.bytes(e.layer_key.as_bytes());
             h.bytes(e.label_ko.as_bytes());
+            h.u64(u64::from(rs.is_layer_visible(&e.label_ko)));
+            h.u64(u64::from(app.ref_vectors.has(&e.layer_key)));
         }
     }
     for t in &app.survey_tables {

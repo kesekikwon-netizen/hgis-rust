@@ -55,7 +55,12 @@ impl StrataAppState {
         p.rect_stroke(sheet_rect, 1.0, Stroke::new(1.0, Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Middle);
 
         let chrome = self.drawing.sheet.standard_chrome();
-        let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, chrome.map);
+        let map_frame = if self.drawing.sheet.map_frame.is_valid() {
+            self.drawing.sheet.map_frame
+        } else {
+            chrome.map
+        };
+        let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, map_frame);
         self.open_sheet_context_menu(ui, rect, map_rect);
         self.adjust_sheet_map(ui, map_rect, px_per_mm);
         self.move_sheet_items(ui, sheet_rect, px_per_mm);
@@ -85,7 +90,12 @@ impl StrataAppState {
     pub(crate) fn sheet_frame_for(&mut self, rect: Rect, sheet_rect: Rect, px_per_mm: f32, p: egui::Painter, compact_v: bool) -> SheetFrame {
         let sheet_p = p.with_clip_rect(sheet_rect);
         let chrome = self.drawing.sheet.standard_chrome();
-        let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, chrome.map);
+        let map_frame = if self.drawing.sheet.map_frame.is_valid() {
+            self.drawing.sheet.map_frame
+        } else {
+            chrome.map
+        };
+        let map_rect = super::gui_tab_drawing_frame::mm_to_rect(sheet_rect, px_per_mm, map_frame);
         let (map_bg, [scx, scy]) = {
             let rs = &self.home_map.real_survey;
             let map_bg = if rs.is_layer_visible("지형 음영") || rs.is_layer_visible("지표모델(DSM) 30m · Coperni...") {

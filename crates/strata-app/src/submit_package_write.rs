@@ -9,6 +9,11 @@ use strata_engine::{SubmitEncoding, SubmitSource, SUBMIT_KEYS};
 use super::package_folder_name;
 use crate::app_state::StrataAppState;
 
+#[path = "submit_package_refs.rs"]
+mod refs;
+#[cfg(test)]
+pub(super) use refs::{submit_reference_lines, submit_reference_lines_with};
+
 const NO_SURVEY: &str = "먼저 조사 파일을 열어 주세요.";
 const MADE_WITH_PDF: &str = "제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요.";
 const MADE_WITHOUT_PDF: &str =
@@ -100,8 +105,14 @@ impl StrataAppState {
         // that Rust cannot load yet (`PORT_PARITY_CHECKLIST.md:225-229`, `SHEET0.md:692-693`).
         let composed = disk_user_sheet || working_sheet;
         let sheet_pdf = if working_sheet {
-            // WU-12a vector sheet PDF rendered from the exact active working sheet.
-            match self.vector_sheet_pdf(None, [0, 0]) {
+            // WU-12a vector sheet PDF rendered from the exact active working sheet with offscreen
+            // basemap/reference backdrop JPEG (`KaDrawingStudio.cpp:3758-3855`, `PdfExportSettings.cpp:25`).
+            let backdrop = self.sheet_pdf_map_jpeg();
+            let (jpeg_bytes, jpeg_px) = match backdrop.as_ref() {
+                Some((bytes, px)) => (Some(bytes.as_slice()), *px),
+                None => (None, [0, 0]),
+            };
+            match self.vector_sheet_pdf(jpeg_bytes, jpeg_px) {
                 Ok(bytes) => Some(bytes),
                 Err(reason) => {
                     let err = if reason.is_empty() {
@@ -123,7 +134,13 @@ impl StrataAppState {
             .unwrap_or_default();
         let folder = package_folder_name(&survey_name, &stamp, |name| parent.join(name).exists());
         let out = parent.join(folder);
-        let app_line = format!("Strata {} (unknown)", env!("CARGO_PKG_VERSION"));
+        let app_line = refs::submit_app_line();
+        // `SubmitReadme.cpp:66-90`: only list reference data drawn onto an emitted sheet PDF.
+        let reference_lines = if working_sheet {
+            refs::submit_reference_lines(self)
+        } else {
+            Vec::new()
+        };
         let inputs = SubmitPackageInputs {
             sources: &sources,
             encoding,
@@ -132,7 +149,7 @@ impl StrataAppState {
             unsaved_edits_included: unsaved,
             checklist_summary: summary,
             checklist_errors_remain: errors_remain,
-            reference_lines: &[],
+            reference_lines: &reference_lines,
             app_line: &app_line,
             block_on_checklist_errors: false,
             composed_user_sheet: composed,
@@ -173,13 +190,9 @@ impl StrataAppState {
     /// True when the active working drawing sheet (`self.drawing`) is user-composed and valid to
     /// render via `vector_sheet_pdf` (`LayoutService::isComposedStudioSheet`,
     /// `LayoutService.cpp:1168-1232`, `docs/research/sheet/SHEET0.md:692-693`).
-    /// Stored sheets (`stored_sheets`) are never exported directly.
-    fn has_composed_working_sheet(&self) -> bool {
-        if !self
-            .open_studio_tabs
-            .contains(&crate::app_state::MainTab::Drawing)
-            || !self.drawing.user_composed
-        {
+    /// Does not require the Drawing tab to remain open; stored sheets are never exported directly.
+    pub(crate) fn has_composed_working_sheet(&self) -> bool {
+        if !self.drawing.user_composed {
             return false;
         }
         let s = &self.drawing.sheet;
@@ -188,25 +201,39 @@ impl StrataAppState {
             && s.width_mm > 0.0
             && s.height_mm.is_finite()
             && s.height_mm > 0.0
-            && s.map_frame.width_mm.is_finite()
-            && s.map_frame.width_mm > 0.0
-            && s.map_frame.height_mm.is_finite()
-            && s.map_frame.height_mm > 0.0;
+            && s.map_frame.is_valid();
         if !valid_frame {
             return false;
         }
-        // LayoutService.cpp:1206-1231 — at least one non-reference, non-cadastral, non-basemap layer with features.
+        let center = self
+            .drawing
+            .sheet_center
+            .or_else(|| self.reference_circle_centre())
+            .unwrap_or(self.home_map.viewport.center_xy);
+        if !center[0].is_finite() || !center[1].is_finite() {
+            return false;
+        }
+        // LayoutService.cpp:1206-1231 — at least one visible survey (non-reference, non-cadastral,
+        // non-basemap) layer with features.
+        let rs = &self.home_map.real_survey;
         let has_survey_table = self.survey_tables.iter().any(|t| {
             !t.layer.features.is_empty()
                 && self.left_layers.entries.iter().any(|e| {
                     e.layer_key == t.table
                         && e.group == strata_types::schema::LegendGroup::SurveyData
+                        && rs.is_layer_visible(&e.label_ko)
                 })
         });
-        let rs = &self.home_map.real_survey;
+        let has_survey_ref_vector = self.left_layers.entries.iter().any(|e| {
+            e.group == strata_types::schema::LegendGroup::SurveyData
+                && self.ref_vectors.has(&e.layer_key)
+                && rs.is_layer_visible(&e.label_ko)
+        });
+        let has_legacy_survey = (!rs.survey_rings.is_empty() && rs.is_layer_visible("조사구역"))
+            || (!rs.trenches.is_empty() && rs.is_layer_visible("시굴격자"));
         has_survey_table
-            || !rs.survey_rings.is_empty()
-            || !rs.trenches.is_empty()
+            || has_survey_ref_vector
+            || has_legacy_survey
             || !self.home_map.scene.polygons.is_empty()
     }
 

@@ -1,6 +1,8 @@
 //! Shared real sheet scene for print/export, target/cpp-ref/src/app/KaDrawingStudio.cpp:3758-3855.
-use crate::app_state::StrataAppState;
 use eframe::egui::{self, Color32, Painter, Rect};
+
+use super::gui_tab_drawing_refs::{sheet_reference_view, sheet_writes_labels_of};
+use crate::app_state::StrataAppState;
 
 impl StrataAppState {
     // Scale the same scene typography as the output, rather than relayout at thumbnail font sizes.
@@ -38,6 +40,31 @@ impl StrataAppState {
         self.paint_sheet_legend(&f);
         self.paint_sheet_chrome(&f);
         self.paint_sheet_coord_points(&f);
+        self.drawing.item_rects = screen_items;
+    }
+
+    /// Backdrop-only offscreen paint for vector PDF export (`PdfExportSettings.cpp:25`): renders
+    /// basemap tiles, reference tile layers, cadastral WMS, downloaded reference vectors, and
+    /// heritage site badges while excluding survey vectors, map border, grid, legend, and chrome
+    /// so `VectorSheetPdf` draws crisp vector geometry and text without blurry duplicates underneath.
+    pub(crate) fn paint_sheet_backdrop_for_pdf(&mut self, ctx: &egui::Context, paper: Rect, px_per_mm: f32) {
+        self.paint_sheet_backdrop_on(ctx.layer_painter(egui::LayerId::background()), paper, px_per_mm);
+    }
+
+    pub(crate) fn paint_sheet_backdrop_on(&mut self, painter: Painter, paper: Rect, px_per_mm: f32) {
+        painter.rect_filled(paper, 0.0, Color32::WHITE);
+        let screen_items = std::mem::take(&mut self.drawing.item_rects);
+        let f = self.sheet_frame_for(paper, paper, px_per_mm, painter, false);
+        let (view, paper_zoom) =
+            sheet_reference_view(f.map_rect, f.m2w(f.map_rect.center()), f.px_per_meter, f.px_per_mm);
+        let ctx = f.map_p.ctx().clone();
+        self.with_map_view(view, paper_zoom, |app| {
+            app.paint_basemap_layer(&ctx, &f.map_p, f.map_rect);
+            app.paint_reference_tile_layers(&ctx, &f.map_p, f.map_rect);
+            app.paint_cadastral_layer(&ctx, &f.map_p, f.map_rect);
+        });
+        self.paint_reference_vector_layers_in(&ctx, &f.map_p, f.map_rect, &view, paper_zoom, sheet_writes_labels_of);
+        self.paint_sheet_heritage_badges(&f);
         self.drawing.item_rects = screen_items;
     }
 }

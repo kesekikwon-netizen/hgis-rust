@@ -22,7 +22,23 @@ use super::sheet_pdf_file::{put_pdf, CANCELLED};
 use super::sheet_scene::{encode_basemap_jpeg, RasterInput};
 use crate::app_state::StrataAppState;
 use crate::dlg_drawing_print::print_plan::PrintPlan;
-use crate::survey_paint_layers::{build_paint_layers_with, PaintPart};
+use crate::survey_paint_layers::{build_paint_layers_styled, PaintPart};
+
+#[path = "sheet_pdf_backdrop.rs"]
+mod backdrop;
+
+/// Converts a paper-mm marker diameter into a work-CRS half-size in metres
+/// (`LayerStyleDefaults.cpp:62-66`, `DrawingSheet::world_to_sheet_mm`), keeping paper size
+/// invariant across all UI map scales (`1:10..=1:5,000,000`).
+pub(crate) fn point_marker_half_m(marker_size_mm: f32, scale_denominator: u32) -> f64 {
+    let size_mm = if marker_size_mm.is_finite() && marker_size_mm > 0.0 {
+        f64::from(marker_size_mm).clamp(1.0, 20.0)
+    } else {
+        3.5
+    };
+    let scale = f64::from(scale_denominator.max(1));
+    size_mm * 0.5 * scale / 1000.0
+}
 
 pub(crate) struct SheetPdfInputs {
     sheet: strata_layout::sheet_composer::DrawingSheet,
@@ -211,8 +227,13 @@ impl StrataAppState {
         for poly in &self.home_map.scene.polygons {
             push_ring(&mut rings, &poly.world_pts, true);
         }
-        let layers =
-            build_paint_layers_with(&self.survey_tables, self.work_crs.into(), &rs.label_views);
+        let layers = build_paint_layers_styled(
+            &self.survey_tables,
+            self.work_crs.into(),
+            &rs.label_views,
+            &rs.layer_styles,
+        );
+        let scale_denom = self.drawing.sheet.scale_denominator;
         for layer in &layers {
             let title = self
                 .left_layers
@@ -224,6 +245,7 @@ impl StrataAppState {
                 continue;
             }
             let letters = rs.is_label_visible(title);
+            let half_m = point_marker_half_m(layer.style.marker_size_mm, scale_denom);
             for feature in &layer.features {
                 if letters {
                     if let (Some(text), Some(anchor)) = (&feature.label, feature.anchor) {
@@ -237,12 +259,12 @@ impl StrataAppState {
                         PaintPart::Point(xy) => {
                             push_ring(
                                 &mut rings,
-                                &[[xy[0] - 1.0, xy[1]], [xy[0] + 1.0, xy[1]]],
+                                &[[xy[0] - half_m, xy[1]], [xy[0] + half_m, xy[1]]],
                                 false,
                             );
                             push_ring(
                                 &mut rings,
-                                &[[xy[0], xy[1] - 1.0], [xy[0], xy[1] + 1.0]],
+                                &[[xy[0], xy[1] - half_m], [xy[0], xy[1] + half_m]],
                                 false,
                             );
                         }
@@ -268,3 +290,7 @@ fn push_ring(out: &mut Vec<SheetVectorRing>, xy: &[[f64; 2]], filled: bool) {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "sheet_pdf_source_tests.rs"]
+mod tests;

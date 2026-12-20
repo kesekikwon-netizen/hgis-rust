@@ -59,6 +59,7 @@ pub(crate) struct SheetScene {
     requests: usize,
     started: Instant,
     shapes: Vec<ClippedShape>,
+    backdrop_only: bool,
 }
 
 pub(crate) struct RasterInput {
@@ -90,6 +91,16 @@ impl RasterInput {
 
 impl SheetScene {
     pub(crate) fn new(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32) -> Self {
+        Self::with_mode(paper_mm, px_per_mm, dpi, false)
+    }
+
+    /// Isolated scene rendering only the map backdrop (tiles, reference vectors, heritage badges)
+    /// without survey vectors or chrome, for embedding beneath `VectorSheetPdf`.
+    pub(crate) fn new_backdrop(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32) -> Self {
+        Self::with_mode(paper_mm, px_per_mm, dpi, true)
+    }
+
+    fn with_mode(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32, backdrop_only: bool) -> Self {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::gui_theme_fonts::font_definitions());
         Self {
@@ -106,11 +117,23 @@ impl SheetScene {
             requests: 0,
             started: Instant::now(),
             shapes: Vec::new(),
+            backdrop_only,
         }
     }
 
     pub(crate) fn ready(&self) -> bool {
         ready(self.passes, self.quiet, self.started.elapsed())
+    }
+
+    /// True once local/offline passes have run at least 3 frames with 2 consecutive quiet frames
+    /// (preventing two-stage `pending_badges` -> `pending_placed` heritage badge races).
+    pub(crate) fn settled_local(&self) -> bool {
+        self.passes >= 3 && self.quiet >= 2
+    }
+
+    /// True when the latest pass finished without pending tile, picture, vector, or badge work.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.quiet > 0
     }
 
     pub(crate) fn pass(&mut self, app: &mut StrataAppState) {
@@ -119,16 +142,43 @@ impl SheetScene {
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.pixels_per_point);
         self.tiles.swap(app);
         app.ref_vectors.swap_pictures(&mut self.pictures);
-        let px_per_mm = self.px_per_mm;
-        let out = self.ctx.run(raw, |ctx| app.paint_sheet_for_print(ctx, paper, px_per_mm));
+        let (px_per_mm, backdrop_only) = (self.px_per_mm, self.backdrop_only);
+        let out = self.ctx.run(raw, |ctx| {
+            if backdrop_only {
+                app.paint_sheet_backdrop_for_pdf(ctx, paper, px_per_mm);
+            } else {
+                app.paint_sheet_for_print(ctx, paper, px_per_mm);
+            }
+        });
+        // P0-1: inspect offscreen ref-vector busy state BEFORE swapping screen pictures back so
+        // an in-flight screen raster/label job or hidden loading row never blocks SheetScene.
+        let shown_refs: Vec<&str> = app
+            .left_layers
+            .entries
+            .iter()
+            .filter(|e| {
+                app.ref_vectors.has(&e.layer_key)
+                    && app.home_map.real_survey.is_layer_visible(&e.label_ko)
+            })
+            .map(|e| e.layer_key.as_str())
+            .collect();
+        let offscreen_ref_vectors_busy = app.ref_vectors.is_shown_busy(&shown_refs);
         app.ref_vectors.swap_pictures(&mut self.pictures);
         self.tiles.swap(app);
         self.textures.apply(&out.textures_delta);
         self.shapes = out.shapes;
         self.passes += 1;
+        // P1-1: snapshot before `poll_pending()` so a pass whose badges arrived after `ctx.run`
+        // is not counted as quiet before a subsequent pass paints those badges.
+        let badges_busy_during_pass = app.sheet_numbers.is_busy();
         app.sheet_numbers.poll_pending();
         let requests = self.tiles.requests();
-        let quiet = requests == self.requests && self.tiles.settled() && !self.pictures.still_drawing() && !app.sheet_numbers.is_busy();
+        let quiet = requests == self.requests
+            && self.tiles.settled()
+            && !self.pictures.still_drawing()
+            && !offscreen_ref_vectors_busy
+            && !badges_busy_during_pass
+            && !app.sheet_numbers.is_busy();
         self.quiet = if quiet { self.quiet + 1 } else { 0 };
         self.requests = requests;
     }
@@ -163,72 +213,5 @@ pub(crate) fn encode_basemap_jpeg(raster: &RasterInput, frame_mm: [f64; 4], dpi:
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-    use crate::ref_vector::map::tests::{draw_survey_area, CENTRE};
-    use std::sync::{Arc, Condvar, Mutex};
-    use strata_engine::{write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, TableLayout};
-    use strata_refmap::heritage::{CODE_COLUMN, DATASETS, NAME_COLUMN, TABLE};
-    use strata_refmap::heritage_load::Loaded;
-
-    fn heritage_copy(dir: &std::path::Path) -> Loaded {
-        let file = dir.join("국가지정유산.gpkg");
-        let layout = TableLayout {
-            table: TABLE,
-            epsg: 5187,
-            kind: ShapeKind::Polygons,
-            columns: &[(NAME_COLUMN, ColumnKind::Text), (CODE_COLUMN, ColumnKind::Text)],
-        };
-        let (x, y, h) = (CENTRE[0] + 100.0, CENTRE[1], 20.0);
-        let ring = vec![[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h], [x - h, y - h]];
-        let row = Row {
-            shapes: Shapes::Polygons(vec![vec![ring]]),
-            cells: vec![Cell::Text("가 산성".to_owned()), Cell::Null],
-        };
-        write_new_table(&file, &layout, &mut std::iter::once(row)).unwrap();
-        Loaded { title: "국가지정유산".to_owned(), file, sites: 1, kind: ShapeKind::Polygons, named: true }
-    }
-
-    /// `SheetScene::ready()` must wait while async `sheet_numbers` is busy, then become ready once completed.
-    #[test]
-    fn sheet_scene_waits_for_async_sheet_numbers_before_ready() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = StrataAppState::new_startup();
-        draw_survey_area(&mut app, CENTRE, 5187);
-        app.drawing.sheet_center = Some(CENTRE);
-        app.show_heritage_layers(&DATASETS[0], &[heritage_copy(dir.path())]);
-
-        let latch = Arc::new((Mutex::new(false), Condvar::new()));
-        let worker_latch = Arc::clone(&latch);
-        app.sheet_numbers.set_test_gate(Some(Arc::new(move || {
-            let (lock, cv) = &*worker_latch;
-            let mut open = lock.lock().unwrap();
-            while !*open {
-                open = cv.wait(open).unwrap();
-            }
-        })));
-
-        let mut scene = SheetScene::new([210.0, 297.0], 1.65, 300.0);
-        scene.started = Instant::now() - crate::basemap_tile_key::VIEW_REST_TIME * 4;
-        for _ in 0..4 {
-            scene.pass(&mut app);
-        }
-        assert!(app.sheet_numbers.is_busy(), "background sheet_numbers worker should still be blocked");
-        assert!(!scene.ready(), "SheetScene must not report ready while sheet_numbers is busy");
-
-        {
-            let (lock, cv) = &*latch;
-            *lock.lock().unwrap() = true;
-            cv.notify_all();
-        }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !scene.ready() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-            scene.pass(&mut app);
-        }
-        assert!(!app.sheet_numbers.is_busy(), "sheet_numbers should be idle once settled");
-        assert!(scene.ready(), "SheetScene must become ready once sheet_numbers completes");
-    }
-}
+#[path = "sheet_scene_tests.rs"]
+mod tests;

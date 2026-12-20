@@ -79,7 +79,7 @@ impl StrataAppState {
 
     /// The numbers of the heritage sites near the survey area, each on its site: a circle in the colour
     /// of the kind with the number in it, and no line to it (`HeritageLayoutNumbers.cpp:1027-1110`).
-    fn paint_sheet_heritage_badges(&mut self, f: &SheetFrame) {
+    pub(super) fn paint_sheet_heritage_badges(&mut self, f: &SheetFrame) {
         let (north_west, south_east) = (f.m2w(f.map_rect.left_top()), f.m2w(f.map_rect.right_bottom()));
         let sheet_box = [north_west[0], south_east[1], south_east[0], north_west[1]];
         // At 1:5,000 and larger a sheet that asks for it writes the names in place of the numbers (`:630-632`).

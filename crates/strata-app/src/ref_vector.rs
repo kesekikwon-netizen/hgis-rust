@@ -138,10 +138,20 @@ impl RefVectorLayers {
     /// Whether a layer is still being read or drawn (the scripted screenshots wait for it).
     pub(crate) fn is_busy(&self) -> bool {
         self.labels.is_busy()
+            || self.layers.iter().any(|l| matches!(l.shapes, Shapes::Loading(_)) || l.slots.iter().any(|s| s.drawing.is_some()))
+    }
+
+    /// Whether the swapped-in offscreen picture set or any shown layer's shape load is busy.
+    pub(crate) fn is_shown_busy(&self, shown: &[&str]) -> bool {
+        self.labels.is_busy()
             || self.layers.iter().any(|l| {
-                matches!(l.shapes, Shapes::Loading(_)) || l.slots.iter().any(|s| s.drawing.is_some())
+                l.slots.iter().any(|s| s.drawing.is_some())
+                    || (shown.contains(&l.key.as_str()) && matches!(l.shapes, Shapes::Loading(_)))
             })
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_runner(&mut self, runner: Runner) { self.runner = runner; }
 
     /// The box of what a layer draws in the work CRS, once it is read (「선택한 레이어로 이동」).
     pub(crate) fn extent_of(&self, key: &str) -> Option<[f64; 4]> {
@@ -211,6 +221,9 @@ impl RefVectorLayers {
                     slot.clear_all();
                 }
             } else if !shown.contains(&layer.key.as_str()) {
+                if matches!(layer.shapes, Shapes::Loading(_)) {
+                    layer.shapes = Shapes::Wanted;
+                }
                 for slot in &mut layer.slots {
                     slot.drawing = None;
                 }
@@ -261,20 +274,8 @@ impl RefVectorLayers {
         };
         let touch = self.policy.next_tick();
         let (drawn, made, painted_any) = paint_slot(
-            &mut layer.slots[slot_idx],
-            key,
-            slot_kind,
-            data,
-            &layer.spec.look,
-            &self.runner,
-            rest_decision,
-            touch,
-            ctx,
-            p,
-            rect,
-            vp,
-            opacity,
-            paper_zoom,
+            &mut layer.slots[slot_idx], key, slot_kind, data, &layer.spec.look,
+            &self.runner, rest_decision, touch, ctx, p, rect, vp, opacity, paper_zoom,
         );
         painted.drawn = drawn;
         if made {

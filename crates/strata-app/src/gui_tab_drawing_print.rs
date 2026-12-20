@@ -118,7 +118,7 @@ impl StrataAppState {
         let dpi = print_dpi(paper_mm);
         let job = SheetPdf {
             target,
-            scene: SheetScene::new(paper_mm, px_per_mm, dpi),
+            scene: SheetScene::new_backdrop(paper_mm, px_per_mm, dpi),
             stage: Stage::Painting,
             saving: false,
             tiled_progress: None,
@@ -165,7 +165,7 @@ impl StrataAppState {
         let dpi = print_dpi(paper_mm).min(self.printing.dpi as f32);
         let job = SheetPdf {
             target,
-            scene: SheetScene::new(paper_mm, px_per_mm, dpi),
+            scene: SheetScene::new_backdrop(paper_mm, px_per_mm, dpi),
             stage: Stage::Painting,
             saving: false,
             tiled_progress: None,
@@ -187,11 +187,15 @@ impl StrataAppState {
             Stage::Painting => {
                 job.scene.pass(self);
                 if job.scene.ready() {
-                    let f = self.drawing.sheet.map_frame;
-                    let basemap = if job.scene.basemap_empty() {
-                        None
+                    let f = if self.drawing.sheet.map_frame.is_valid() {
+                        self.drawing.sheet.map_frame
                     } else {
+                        self.drawing.sheet.standard_chrome().map
+                    };
+                    let basemap = if self.has_rendered_sheet_backdrop(&job.scene) {
                         Some((job.scene.raster(), [f.x_mm, f.y_mm, f.width_mm, f.height_mm], job.scene.dpi))
+                    } else {
+                        None
                     };
                     let inputs = self.sheet_pdf_inputs();
                     let rx = spawn_pdf_worker(job.target.clone(), Arc::clone(&job.cancel), job.tiled.clone(), inputs, basemap);
