@@ -145,7 +145,7 @@ fn buffer_excel_subtoolbar_button_is_enabled() {
     ctx.enable_accesskit();
     let mut disabled = None;
     for _ in 0..2 {
-        let out = ctx.run_pass(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 200.0))),
                 ..RawInput::default()
@@ -155,7 +155,7 @@ fn buffer_excel_subtoolbar_button_is_enabled() {
                     app.paint_ribbon_sub_toolbar(ctx, ui);
                 }));
             },
-        );
+        ); out.textures_delta.clear();
         if let Some(update) = out.platform_output.accesskit_update {
             for (_, node) in &update.nodes {
                 if node.label() == Some("엑셀 내보내기") {

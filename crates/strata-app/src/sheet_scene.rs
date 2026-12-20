@@ -147,7 +147,7 @@ impl SheetScene {
         app.ref_vectors.swap_pictures(&mut self.pictures);
         app.pictures.swap_caches(&mut self.user_pictures);
         let (px_per_mm, backdrop_only) = (self.px_per_mm, self.backdrop_only);
-        let out = self.ctx.run_pass(raw, |ctx| {
+        let mut out = self.ctx.run_pass(raw, |ctx| {
             if backdrop_only {
                 app.paint_sheet_backdrop_for_pdf(ctx, paper, px_per_mm);
             } else {
@@ -181,7 +181,7 @@ impl SheetScene {
         app.pictures.swap_caches(&mut self.user_pictures);
         app.ref_vectors.swap_pictures(&mut self.pictures);
         self.tiles.swap(app);
-        self.textures.apply(&out.textures_delta);
+        self.textures.apply(&mut out.textures_delta);
         self.shapes = out.shapes;
         self.passes += 1;
         // P1-1: snapshot before `poll_pending()` so a pass whose badges arrived after `ctx.run`

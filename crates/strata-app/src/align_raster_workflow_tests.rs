@@ -111,13 +111,13 @@ fn alignment_escape_cancels_only_the_pending_source_and_keeps_the_session() {
     let (mut app, _) = app_for(&temp.path().join("scan.png"));
     app.align.set_source([10.0, 10.0]);
     let ctx = eframe::egui::Context::default();
-    let _ = ctx.run_pass(
+    ctx.run_pass(
         eframe::egui::RawInput {
             events: vec![eframe::egui::Event::Key { key: eframe::egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
             ..Default::default()
         },
         |ctx| app.handle_cpp_keyboard_shortcuts(ctx).apply(&mut app, ctx),
-    );
+    ).textures_delta.clear();
     assert!(app.align.pending_source.is_none(), "Escape failed to cancel the pending left point");
     assert_eq!(app.active_tool, strata_canvas2d::map_tools::MapToolKind::GeorefAlign, "Escape incorrectly ended alignment");
 }
@@ -139,9 +139,9 @@ fn actual_alignment_pointer_clicks_pair_original_pixels_with_work_crs_map_points
     let ctx = egui::Context::default();
     crate::gui_theme_fonts::configure_korean_fonts_and_theme(&ctx, &Default::default());
     let frame = |app: &mut StrataAppState, events: Vec<Event>| {
-        ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 700.0))), events, ..Default::default() }, |ctx| {
+        { let mut out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 700.0))), events, ..Default::default() }, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
-        })
+        }); out.textures_delta.clear(); out }
     };
     for _ in 0..3 {
         frame(&mut app, vec![]);

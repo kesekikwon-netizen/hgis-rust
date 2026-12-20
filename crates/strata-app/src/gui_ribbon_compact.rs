@@ -11,13 +11,14 @@ impl StrataAppState {
             ui.spacing_mut().interact_size.y = 30.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                // Consume canvas keys once after the shared menu bar so earlier groups do not
-                // strip Key::Enter/Backspace before the "기타" search TextEdit runs (egui 0.31.1 menu.rs:379).
-                let bar_was_open = egui::Popup::is_any_open(ui.ctx());
-                let mut any_clicked = false;
+                // Consume canvas keys once after this compact ribbon bar only when one of its own
+                // menus was open or clicked, never stealing Escape/Enter from later panels.
+                let cfg = egui::containers::menu::MenuConfig::new()
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                let mut any_open_or_clicked = false;
                 for (group, items) in UX_RIBBON_GROUPS {
                     let mut paper_opened = false;
-                    let group_response = ui.menu_button(group, |ui| {
+                    let (btn_resp, inner) = egui::containers::menu::MenuButton::new(group).config(cfg.clone()).ui(ui, |ui| {
                         ui.set_min_width(190.0);
                         for &label in items {
                             let disabled_tip = super::gui_ribbon_draw::deferred_ribbon_tooltip(label)
@@ -58,15 +59,15 @@ impl StrataAppState {
                             }
                         }
                     });
-                    any_clicked |= group_response.response.clicked();
+                    any_open_or_clicked |= btn_resp.clicked() || inner.is_some();
                     if items.contains(&"도면") {
-                        crate::modal_paper_account::note_paper_trigger(ui.ctx(), crate::modal_paper_account::PaperTrigger::Ribbon, group_response.response.rect, paper_opened);
+                        crate::modal_paper_account::note_paper_trigger(ui.ctx(), crate::modal_paper_account::PaperTrigger::Ribbon, btn_resp.rect, paper_opened);
                     }
                     if self.ribbon.sub_tool_label().is_some_and(|label| items.contains(&label)) {
-                        self.ribbon.sub_toolbar_origin = Some(group_response.response.rect);
+                        self.ribbon.sub_toolbar_origin = Some(btn_resp.rect);
                     }
                 }
-                if bar_was_open || any_clicked {
+                if any_open_or_clicked {
                     crate::gui_shell::consume_canvas_keys(ui);
                 }
             });

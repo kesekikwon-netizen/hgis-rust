@@ -43,9 +43,9 @@ fn frame(app: &mut StrataAppState, ctx: &egui::Context, rect: Rect) -> Vec<(Rect
 }
 
 fn frame_with(app: &mut StrataAppState, ctx: &egui::Context, rect: Rect, input: RawInput) -> Vec<(Rect, Color32)> {
-    let out = ctx.run_pass(input, |ctx| {
+    let mut out = ctx.run_pass(input, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect)));
-    });
+    }); out.textures_delta.clear();
     let mut pictures = Vec::new();
     for clipped in &out.shapes {
         if let Shape::Mesh(mesh) = &clipped.shape {
@@ -226,9 +226,9 @@ fn a_labelled_layer_writes_its_symbols_while_its_row_is_checked() {
 
     let ctx = egui::Context::default();
     let inked = |app: &mut StrataAppState| {
-        let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
+        let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect)));
-        });
+        }); out.textures_delta.clear();
         out.shapes.iter().filter(|c| matches!(&c.shape, Shape::Text(text) if text.override_text_color == Some(Color32::from_rgb(40, 40, 40)))).count()
     };
     assert_eq!(inked(&mut app), 2);

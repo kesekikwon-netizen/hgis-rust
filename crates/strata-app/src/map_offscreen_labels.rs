@@ -125,7 +125,7 @@ pub(crate) fn composite_labels_rgb888(
 
     let dx_world = (extent[2] - extent[0]).max(1e-9);
     let dy_world = (extent[3] - extent[1]).max(1e-9);
-    let out = ctx.run_pass(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         let bold = FontFamily::Name(LABEL_FONT_FAMILY.into());
         let family = if ctx.fonts_mut(|f| f.families().contains(&bold)) { bold } else { FontFamily::Proportional };
         let mut order: Vec<usize> = (0..labels.len()).collect();
@@ -175,6 +175,7 @@ pub(crate) fn composite_labels_rgb888(
             atlases.insert(*id, AtlasTex { w: sz[0], h: sz[1], rgba: pixels });
         }
     }
+    out.textures_delta.clear();
     let primitives: Vec<ClippedPrimitive> = ctx.tessellate(out.shapes, scale);
     for clipped in &primitives {
         let Primitive::Mesh(mesh) = &clipped.primitive else { continue };

@@ -263,9 +263,9 @@ pub fn run_perf1_gate() -> GateResult {
         let win = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
         let mut central = egui::Rect::NOTHING;
         for _ in 0..2 {
-            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
+            ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
                 central = state.render_workspace_egui(ui);
-            });
+            }).textures_delta.clear();
         }
         if central.width() < 100.0 || central.height() < 100.0 {
             skip_reason = Some("headless runner could not lay out map canvas".to_owned());
@@ -277,9 +277,9 @@ pub fn run_perf1_gate() -> GateResult {
         set_enabled(true);
         for step in 0..DEFAULT_PERF_FRAMES {
             apply_step_view(&mut state, korea, site, step, DEFAULT_PERF_FRAMES);
-            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
+            ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
                 let _ = state.render_workspace_egui(ui);
-            });
+            }).textures_delta.clear();
         }
         let samples = snapshot_global();
         set_enabled(prev);

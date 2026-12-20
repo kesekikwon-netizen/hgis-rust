@@ -129,7 +129,7 @@ fn frame(
         events,
         ..RawInput::default()
     };
-    let out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx));
+    let mut out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx)); out.textures_delta.clear();
     out.shapes
         .iter()
         .find_map(|cs| text_pos(&cs.shape, "구역에 깔기"))

@@ -161,11 +161,11 @@ fn the_region_dialog_asks_for_an_intranet_run_not_only_a_reuse() {
     ctx.enable_accesskit();
     let mut open = true;
     for _ in 0..3 {
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             crate::dlg_heritage_region_select::render_heritage_region_select(
                 &mut app, ctx, &mut open,
             );
-        });
+        }).textures_delta.clear();
     }
     assert!(
         !app.modals.heritage_reuse_recent,

@@ -224,10 +224,10 @@ fn test_perf1_6_snap_step_writes_deterministic_json_offline_on_temp_demo_survey(
             if !app.snap.as_ref().is_some_and(SnapRequest::has_work) {
                 break;
             }
-            let _ = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
                 let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
                 app.snap_tick(ctx);
-            });
+            }).textures_delta.clear();
         }
     });
     assert_eq!(launches, 0, "offline perf snap step must launch zero network processes");

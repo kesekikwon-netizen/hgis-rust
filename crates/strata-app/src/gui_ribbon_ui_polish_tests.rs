@@ -52,7 +52,7 @@ fn draw_sub_toolbar_buttons_are_uniform_text_buttons() {
                     app.paint_draw_sub_toolbar(ctx, ui);
                 });
             }));
-        });
+        }); out.textures_delta.clear();
     }
 
     let expected = [
@@ -137,7 +137,7 @@ fn ribbon_chip_is_borderless_when_idle_and_framed_on_hover() {
                             let _ = app.draw_ribbon_chip(ui, "열기", false, false, false, false);
                         });
                     }));
-            });
+            }); out.textures_delta.clear();
         }
         count_frame_rects(&out.shapes, chip_rect)
     };
@@ -174,7 +174,7 @@ fn undo_pill_is_borderless_when_idle_and_framed_on_hover() {
                         let painter = ui.painter().clone();
                         app.paint_undo_redo_pill(ui, &painter, undo_min);
                     }));
-            });
+            }); out.textures_delta.clear();
         }
         count_frame_rects(&out.shapes, undo_area)
     };

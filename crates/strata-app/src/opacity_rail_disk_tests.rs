@@ -51,7 +51,7 @@ fn run(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>, drawin
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| {
             if drawing {
                 app.paint_drawing_sheet(ui);
@@ -63,7 +63,7 @@ fn run(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>, drawin
                 app.paint_map_opacity_rail(ctx, ui, &p, host, false);
             }
         }));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 fn painted(output: &egui::FullOutput, fill: Color32) -> Rect {

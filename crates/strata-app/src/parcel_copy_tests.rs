@@ -90,9 +90,9 @@ impl ParcelHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run_ui(raw, |ui| {
+        { let mut out = self.ctx.run_ui(raw, |ui| {
             let _ = app.render_workspace_egui(ui);
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn calibrate_canvas(&mut self) {

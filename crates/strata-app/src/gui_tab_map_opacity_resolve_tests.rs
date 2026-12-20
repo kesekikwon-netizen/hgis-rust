@@ -75,7 +75,7 @@ fn basemap_positive_brightness_overlay_only_covers_painted_tiles() {
     let tex = ctx.load_texture("one_tile", ColorImage::filled([4, 4], Color32::GRAY), egui::TextureOptions::LINEAR);
     app.basemap_textures.insert((TileKind::Satellite, z, x0, y0), tex);
 
-    let out = ctx.run_pass(
+    let mut out = ctx.run_pass(
         RawInput { screen_rect: Some(rect), time: Some(0.1), ..RawInput::default() },
         |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| {
@@ -83,7 +83,7 @@ fn basemap_positive_brightness_overlay_only_covers_painted_tiles() {
                 app.paint_basemap_layer_with(ctx, &p, rect, |_k, _key, _z, _x, _y| move || None);
             }));
         },
-    );
+    ); out.textures_delta.clear();
     assert_eq!(app.basemap_tiles_painted, 1, "exactly one tile should be painted");
 
     let (mut rects, mut meshes) = (Vec::new(), Vec::new());

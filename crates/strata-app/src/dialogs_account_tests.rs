@@ -213,9 +213,9 @@ fn p1_1_esc_in_account_settings_and_modal_close_clear_pending_retry() {
         events: vec![esc],
         ..RawInput::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
-    });
+    }).textures_delta.clear();
     assert_eq!(app.modals.active, None, "Escape must close AccountSettings");
     assert_eq!(app.accounts.pending_portal_retry, None, "Escape must clear pending_portal_retry");
 

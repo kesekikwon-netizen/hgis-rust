@@ -17,9 +17,9 @@ type Paint = fn(&mut StrataAppState, &mut egui::Ui);
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, paint: Paint, events: Vec<Event>) -> Vec<(String, bool, Option<Rect>)> {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900.0, 1400.0))), events, ..RawInput::default() };
-    let out = ctx.run_pass(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| paint(app, ui)));
-    });
+    }); out.textures_delta.clear();
     out.platform_output.accesskit_update.map_or_else(Vec::new, |update| {
         update
             .nodes

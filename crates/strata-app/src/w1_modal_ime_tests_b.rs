@@ -25,9 +25,9 @@ fn run_step(app: &mut StrataAppState, ctx: &egui::Context, time: &mut f64, size:
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 fn click_pos(app: &mut StrataAppState, ctx: &egui::Context, time: &mut f64, size: [f32; 2], pos: Pos2) -> egui::FullOutput {
@@ -63,7 +63,7 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_pass(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::ime_guard::sync(ctx);
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let ra = ui.add(egui::TextEdit::singleline(&mut buf_a).id(id_a));
@@ -75,7 +75,7 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
                 }
                 confirmed = crate::ime_guard::enter_confirmed(ctx);
             }));
-        });
+        }).textures_delta.clear();
         confirmed
     };
 
@@ -108,7 +108,7 @@ fn ime_guard_clears_stale_composing_on_plain_text_without_ime() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_pass(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             crate::ime_guard::sync(ctx);
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let r = ui.add(egui::TextEdit::singleline(&mut buf).id(id_a));
@@ -118,7 +118,7 @@ fn ime_guard_clears_stale_composing_on_plain_text_without_ime() {
                 }
                 confirmed = crate::ime_guard::enter_confirmed(ctx);
             }));
-        });
+        }).textures_delta.clear();
         confirmed
     };
 

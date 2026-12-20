@@ -11,10 +11,10 @@ fn drawn(size: [f32; 2], scale: f32, mut draw: impl FnMut(&egui::Context, &egui:
     let ctx = egui::Context::default();
     let mut raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1]))), ..Default::default() };
     raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
-    let out = ctx.run_pass(raw, |ctx| draw(ctx, &ctx.layer_painter(LayerId::background())));
+    let mut out = ctx.run_pass(raw, |ctx| draw(ctx, &ctx.layer_painter(LayerId::background())));
     assert!((out.pixels_per_point - scale).abs() < 1e-6, "the page is painted at the scale asked for");
     let mut textures = Textures::default();
-    textures.apply(&out.textures_delta);
+    textures.apply(&mut out.textures_delta);
     let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
     paint(&primitives, &textures, out.pixels_per_point, [(size[0] * scale) as usize, (size[1] * scale) as usize])
 }
@@ -40,12 +40,12 @@ fn repeated_hatch_texture_keeps_repeating_on_paper() {
 #[test]
 fn a_print_region_keeps_its_source_position_and_clip_without_a_whole_page_buffer() {
     let ctx = egui::Context::default();
-    let out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(80.0, 40.0))), ..Default::default() }, |ctx| {
+    let mut out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(80.0, 40.0))), ..Default::default() }, |ctx| {
         let p = ctx.layer_painter(LayerId::background()).with_clip_rect(Rect::from_min_max(pos2(32.0, 6.0), pos2(62.0, 26.0)));
         p.rect_filled(Rect::from_min_max(pos2(30.0, 4.0), pos2(65.0, 30.0)), 0.0, Color32::from_rgb(200, 30, 30));
     });
     let mut textures = Textures::default();
-    textures.apply(&out.textures_delta);
+    textures.apply(&mut out.textures_delta);
     let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
     let region = super::paint_region(&primitives, &textures, 2.0, [40, 40], [30.0, 4.0]);
     assert_eq!(region.size, [40, 40]);
@@ -68,16 +68,17 @@ fn a_filled_box_has_its_colour_inside_and_white_paper_outside() {
     }
 }
 
-/// A half-clear colour over another mixes as the screen mixes: the upper colour as egui stores it (a blue of
-/// 128 in 255 is kept as 0, 0, 188 with the clearness multiplied in), plus what lies under by what the upper
-/// one leaves: 200, 30, 30 under it gives 100, 15, 188 + 15.
+/// A half-clear colour over another mixes as the screen mixes: in `ecolor 0.37.0`
+/// (`color32.rs:139-151`), `Color32::from_rgba_unmultiplied(0, 0, 255, 128)` premultiplies linearly
+/// to `(0, 0, 128, 128)`, plus what lies under by what the upper one leaves: `200, 30, 30` under it
+/// gives `100, 15, 128 + 15 = 143`.
 #[test]
 fn a_half_clear_colour_lets_the_colour_under_it_through() {
     let picture = drawn([20.0, 20.0], 1.0, |_, p| {
         p.rect_filled(Rect::from_min_max(pos2(2.0, 2.0), pos2(18.0, 18.0)), 0.0, Color32::from_rgb(200, 30, 30));
         p.rect_filled(Rect::from_min_max(pos2(6.0, 6.0), pos2(14.0, 14.0)), 0.0, Color32::from_rgba_unmultiplied(0, 0, 255, 128));
     });
-    assert!(near(picture.at([10, 10]), [100, 15, 203]), "{:?}", picture.at([10, 10]));
+    assert!(near(picture.at([10, 10]), [100, 15, 143]), "{:?}", picture.at([10, 10]));
     assert!(near(picture.at([4, 4]), [200, 30, 30]));
 }
 

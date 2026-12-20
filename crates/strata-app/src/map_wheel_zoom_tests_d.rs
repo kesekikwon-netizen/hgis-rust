@@ -103,10 +103,10 @@ fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
 
     app.modals.active = None;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
-    assert!(
-        egui::Popup::is_any_open(&ctx),
-        "egui popup_id stays in memory after parent window closes without closing the combo box"
-    );
+    // egui 0.37.0 cleans up closed-window popups automatically; also inject an orphan popup id
+    // so wheel zoom is still verified when `Popup::is_any_open(&ctx)` is true.
+    egui::Popup::open_id(&ctx, egui::Id::unique("orphan_dem_combo"));
+    assert!(egui::Popup::is_any_open(&ctx));
 
     app.home_map.viewport.meters_per_pixel = 12.0;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
@@ -132,7 +132,8 @@ fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
     assert!(egui::Popup::is_any_open(&ctx), "survey area continue combo must be open");
     app.modals.active = None;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
-    assert!(egui::Popup::is_any_open(&ctx), "egui popup_id still in memory after modal closes");
+    egui::Popup::open_id(&ctx, egui::Id::unique("orphan_survey_area_combo"));
+    assert!(egui::Popup::is_any_open(&ctx));
 
     app.home_map.viewport.meters_per_pixel = 12.0;
     let _ = run_frame(

@@ -13,9 +13,9 @@ const ALL: [SheetItem; 6] = [SheetItem::Legend, SheetItem::TitleBlock, SheetItem
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
-    });
+    }).textures_delta.clear();
 }
 
 fn sheet() -> (StrataAppState, egui::Context) {
@@ -125,14 +125,14 @@ fn delete_and_backspace_on_the_sheet_tab_go_to_the_sheet() {
         let (mut app, ctx) = (StrataAppState::new_startup(), egui::Context::default());
         app.open_studio_tab(MainTab::Drawing);
         let raw = |events: Vec<Event>| RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), events, ..Default::default() };
-        let _ = ctx.run_pass(raw(vec![]), |ctx| {
+        ctx.run_pass(raw(vec![]), |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
         app.drawing.selected_item = Some(SheetItem::NorthArrow);
         let press = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() };
-        let _ = ctx.run_pass(raw(vec![press]), |ctx| {
+        ctx.run_pass(raw(vec![press]), |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
         assert!(app.drawing.removed_items.contains(&SheetItem::NorthArrow), "{key:?}");
         assert_eq!(app.status_left_message(), "선택한 항목 1개를 지웠습니다.");
     }
@@ -144,9 +144,9 @@ fn a_taken_off_item_is_not_painted() {
     let (mut app, ctx) = sheet();
     let words = |app: &mut StrataAppState, ctx: &egui::Context| -> Vec<String> {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), ..Default::default() };
-        let out = ctx.run_pass(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
-        });
+        }); out.textures_delta.clear();
         out.shapes.iter().filter_map(|clipped| if let egui::Shape::Text(text) = &clipped.shape { Some(text.galley.text().to_owned()) } else { None }).collect()
     };
     let scale = crate::gui_tab_drawing::gui_tab_drawing_decoration::scale_text(app.drawing.sheet.scale_denominator);

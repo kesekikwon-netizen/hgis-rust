@@ -34,14 +34,14 @@ fn release_events(pos: Pos2) -> Vec<Event> {
 
 fn run_pass(ctx: &egui::Context, events: Vec<Event>, f: impl FnMut(&egui::Context)) -> FullOutput {
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0));
-    ctx.run_pass(
+    { let mut out = ctx.run_pass(
         RawInput {
             screen_rect: Some(screen),
             events,
             ..Default::default()
         },
         f,
-    )
+    ); out.textures_delta.clear(); out }
 }
 
 fn simulate_primary_click<F: FnMut(&mut egui::Ui)>(pos: Pos2, mut build_ui: F) -> bool {

@@ -26,9 +26,9 @@ fn run_step(
         events: evs,
         ..Default::default()
     };
-    ctx.run_ui(raw, |ui| {
+    { let mut out = ctx.run_ui(raw, |ui| {
         let _ = app.render_workspace_egui(ui);
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 /// PERF-05: blocking `ActiveModalDialog` must block ALL mouse-button drags (primary, middle,

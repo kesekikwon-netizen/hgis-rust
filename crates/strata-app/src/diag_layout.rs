@@ -43,7 +43,7 @@ pub fn run() {
     let mut frame_count = 0;
     while frame_count < 4 && !printed {
         frame_count += 1;
-        let _ = ctx.run_pass(raw.clone(), |ctx| {
+        ctx.run_pass(raw.clone(), |ctx| {
             if printed {
                 return;
             }
@@ -67,7 +67,7 @@ pub fn run() {
             );
             println!("  UX_RIBBON_HEIGHT  = {UX_RIBBON_HEIGHT}");
             printed = true;
-        });
+        }).textures_delta.clear();
         raw.screen_rect = None;
     }
 }

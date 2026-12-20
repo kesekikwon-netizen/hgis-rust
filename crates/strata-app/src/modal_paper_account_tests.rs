@@ -48,9 +48,9 @@ fn run_frame(
         events,
         ..RawInput::default()
     };
-    let out = ctx.run_pass(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         render_active_modal_dialogs(app, ctx);
-    });
+    }); out.textures_delta.clear();
     let mut texts = Vec::new();
     for clipped in &out.shapes {
         collect_texts(&clipped.shape, &mut texts);

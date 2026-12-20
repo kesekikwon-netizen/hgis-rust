@@ -104,3 +104,40 @@ fn start_map_has_no_basemap_and_an_empty_legend() {
     assert_eq!(app.toggle_all_state(), ("전체 켜기", true));
     assert_eq!(app.basemap_kind_to_paint(), None);
 }
+
+#[test]
+fn terrain3d_and_home_do_not_leak_map_draw_guide_message() {
+    let mut app = map_start();
+    app.last_active_tab = MainTab::Map;
+    let map_guide = "조사구역 — 좌클릭 점 · 우클릭/Enter 완료 · Esc 취소";
+    app.home_map.draw_guide_message = Some(map_guide.to_owned());
+
+    // Direct Terrain3d status_left_message must never leak Map draw_guide_message.
+    app.active_tab = MainTab::Terrain3d;
+    assert_ne!(app.status_left_message(), map_guide);
+    assert!(!app.status_left_message().contains("조사구역"));
+
+    app.home_map.terrain3d.status = "DEM 128×128 · 높이 10.0–80.0 m".to_owned();
+    assert_eq!(app.status_left_message(), "DEM 128×128 · 높이 10.0–80.0 m");
+
+    app.status_bar_hint = "먼저 지도 화면을 입체로 만드세요.".to_owned();
+    assert_eq!(app.status_left_message(), "먼저 지도 화면을 입체로 만드세요.");
+
+    // Switching Map -> Terrain3d clears stale Map draw guide and hint.
+    app.active_tab = MainTab::Map;
+    app.last_active_tab = MainTab::Map;
+    app.home_map.draw_guide_message = Some(map_guide.to_owned());
+    app.status_bar_hint = "줄자 안내".to_owned();
+    app.switch_active_tab(MainTab::Terrain3d);
+    assert_eq!(app.home_map.draw_guide_message, None);
+    assert!(app.status_bar_hint.is_empty());
+    assert_eq!(app.status_left_message(), "DEM 128×128 · 높이 10.0–80.0 m");
+
+    // Switching Map -> Home clears stale Map draw guide so Home status bar never leaks it.
+    app.switch_active_tab(MainTab::Map);
+    app.home_map.draw_guide_message = Some(map_guide.to_owned());
+    app.switch_active_tab(MainTab::Home);
+    assert_eq!(app.home_map.draw_guide_message, None);
+    assert!(!app.home_status_text().contains("조사구역"));
+    assert!(!app.status_left_message().contains("조사구역"));
+}

@@ -39,8 +39,8 @@ impl Picture {
 
 impl Textures {
     /// Takes over what a pass made new or changed, freeing textures retired after the previous pass
-    /// (`epaint::TexturesDelta`: `set` before painting, `free` after painting).
-    pub(crate) fn apply(&mut self, delta: &TexturesDelta) {
+    /// (`epaint::TexturesDelta`: `set` before painting, `free` after painting, then cleared).
+    pub(crate) fn apply(&mut self, delta: &mut TexturesDelta) {
         for id in self.pending_free.drain(..) {
             self.map.remove(&id);
         }
@@ -64,6 +64,7 @@ impl Textures {
             }
         }
         self.pending_free.extend(delta.free.iter().copied());
+        delta.clear();
     }
 
     #[cfg(test)]

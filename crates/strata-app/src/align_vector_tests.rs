@@ -205,12 +205,12 @@ fn align_vector_source_pane_renders_cad_header_and_picks_y_up_source_coords() {
     let ctx = egui::Context::default();
     crate::gui_theme_fonts::configure_korean_fonts_and_theme(&ctx, &Default::default());
     let run_frame = |app: &mut StrataAppState, events: Vec<Event>| {
-        ctx.run_pass(
+        { let mut out = ctx.run_pass(
             RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 700.0))), events, ..Default::default() },
             |ctx| {
                 ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
             },
-        )
+        ); out.textures_delta.clear(); out }
     };
     let click = |app: &mut StrataAppState, at: Pos2| {
         run_frame(app, vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() }]);

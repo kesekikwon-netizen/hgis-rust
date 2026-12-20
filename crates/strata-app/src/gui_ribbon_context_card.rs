@@ -10,7 +10,7 @@ pub(super) const DRAW_BUTTON_WIDTH: f32 = 94.0;
 pub(super) fn context_card(ui: &mut egui::Ui, origin: Rect, desired_width: f32, add_controls: impl FnOnce(&mut egui::Ui)) {
     // The owner requests connected cards; keep the C++ toolbar's reserved map space.
     let width = desired_width.min((ui.available_width() - 16.0).max(1.0));
-    let left = origin.left().clamp(ui.max_rect().left() + 8.0, (ui.max_rect().right() - width - 8.0).max(ui.max_rect().left() + 8.0));
+    let left = origin.left().clamp(ui.max_rect().left() + 8.0, (ui.max_rect().right() - width - 8.0).max(ui.max_rect().left() + 8.0)).round();
     ui.add_space(10.0);
     let edge = ui_colors::active_window_stroke();
     let fill = ui_colors::surface();

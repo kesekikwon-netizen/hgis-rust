@@ -33,11 +33,11 @@ fn idle_home_frame_requests_no_5hz_remote_debug_repaint() {
     let ctx = egui::Context::default();
     let mut out = ctx.run_pass(raw_frame(0.1), |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out.textures_delta.clear();
     for step in 2..=6 {
         out = ctx.run_pass(raw_frame(f64::from(step) * 0.1), |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }); out.textures_delta.clear();
     }
     assert!(
         root_repaint_delay(&out) > Duration::from_secs(1),
@@ -45,9 +45,9 @@ fn idle_home_frame_requests_no_5hz_remote_debug_repaint() {
         root_repaint_delay(&out)
     );
 
-    let out_enabled = ctx.run_pass(raw_frame(0.8), |ctx| {
+    let mut out_enabled = ctx.run_pass(raw_frame(0.8), |ctx| {
         app.poll_debug_remote_commands_when(ctx, true);
-    });
+    }); out_enabled.textures_delta.clear();
     assert!(
         root_repaint_delay(&out_enabled) <= Duration::from_millis(250),
         "explicit remote debug must still schedule 200ms repaint, got {:?}",
@@ -63,11 +63,11 @@ fn pdf_preparing_dialog_throttles_repaint_instead_of_zero_delay_spin() {
     let ctx = egui::Context::default();
     let mut out = ctx.run_pass(raw_frame(0.1), |ctx| {
         crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
-    });
+    }); out.textures_delta.clear();
     for step in 2..=6 {
         out = ctx.run_pass(raw_frame(f64::from(step) * 0.1), |ctx| {
             crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
-        });
+        }); out.textures_delta.clear();
     }
     let delay = root_repaint_delay(&out);
     assert!(

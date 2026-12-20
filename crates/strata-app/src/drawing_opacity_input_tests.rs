@@ -51,9 +51,9 @@ fn paint(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) -> e
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 fn card_and_host(output: &egui::FullOutput) -> (Rect, Rect) {

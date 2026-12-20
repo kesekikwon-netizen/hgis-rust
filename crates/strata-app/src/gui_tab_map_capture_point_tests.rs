@@ -53,9 +53,9 @@ impl PointHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run_pass(raw, |ctx| {
+        { let mut out = self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn press(&mut self, at: Pos2, which: PointerButton) {

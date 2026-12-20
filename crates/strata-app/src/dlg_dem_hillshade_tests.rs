@@ -136,8 +136,8 @@ fn escape_key_closes_idle_hillshade_modal() {
         modifiers: eframe::egui::Modifiers::NONE,
     });
     let mut open = true;
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         crate::dialogs_modal::dlg_dem_hillshade::render_dem_hillshade(&mut app, ctx, &mut open);
-    });
+    }).textures_delta.clear();
     assert!(!open, "Escape key must close idle hillshade modal");
 }

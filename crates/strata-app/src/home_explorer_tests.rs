@@ -141,9 +141,9 @@ fn pending_pin_writes_finish_even_after_leaving_the_home_tab() {
     let ctx = eframe::egui::Context::default();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while app.explorer.busy() && std::time::Instant::now() < deadline {
-        let _ = ctx.run_pass(Default::default(), |ctx| {
+        ctx.run_pass(Default::default(), |ctx| {
             ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
         std::thread::sleep(std::time::Duration::from_millis(3));
     }
     let mut again = ExplorerState::default();

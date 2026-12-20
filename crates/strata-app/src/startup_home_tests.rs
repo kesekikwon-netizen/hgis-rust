@@ -30,9 +30,9 @@ fn startup_opens_directly_on_home_frame_one() {
         ..Default::default()
     };
     let mut workspace_rect = egui::Rect::NOTHING;
-    let out = ctx.run_pass(input, |ctx| {
+    let mut out = ctx.run_pass(input, |ctx| {
         workspace_rect = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out.textures_delta.clear();
 
     assert_eq!(app.active_tab, MainTab::Home);
     assert!(

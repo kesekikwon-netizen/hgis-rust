@@ -59,9 +59,9 @@ fn collect_card_texts(app: &mut StrataAppState, open: bool) -> Vec<String> {
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, open);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
-    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+    let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
-    });
+    }); out.textures_delta.clear();
     assert_eq!(is_display_settings_open(&ctx), open);
     out.shapes.into_iter().filter_map(|s| match s.shape { Shape::Text(t) => Some(t.galley.text().to_owned()), _ => None }).collect()
 }
@@ -230,14 +230,15 @@ fn ref_vector_drag_value_shows_live_draft_and_commits_only_on_release() {
     set_display_settings_open(&ctx, true);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
     let step = |app: &mut StrataAppState, events: Vec<Event>| {
-        ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
+        { let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
-        })
+        }); out.textures_delta.clear(); out }
     };
 
     let out0 = step(&mut app, vec![]);
-    let drag_pos = out0.shapes.iter().find_map(|s| match &s.shape {
-        Shape::Text(t) if t.galley.text() == "8.0 pt" => Some(t.pos + t.galley.size() * 0.5),
+    // egui 0.37.0 `DragValue::atoms` (`drag_value.rs:398-403`) paints value and suffix as separate text shapes.
+    let drag_pos = out0.shapes.windows(2).find_map(|w| match (&w[0].shape, &w[1].shape) {
+        (Shape::Text(val), Shape::Text(suf)) if val.galley.text() == "8.0" && suf.galley.text() == " pt" => Some(val.pos + val.galley.size() * 0.5),
         _ => None,
     }).expect("DragValue 8.0 pt text");
 
@@ -249,8 +250,8 @@ fn ref_vector_drag_value_shows_live_draft_and_commits_only_on_release() {
     let drag_end = drag_pos + Vec2::new(30.0, 0.0);
     let _ = step(&mut app, vec![Event::PointerMoved(drag_end)]);
     let mid_out = step(&mut app, vec![Event::PointerMoved(drag_end)]);
-    let mid_pt = mid_out.shapes.iter().find_map(|s| match &s.shape {
-        Shape::Text(t) if t.galley.text().ends_with(" pt") => Some(t.galley.text().to_owned()),
+    let mid_pt = mid_out.shapes.windows(2).find_map(|w| match (&w[0].shape, &w[1].shape) {
+        (Shape::Text(val), Shape::Text(suf)) if suf.galley.text() == " pt" => Some(format!("{}{}", val.galley.text(), suf.galley.text())),
         _ => None,
     }).expect("live draft pt text");
     assert_ne!(mid_pt, "8.0 pt", "DragValue must display live draft during drag");
@@ -273,9 +274,9 @@ fn expanded_display_settings_stays_inside_layer_card_above_file_drawer() {
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, true);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(351.0, 683.0));
-    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+    let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| app.paint_layer_pane_body(ui, false)));
-    });
+    }); out.textures_delta.clear();
     // Use the bottom file-drawer heading (not the top header toggle button also labeled "파일함").
     let file_top = out.shapes.iter().rev().find_map(|s| match &s.shape {
         Shape::Text(t) if t.galley.text() == "파일함" => Some(t.pos.y),

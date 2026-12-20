@@ -141,7 +141,7 @@ fn paint(
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| app.render_drawn_erase(ctx)).shapes
+    { let mut out = ctx.run_pass(raw, |ctx| app.render_drawn_erase(ctx)); out.textures_delta.clear(); out }.shapes
 }
 
 fn walk(shape: &Shape, f: &mut impl FnMut(&Shape)) {

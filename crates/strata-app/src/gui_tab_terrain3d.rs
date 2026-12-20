@@ -143,6 +143,7 @@ impl StrataAppState {
 
     /// Triggers background DEM clip + drape + 3D build (`KaTerrain3dStudio.cpp:363-423`).
     pub(crate) fn trigger_terrain3d_autofill(&mut self, ctx: &egui::Context) {
+        if self.status_bar_hint == NO_SCENE_MESSAGE { self.status_bar_hint.clear(); }
         match capture_scene_build_request(self) {
             Ok(req) => {
                 let (survey, crs, z) = (self.survey_path.clone(), self.work_crs, self.terrain3d_z_exaggeration);
@@ -184,6 +185,7 @@ impl StrataAppState {
         if !self.home_map.terrain3d.has_scene() {
             // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:464-469, :541-546
             self.show_status_message(NO_SCENE_MESSAGE);
+            self.status_bar_hint = NO_SCENE_MESSAGE.to_owned();
             return;
         }
         if let Some(dest) = self.pick_export_path(is_sheet) {

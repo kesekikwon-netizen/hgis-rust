@@ -93,9 +93,9 @@ fn compact_ribbon_routes_the_old_map_button_to_both_real_choices() {
     let mut time = 0.0;
     let mut frame = |app: &mut StrataAppState, events: Vec<Event>| {
         time += 0.05;
-        ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
+        { let mut out = ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
             ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        })
+        }); out.textures_delta.clear(); out }
     };
     let point = |out: &egui::FullOutput, title: &str| {
         out.shapes

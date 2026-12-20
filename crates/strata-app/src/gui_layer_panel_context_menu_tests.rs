@@ -14,15 +14,15 @@ fn opened_demo(dir: &Path) -> StrataAppState {
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg"), &path).expect("copy");
     let mut app = StrataAppState::new_startup();
     app.open_survey_gpkg(&path);
-    app.active_tab = MainTab::Map;
+    app.switch_active_tab(MainTab::Map);
     app
 }
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
 }
 
 fn open_menu(app: &mut StrataAppState, key: &str) {

@@ -89,12 +89,14 @@ impl StrataAppState {
                                 match &job.state {
                                     DownloadJobState::Stopped { reason, .. } => {
                                         let col = if jt.warning { ui_colors::warn() } else { ui_colors::ink() };
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if ui.add(egui::Button::new(RichText::new("닫기").size(11.0))).clicked() {
-                                                dismiss_ids.push(job.id);
-                                            }
-                                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                                ui.add(egui::Label::new(RichText::new(&jt.full_label).size(11.5).strong().color(col)).truncate());
+                                        ui.horizontal(|ui| {
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                if ui.add(egui::Button::new(RichText::new("닫기").size(11.0))).clicked() {
+                                                    dismiss_ids.push(job.id);
+                                                }
+                                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                                    ui.add(egui::Label::new(RichText::new(&jt.full_label).size(11.5).strong().color(col)).truncate());
+                                                });
                                             });
                                         });
                                         if !reason.trim().is_empty() {

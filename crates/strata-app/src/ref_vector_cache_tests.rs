@@ -74,11 +74,11 @@ fn map_and_drawing_slots_do_not_evict_each_other_on_tab_switch() {
     // Paint Drawing tab at a different scale and paper zoom.
     let draw_rect = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
     let draw_vp = strata_canvas2d::viewport::ViewportTransform::new(CENTRE, 1.25, [600.0, 400.0]);
-    let _ = ctx.run_pass(RawInput { screen_rect: Some(draw_rect), ..Default::default() }, |ctx| {
+    ctx.run_pass(RawInput { screen_rect: Some(draw_rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_reference_vector_layers_in(ctx, &ui.painter_at(draw_rect), draw_rect, &draw_vp, 1.5, |_| true);
         }));
-    });
+    }).textures_delta.clear();
     assert_eq!(app.ref_vectors.pictures_made(), 2, "drawing slot creates its own picture");
 
     // Switching back to Map must NOT re-rasterize Map's cached slot.
@@ -86,10 +86,10 @@ fn map_and_drawing_slots_do_not_evict_each_other_on_tab_switch() {
     assert_eq!(app.ref_vectors.pictures_made(), 2, "map slot must remain intact after drawing render");
 
     // Switching back to Drawing must NOT re-rasterize Drawing's cached slot.
-    let _ = ctx.run_pass(RawInput { screen_rect: Some(draw_rect), ..Default::default() }, |ctx| {
+    ctx.run_pass(RawInput { screen_rect: Some(draw_rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_reference_vector_layers_in(ctx, &ui.painter_at(draw_rect), draw_rect, &draw_vp, 1.5, |_| true);
         }));
-    });
+    }).textures_delta.clear();
     assert_eq!(app.ref_vectors.pictures_made(), 2, "drawing slot must remain intact after map render");
 }

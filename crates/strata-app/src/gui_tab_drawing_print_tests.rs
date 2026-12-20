@@ -153,9 +153,9 @@ fn the_pdf_waits_for_the_tiles_to_be_asked_for() {
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<egui::Event>) {
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
 }
 
 /// The progress window holds the app as the C++ one (`Qt::ApplicationModal`, KaDrawingPdfProgress.cpp:14):

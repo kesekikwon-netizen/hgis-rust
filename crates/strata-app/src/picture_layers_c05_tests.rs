@@ -76,13 +76,13 @@ fn make_tif(dir: &Path, name: &str) -> PathBuf {
 
 fn paint_once(app: &mut StrataAppState, ctx: &egui::Context) -> egui::FullOutput {
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0));
-    ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+    { let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let r = ui.max_rect();
             app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
             app.paint_picture_layers(ctx, &ui.painter_at(r), r);
         }));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 fn wait_until_shown(app: &mut StrataAppState, ctx: &egui::Context) {

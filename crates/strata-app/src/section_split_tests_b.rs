@@ -129,9 +129,9 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
         }],
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
     assert!(!app.home_map.section_split_open, "Escape closes section split dialog");
     assert_eq!(app.home_map.active_vertex, Some(0), "Escape must not leak to active_vertex");
     assert_eq!(app.active_tool, MapToolKind::Select, "Escape must not leave Select tool");
@@ -145,9 +145,9 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))),
             ..Default::default()
         };
-        let out = ctx.run_pass(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }); out.textures_delta.clear();
         out.shapes
             .iter()
             .find_map(|s| match &s.shape {
@@ -169,9 +169,9 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
             }],
             ..Default::default()
         };
-        let _ = ctx.run_pass(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
     }
     let err = app.field_error.as_ref().expect("FieldError::warn must open on clip failure");
     assert_eq!(err.title, "구간 분리");

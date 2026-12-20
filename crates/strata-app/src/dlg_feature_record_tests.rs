@@ -42,9 +42,9 @@ impl Harness {
             ..Default::default()
         };
         let app = &mut self.app;
-        let _ = self.ctx.run_ui(raw, |ui| {
+        self.ctx.run_ui(raw, |ui| {
             let _ = app.render_workspace_egui(ui);
-        });
+        }).textures_delta.clear();
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {

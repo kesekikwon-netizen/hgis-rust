@@ -20,7 +20,7 @@ fn frame(
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| app.render_field_error(ctx)).shapes
+    { let mut out = ctx.run_pass(raw, |ctx| app.render_field_error(ctx)); out.textures_delta.clear(); out }.shapes
 }
 
 /// A new egui window has no body on the frame that opens it. The next frame paints the labels.

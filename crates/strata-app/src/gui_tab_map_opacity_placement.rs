@@ -204,6 +204,11 @@ impl StrataAppState {
                     if state.gesture.is_some() {
                         state.gesture = Some(Gesture::Control);
                         owned = true;
+                        // egui 0.37.0 `SurrenderFocusOn::Clicks` (`context.rs:1844-1853`) clears
+                        // focus on release; preserve the captured owner on NoFocus card clicks.
+                        if focus.is_none() {
+                            focus = keyboard.map(FocusRequest::Keep);
+                        }
                     }
                 }
                 PhysicalEvent::Release(_) => {}

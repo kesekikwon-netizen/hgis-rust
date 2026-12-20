@@ -33,13 +33,13 @@ fn draw_flags(tool: MapToolKind, cursor_world: Option<[f64; 2]>) -> MapToolFlags
 fn paint_hud(app: &mut StrataAppState, input: MapToolFlags) -> (Rect, Vec<Shape>) {
     let ctx = egui::Context::default();
     let canvas = Rect::from_min_size(Pos2::new(100.0, 80.0), Vec2::new(1100.0, 600.0));
-    let out = ctx.run_pass(RawInput::default(), |ctx| {
+    let mut out = ctx.run_pass(RawInput::default(), |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let p = ui.painter_at(canvas);
             app.paint_map_hud(ui, &p, canvas, input);
             app.paint_map_opacity_rail(ctx, ui, &p, canvas, app.map_guide_band_spec(input).is_some());
         }));
-    });
+    }); out.textures_delta.clear();
     (canvas, out.shapes.into_iter().map(|c| c.shape).collect())
 }
 
@@ -112,10 +112,10 @@ fn glyph_signature_in_hud(shapes: &[Shape], glyph_box: Rect) -> Vec<String> {
 fn expected_svg_signature(canvas: Rect, icon_id: &str) -> Vec<String> {
     let ctx = egui::Context::default();
     let glyph_rect = Rect::from_min_size(Pos2::new(canvas.left() + 22.0, canvas.top() + 20.0), Vec2::splat(20.0));
-    let out = ctx.run_pass(RawInput::default(), |ctx| {
+    let mut out = ctx.run_pass(RawInput::default(), |ctx| {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("icon_ref")));
         assert!(crate::svg_path_paint::paint_svg_icon(&p, glyph_rect, icon_id, GLYPH_INK));
-    });
+    }); out.textures_delta.clear();
     let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
     glyph_signature_in_hud(&shapes, glyph_rect)
 }
@@ -213,13 +213,13 @@ fn guide_band_paints_em_dash_hint_label_at_12_12_height_36() {
 
     // Empty hint keeps the pill and title visible while hiding the `— ` hint label (:237-238).
     let ctx = egui::Context::default();
-    let empty_hint_out = ctx.run_pass(RawInput::default(), |ctx| {
+    let mut empty_hint_out = ctx.run_pass(RawInput::default(), |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let p = ui.painter_at(canvas);
             let spec = super::GuideBandSpec { icon_id: "gps", title: "그리기 · 기준점".to_owned(), hint: String::new(), measure: None };
             assert_eq!(app.paint_guide_band(ui, &p, canvas, Some(&spec)), 56.0);
         }));
-    });
+    }); empty_hint_out.textures_delta.clear();
     let eh_shapes: Vec<Shape> = empty_hint_out.shapes.into_iter().map(|c| c.shape).collect();
     assert_eq!(pill_strings(&eh_shapes), vec!["그리기 · 기준점"]);
 

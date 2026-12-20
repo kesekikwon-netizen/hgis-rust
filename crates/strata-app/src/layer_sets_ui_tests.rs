@@ -29,7 +29,7 @@ impl Harness {
     }
     fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += 0.05;
-        let output = self.ctx.run_pass(
+        let mut output = self.ctx.run_pass(
             RawInput {
                 time: Some(self.time),
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.size[0] as f32, self.size[1] as f32))),
@@ -45,7 +45,7 @@ impl Harness {
                 escape.apply(&mut self.app, ctx);
             },
         );
-        self.textures.apply(&output.textures_delta);
+        self.textures.apply(&mut output.textures_delta);
         output
     }
     fn save(&mut self, name: &str) {
@@ -222,11 +222,11 @@ fn layer_sets_button_opens_named_actions_without_fabricated_success() {
     let mut time = 0.0;
     let mut frame = |app: &mut StrataAppState, events| {
         time += 0.05;
-        ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
+        { let mut out = ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 app.paint_layer_card_header(ui, true);
             }));
-        })
+        }); out.textures_delta.clear(); out }
     };
     for _ in 0..3 {
         frame(&mut app, vec![]);

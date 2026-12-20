@@ -21,9 +21,9 @@ fn opened_demo(dir: &Path) -> StrataAppState {
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
 }
 
 fn note_of(app: &StrataAppState) -> Option<String> {
@@ -83,11 +83,11 @@ fn line_draw_tool_holds_card_and_shows_drawing_sentence() {
     assert!(app.home_map.card.is_none(), "no selection follow while drawing a line");
 
     let ctx = egui::Context::default();
-    let out = ctx.run_pass(RawInput::default(), |ctx| {
+    let mut out = ctx.run_pass(RawInput::default(), |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.render_ri_attribute_card(ui);
         }));
-    });
+    }); out.textures_delta.clear();
     let texts: String = out
         .shapes
         .iter()
@@ -109,11 +109,11 @@ fn line_draw_tool_holds_card_and_shows_drawing_sentence() {
 
 fn rendered_card_texts(app: &mut StrataAppState) -> String {
     let ctx = egui::Context::default();
-    let out = ctx.run_pass(RawInput::default(), |ctx| {
+    let mut out = ctx.run_pass(RawInput::default(), |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.render_ri_attribute_card(ui);
         }));
-    });
+    }); out.textures_delta.clear();
     out.shapes
         .iter()
         .filter_map(|c| match &c.shape {

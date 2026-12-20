@@ -212,13 +212,13 @@ fn print_preview_overlap_click_toggles_topmost_tile_and_narrow_footer_keeps_rest
             events,
             ..RawInput::default()
         };
-        ctx.run_pass(raw, |ctx| {
+        { let mut out = ctx.run_pass(raw, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(root_ui, |ui| {
                     super::dlg_drawing_print_preview::render_print_preview(app, ui, h);
                 }));
-        })
+        }); out.textures_delta.clear(); out }
     };
     let _ = panel_rect;
     run_preview(&mut app, vec![], 500.0, 360.0);

@@ -19,9 +19,9 @@ fn an_arrow_key_on_the_map_moves_no_trench() {
     for (key, modifiers) in [(Key::ArrowRight, Modifiers::default()), (Key::ArrowUp, Modifiers::SHIFT)] {
         let press = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), events: vec![Event::ModifiersChanged(modifiers), press], ..Default::default() };
-        let _ = ctx.run_ui(raw, |ui| {
+        ctx.run_ui(raw, |ui| {
             let _ = app.render_workspace_egui(ui);
-        });
+        }).textures_delta.clear();
     }
     assert_eq!(app.home_map.real_survey.trenches[0].ring, ring);
     assert!(!app.is_dirty);
@@ -52,9 +52,9 @@ fn press(
             .unwrap()
             .fullscreen = Some(on);
     }
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 fn fullscreen_values(out: &egui::FullOutput) -> Vec<bool> {

@@ -45,13 +45,36 @@ impl StrataAppState {
         }
         self.last_active_tab = next;
 
+        // Dismiss transient context menus so floating popups never linger over the new tab.
+        self.layer_context_menu_open = false;
+        self.home_map.layer_menu_path.clear();
+        self.home_map.layer_menu_group = None;
+        self.map_context_menu_open = false;
+        self.map_menu_sub_open = false;
+        self.home_map.select_menu_open = false;
+        self.drawing.context_menu_pos = None;
+        self.drawing.sheet_set_menu_open = false;
+        self.scale_menu_open = false;
+
         if prev == MainTab::Drawing {
             self.leave_drawing_tab();
+        } else if prev == MainTab::Terrain3d
+            && self.status_bar_hint == "먼저 지도 화면을 입체로 만드세요."
+        {
+            self.status_bar_hint.clear();
+            if self.home_map.draw_guide_message.as_deref() == Some("먼저 지도 화면을 입체로 만드세요.") {
+                self.home_map.draw_guide_message = None;
+            }
         }
 
         if next == MainTab::Map {
             self.resume_parked_sketch();
         } else {
+            if prev == MainTab::Map {
+                // Clear Map-tab draw/tool hints before entering Home, Drawing, Print, or Terrain3d.
+                self.home_map.draw_guide_message = None;
+                self.status_bar_hint.clear();
+            }
             // Snapshot any prior Map guide message so it never leaks into `drawing.status`.
             self.drawing.seen_guide = self.home_map.draw_guide_message.clone();
             if !self.park_sketch_for_other_tab() {
@@ -127,5 +150,51 @@ impl StrataAppState {
                 entry.visible = vis;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Pos2;
+    use strata_types::schema::LegendGroup;
+
+    use crate::app_state::{MainTab, StrataAppState};
+
+    fn open_all_context_menus(app: &mut StrataAppState) {
+        app.layer_context_menu_open = true;
+        app.home_map.layer_menu_path = vec![1, 2];
+        app.home_map.layer_menu_group = Some(LegendGroup::SurveyData);
+        app.map_context_menu_open = true;
+        app.map_menu_sub_open = true;
+        app.home_map.select_menu_open = true;
+        app.drawing.context_menu_pos = Some(Pos2::new(320.0, 240.0));
+        app.drawing.sheet_set_menu_open = true;
+        app.scale_menu_open = true;
+    }
+
+    fn assert_all_context_menus_closed(app: &StrataAppState) {
+        assert!(!app.layer_context_menu_open);
+        assert!(app.home_map.layer_menu_path.is_empty());
+        assert!(app.home_map.layer_menu_group.is_none());
+        assert!(!app.map_context_menu_open);
+        assert!(!app.map_menu_sub_open);
+        assert!(!app.home_map.select_menu_open);
+        assert!(app.drawing.context_menu_pos.is_none());
+        assert!(!app.drawing.sheet_set_menu_open);
+        assert!(!app.scale_menu_open);
+    }
+
+    #[test]
+    fn tab_switch_dismisses_all_transient_context_menus() {
+        let mut app = StrataAppState::new_startup();
+        app.switch_active_tab(MainTab::Map);
+        open_all_context_menus(&mut app);
+
+        app.switch_active_tab(MainTab::Drawing);
+        assert_all_context_menus_closed(&app);
+
+        open_all_context_menus(&mut app);
+        app.switch_active_tab(MainTab::Terrain3d);
+        assert_all_context_menus_closed(&app);
     }
 }

@@ -39,7 +39,7 @@ fn collect_texts(shapes: &[Shape], out: &mut Vec<String>) {
 
 fn run_frame(ctx: &egui::Context, time: f64, events: Vec<Event>, mut paint: impl FnMut(&egui::Context)) -> FrameOut {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0))), time: Some(time), events, ..RawInput::default() };
-    let out = ctx.run_pass(raw, &mut paint);
+    let mut out = ctx.run_pass(raw, &mut paint); out.textures_delta.clear();
     let mut texts = Vec::new();
     for cs in &out.shapes { collect_texts(std::slice::from_ref(&cs.shape), &mut texts); }
     let nodes = out.platform_output.accesskit_update.map_or_else(Vec::new, |u| {
@@ -120,7 +120,7 @@ fn empty_state_cpp_order_white_view_enabled_autofill_and_no_scene_guards() {
     let expected = [
         "입체지형",
         "지금 지도에 보이는 화면을 고해상 입체로 만듭니다. 탭을 열면 자동으로 시작합니다.",
-        "화면을 입체로", "이미지 저장", "입체지형 도면출력", "높이 과장", "2.0 배", NO_DEM_MSG,
+        "화면을 입체로", "이미지 저장", "입체지형 도면출력", "높이 과장", "2.0", " 배", NO_DEM_MSG,
     ];
     let mut prev = None;
     for exp in expected {
