@@ -64,6 +64,44 @@ impl StrataAppState {
         self.home_map.section_split_open || self.home_map.select_menu_open
     }
 
+    fn canvas_overlay_open(&self) -> bool {
+        self.modal_window_open() || self.local_popup_or_dialog_open() || self.app_popup_menu_open() || self.ribbon.app_bar.address_popup_open
+    }
+
+    fn canvas_owner_lost(&self, tool: MapToolKind, tab: MainTab) -> bool {
+        self.active_tool != tool || self.active_tab != tab || self.modals.active.is_some() || self.canvas_overlay_open()
+    }
+
+    /// Centralized dismissal of `self.modals.active` (Escape / `@close_modal`) so closing a modal
+    /// cancels any running background worker instead of leaking it (`S3-OPT`). Never skips
+    /// `close_prompt_open` (unsaved-changes close prompt stays verbatim).
+    pub(crate) fn close_active_modal(&mut self) {
+        use std::sync::atomic::Ordering::Release;
+        let Some(kind) = self.modals.active else { return };
+        match kind {
+            ActiveModalDialog::ExportSubmitPackage => (self.submit_phase, self.modals.submit_result_banner, self.modals.active) = (None, None, None),
+            ActiveModalDialog::TopographicImport => {
+                crate::dialogs_modal::cancel_topo_import_modal_jobs(self);
+                self.modals.active = None;
+            }
+            ActiveModalDialog::GeoTiffExporting if self.modals.geotiff_export.running => self.modals.geotiff_export.cancel.store(true, Release),
+            ActiveModalDialog::DemHillshade if self.modals.dem_hillshade.running => {
+                self.modals.dem_hillshade.cancel.store(true, Release);
+                self.modals.dem_hillshade.status = "음영기복 생성을 취소하는 중…".to_owned();
+            }
+            ActiveModalDialog::PdfPreparing => match self.drawing.pdf.0.as_ref() {
+                Some(job) => job.cancel.store(true, Release),
+                None => self.modals.active = None,
+            },
+            ActiveModalDialog::VectorStyle => {
+                self.finish_vector_style(false);
+                self.modals.active = None;
+            }
+            ActiveModalDialog::AccountSettings => (self.accounts.pending_portal_retry, self.accounts.validation_error, self.modals.active) = (None, None, None),
+            _ => self.modals.active = None,
+        }
+    }
+
     pub(super) fn pending_canvas_input(&self, ctx: &egui::Context) -> PendingCanvasInput {
         // Window rejection owns Escape, not the background tool (target/cpp-ref/src/app/KaSubmitDialog.cpp:23,99).
         let modal_escape = self.modals.active.filter(|kind| {
@@ -83,7 +121,7 @@ impl StrataAppState {
         let escape = self.pending_canvas_escape(ctx).map(CanvasAction::Escape);
         let action = if ctx.input(|i| i.key_pressed(Key::Escape)) {
             escape
-        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && !self.modal_window_open() && !self.local_popup_or_dialog_open() && !self.app_popup_menu_open() && !self.ribbon.app_bar.address_popup_open {
+        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && !self.canvas_overlay_open() {
             ctx.input(|i| {
                 if self.capture_active() {
                     if i.key_pressed(Key::Enter) {
@@ -96,34 +134,18 @@ impl StrataAppState {
                         None
                     }
                 } else if self.active_tool == MapToolKind::GeorefAlign {
-                    if i.key_pressed(Key::Delete) {
-                        Some(CanvasAction::DeleteAlignPoint(Key::Delete))
-                    } else if i.key_pressed(Key::Backspace) {
-                        Some(CanvasAction::DeleteAlignPoint(Key::Backspace))
-                    } else {
-                        None
-                    }
-                } else if self.active_tab == MainTab::Map && self.active_tool != MapToolKind::GeorefAlign {
-                    if i.key_pressed(Key::Delete) {
-                        Some(CanvasAction::DeleteMapSelection)
-                    } else if i.key_pressed(Key::Backspace) {
-                        Some(CanvasAction::BackspaceMap)
-                    } else {
-                        None
-                    }
-                } else if self.active_tab == MainTab::Drawing
-                    && self.active_tool != MapToolKind::GeorefAlign
-                {
-                    if i.key_pressed(Key::Delete) {
-                        Some(CanvasAction::DeleteSheetSelection(Key::Delete))
-                    } else if i.key_pressed(Key::Backspace) {
-                        Some(CanvasAction::DeleteSheetSelection(Key::Backspace))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
+                    if i.key_pressed(Key::Delete) { Some(CanvasAction::DeleteAlignPoint(Key::Delete)) }
+                    else if i.key_pressed(Key::Backspace) { Some(CanvasAction::DeleteAlignPoint(Key::Backspace)) }
+                    else { None }
+                } else if self.active_tab == MainTab::Map {
+                    if i.key_pressed(Key::Delete) { Some(CanvasAction::DeleteMapSelection) }
+                    else if i.key_pressed(Key::Backspace) { Some(CanvasAction::BackspaceMap) }
+                    else { None }
+                } else if self.active_tab == MainTab::Drawing {
+                    if i.key_pressed(Key::Delete) { Some(CanvasAction::DeleteSheetSelection(Key::Delete)) }
+                    else if i.key_pressed(Key::Backspace) { Some(CanvasAction::DeleteSheetSelection(Key::Backspace)) }
+                    else { None }
+                } else { None }
             })
         } else {
             None
@@ -139,13 +161,7 @@ impl StrataAppState {
 
     fn pending_canvas_escape(&self, ctx: &egui::Context) -> Option<EscapeAction> {
         // target/cpp-ref/src/app/KaRegionLocator.cpp:106-120: popup/modal Escape never reaches the canvas.
-        if !ctx.input(|i| i.key_pressed(Key::Escape))
-            || self.modals.active.is_some()
-            || self.modal_window_open()
-            || self.local_popup_or_dialog_open()
-            || self.app_popup_menu_open()
-            || self.ribbon.app_bar.address_popup_open
-        {
+        if !ctx.input(|i| i.key_pressed(Key::Escape)) || self.modals.active.is_some() || self.canvas_overlay_open() {
             None
         } else if !ctx.wants_keyboard_input() && self.active_tool == MapToolKind::GeorefAlign {
             Some(EscapeAction::AlignPoint)
@@ -166,7 +182,7 @@ impl StrataAppState {
 impl PendingCanvasInput {
     pub(super) fn with_history(mut self, app: &StrataAppState, ctx: &egui::Context, history: Option<HistoryAction>) -> Self {
         // target/cpp-ref/src/app/MainWindowUndo.cpp:325-484: keep the original shortcut routing and edit-before-history order.
-        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.modal_window_open() && !app.local_popup_or_dialog_open() && !app.app_popup_menu_open() && !app.ribbon.app_bar.address_popup_open {
+        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.canvas_overlay_open() {
             self.history = history;
         }
         self
@@ -187,25 +203,14 @@ impl PendingCanvasInput {
                 && !ctx.memory(|m| m.any_popup_open())
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
             {
-                app.modals.active = None;
-                if kind == ActiveModalDialog::ExportSubmitPackage {
-                    app.submit_phase = None;
-                    app.modals.submit_result_banner = None;
-                }
+                app.close_active_modal();
                 ctx.request_repaint();
             }
             return;
         }
         let (tool, tab) = self.owner;
         // target/cpp-ref/src/app/MainWindow.cpp:256-268 and KaCaptureMapTool.cpp:379-391 keep the original editor owner.
-        if app.active_tool != tool
-            || app.active_tab != tab
-            || app.modal_window_open()
-            || app.modals.active.is_some()
-            || app.local_popup_or_dialog_open()
-            || app.app_popup_menu_open()
-            || app.ribbon.app_bar.address_popup_open
-        {
+        if app.canvas_owner_lost(tool, tab) {
             return;
         }
         if let Some(action) = self.action.filter(|action| ctx.input(|i| i.key_pressed(action.key()))) {
@@ -256,14 +261,7 @@ impl PendingCanvasInput {
             }
             ctx.request_repaint();
         }
-        if app.active_tool != tool
-            || app.active_tab != tab
-            || app.modal_window_open()
-            || app.modals.active.is_some()
-            || app.local_popup_or_dialog_open()
-            || app.app_popup_menu_open()
-            || app.ribbon.app_bar.address_popup_open
-        {
+        if app.canvas_owner_lost(tool, tab) {
             return;
         }
         if let Some(history) = self.history.filter(|history| ctx.input(|i| i.modifiers.ctrl && i.key_pressed(history.key()))) {

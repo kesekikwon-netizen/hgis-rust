@@ -94,11 +94,32 @@ fn read_ini(ini: &Path) -> IniFile {
     IniFile::read(ini).unwrap_or_default()
 }
 
+/// Returns true for UNC / network share paths (`//server/...` or `\\server\...`).
+#[must_use]
+pub fn is_unc_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    trimmed.starts_with("//") || trimmed.starts_with(r"\\")
+}
+
 /// `loadStored` (`RecentSurveys.cpp:143-170`) — 저장된 그대로(겹친 줄만 빼고), 파일은 보지 않는다.
 /// 읽지 못한 파일은 빈 목록(표시용). 쓰기 전에는 `stored_in` 으로 같은 읽기 결과를 쓴다.
 #[must_use]
 pub fn load_stored(ini: &Path) -> Vec<RecentSurvey> {
     stored_in(&read_ini(ini))
+}
+
+/// Returns persisted recent surveys for immediate frame-0 Home display without calling `exists()` or
+/// `stat()` on any entry; empty names fall back to `complete_base_name` while availability is
+/// refreshed asynchronously by the background Home probe (`S3-OPT`).
+#[must_use]
+pub fn load_stored_for_display(ini: &Path) -> Vec<RecentSurvey> {
+    let mut out = load_stored(ini);
+    for it in &mut out {
+        if it.name.is_empty() {
+            it.name = complete_base_name(&it.path);
+        }
+    }
+    out
 }
 
 fn stored_in(file: &IniFile) -> Vec<RecentSurvey> {
@@ -249,3 +270,20 @@ pub fn set_last_dir(ini: &Path, dir: &str) -> io::Result<()> {
 #[cfg(test)]
 #[path = "recent_surveys_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod opt_tests {
+    use super::{is_unc_path, load_stored_for_display};
+
+    #[test]
+    fn stored_for_display_fills_names_without_touching_disk_and_detects_unc() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ini = dir.path().join("ka-hgis.ini");
+        std::fs::write(&ini, "[RecentSurveys]\r\nitems=//server/share/site.gpkg\\t\\t9\r\n").expect("ini");
+        let items = load_stored_for_display(&ini);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "site");
+        assert!(items[0].available);
+        assert!(is_unc_path(&items[0].path) && is_unc_path(r"\\server\share\a.gpkg") && !is_unc_path("C:/a.gpkg"));
+    }
+}

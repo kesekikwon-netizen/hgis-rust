@@ -3,11 +3,35 @@
 //! `updateTopographicDirectory`(`MainWindowTopographic.cpp:90-100`), `KaStartPage::reload`
 //! (`KaStartPage.cpp:263-273`), 「목록에서 제거」(`MainWindow.cpp:1062-1066`).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
+use eframe::egui;
 use strata_storage::recent_surveys::{self, absolute_file_path, complete_base_name, RecentSurvey};
+use strata_storage::survey_facts::{lookup_with_fingerprint, probe_fast_metadata, Facts};
 
 use crate::app_state::StrataAppState;
+
+struct HomeProbeSlot {
+    cancel: Arc<AtomicBool>,
+    local_done: Arc<AtomicBool>,
+    rx: mpsc::Receiver<(String, bool, Facts)>,
+}
+
+struct MarkDoneOnDrop(Arc<AtomicBool>);
+impl Drop for MarkDoneOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+thread_local! {
+    static HOME_PROBES: RefCell<HashMap<PathBuf, HomeProbeSlot>> = RefCell::new(HashMap::new());
+}
 
 /// `QFileInfo(path).absolutePath()` — 앞으로 빗금, 드라이브 맨 위는 「C:/」.
 fn absolute_dir(path: &Path) -> String {
@@ -50,9 +74,21 @@ pub(crate) fn preferred_survey_dir_from(
 impl StrataAppState {
     /// 실행 파일이 사용자 설정 파일을 붙이고 목록을 읽는다(`main.rs`).
     pub(crate) fn attach_user_settings(&mut self, ini: Option<PathBuf>) {
+        self.cancel_home_probe();
         self.settings_ini = ini;
         self.reload_recent_surveys();
         self.reload_opacity_rails();
+    }
+
+    /// Non-blocking startup settings attach: displays stored recent surveys at frame 0 with zero
+    /// per-file filesystem stats, then refreshes availability and facts via `HomeProbe` (`S3-OPT`).
+    pub(crate) fn attach_user_settings_async(&mut self, ini: Option<PathBuf>, ctx: Option<egui::Context>) {
+        self.cancel_home_probe();
+        self.settings_ini = ini;
+        self.recent_surveys = self.settings_ini.as_deref().map(recent_surveys::load_stored_for_display).unwrap_or_default();
+        self.home_map.home_facts.clear();
+        self.reload_opacity_rails();
+        self.start_home_probe(ctx);
     }
 
     /// `--snap`(검증 캡처): 사용자 ini 는 읽기만 한다(지시 S0). `temp_dir` 에 사본을 만들어 붙이므로
@@ -65,13 +101,90 @@ impl StrataAppState {
                 Some(src) => std::fs::copy(&src, &copy).is_ok(),
                 None => !copy.exists() || std::fs::remove_file(&copy).is_ok(),
             };
+        if ready
+            && temp_dir == crate::snap_shot_run::snap_temp_dir()
+            && self.snap.as_ref().is_none_or(|s| !s.prefix.starts_with(temp_dir))
+        {
+            crate::shutdown_hub::ShutdownHub::global().register_scratch_dir(temp_dir.to_path_buf());
+        }
         self.attach_user_settings(ready.then_some(copy));
     }
 
     /// `KaStartPage::reload` — 없는 조사(USB 를 뺀 경우)도 회색으로 남긴다.
     pub(crate) fn reload_recent_surveys(&mut self) {
+        self.cancel_home_probe();
         self.recent_surveys = self.settings_ini.as_deref().map(recent_surveys::load_all).unwrap_or_default();
         self.refresh_home_facts();
+    }
+
+    fn start_home_probe(&self, ctx: Option<egui::Context>) {
+        let Some(ini) = self.settings_ini.clone() else { return };
+        let paths: Vec<String> = self.recent_surveys.iter().map(|it| it.path.clone()).collect();
+        self.cancel_home_probe();
+        if paths.is_empty() { return; }
+        let (cancel, local_done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let global_cancel = crate::shutdown_hub::ShutdownHub::global().cancel_flag();
+        let (tx, rx) = mpsc::channel();
+        let (cancel_bg, local_done_bg, ini_bg) = (Arc::clone(&cancel), Arc::clone(&local_done), ini.clone());
+        let spawned = std::thread::Builder::new().name("home-recent-probe".to_owned()).spawn(move || {
+            let _done_guard = MarkDoneOnDrop(Arc::clone(&local_done_bg));
+            let stopped = || cancel_bg.load(Ordering::Acquire) || global_cancel.load(Ordering::Acquire);
+            let file = strata_storage::qt_ini::IniFile::read(&ini_bg).ok();
+            let (remote, local): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| recent_surveys::is_unc_path(p));
+            for batch_is_local in [true, false] {
+                for path in if batch_is_local { &local } else { &remote } {
+                    if stopped() { return; }
+                    let meta = probe_fast_metadata(path);
+                    let facts = file.as_ref().map_or_else(Facts::default, |f| lookup_with_fingerprint(f, path, meta.map(|m| (m.size, m.mtime_ms))));
+                    if tx.send((path.clone(), meta.is_some(), facts)).is_err() { return; }
+                    if let Some(wake) = &ctx { wake.request_repaint(); }
+                }
+                if batch_is_local { local_done_bg.store(true, Ordering::Release); }
+            }
+        });
+        if spawned.is_ok() {
+            HOME_PROBES.with(|slots| { slots.borrow_mut().insert(ini, HomeProbeSlot { cancel, local_done, rx }); });
+        }
+    }
+
+    pub(crate) fn cancel_home_probe(&self) {
+        let Some(ini) = self.settings_ini.as_deref() else { return };
+        HOME_PROBES.with(|slots| {
+            if let Some(slot) = slots.borrow_mut().remove(ini) { slot.cancel.store(true, Ordering::Release); }
+        });
+    }
+
+    pub(crate) fn home_probe_active(&self) -> bool {
+        let Some(ini) = self.settings_ini.as_deref() else { return false };
+        HOME_PROBES.with(|slots| slots.borrow().get(ini).is_some_and(|s| !s.local_done.load(Ordering::Acquire)))
+    }
+
+    pub(crate) fn poll_home_probe(&mut self, ctx: &egui::Context) {
+        let Some(ini) = self.settings_ini.clone() else { return };
+        let (mut updates, mut done, mut active) = (Vec::new(), false, false);
+        HOME_PROBES.with(|slots| {
+            let mut map = slots.borrow_mut();
+            let Some(slot) = map.get(&ini) else { return };
+            active = true;
+            loop {
+                match slot.rx.try_recv() {
+                    Ok(msg) => updates.push(msg),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => { done = true; break; }
+                }
+            }
+            if done { map.remove(&ini); }
+        });
+        if !active { return; }
+        let mut changed = false;
+        for (path, available, facts) in updates {
+            if let Some(item) = self.recent_surveys.iter_mut().find(|it| recent_surveys::same_path(&it.path, &path)) {
+                item.available = available;
+                self.home_map.home_facts.insert(item.path.clone(), facts);
+                changed = true;
+            }
+        }
+        if changed { ctx.request_repaint(); } else if !done { ctx.request_repaint_after(Duration::from_millis(50)); }
     }
 
     /// 「이어서 작업」 — 지금 열 수 있는 첫 조사.
@@ -144,7 +257,7 @@ impl StrataAppState {
             .as_deref()
             .and_then(recent_surveys::topographic_folder)
             .map(PathBuf::from)
-            .or_else(crate::user_settings::documents_path)
+            .or_else(crate::survey_folder::documents_path)
     }
 
     /// `openRecentSurvey` — 홈 목록 줄·「이어서 열기」. 없는 조사는 알리고 목록에 그대로 둔다

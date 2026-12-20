@@ -13,9 +13,20 @@ use crate::recent_surveys::normalized_path;
 
 const SECTION: &str = "RecentSurveys";
 const ORDER: &str = "factsOrder";
+const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 /// SurveyFacts.h:34-35.
 pub const MAX_ENTRIES: usize = 24;
 pub const MAX_PROBES: usize = 12;
+
+/// Phase-1 fast metadata probed from a single stat + 100-byte header read without opening SQLite
+/// or GDAL (`S3-OPT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FastSurveyMeta {
+    pub size: i64,
+    pub mtime_ms: i64,
+    pub is_sqlite: bool,
+    pub is_gpkg_header: bool,
+}
 
 /// `SurveyFacts::Facts` — 모르면 -1·0.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +77,33 @@ pub fn fingerprint(path: &str) -> Option<(i64, i64)> {
     let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
     let ms = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
     Some((i64::try_from(meta.len()).ok()?, i64::try_from(ms).ok()?))
+}
+
+/// Phase-1 fast metadata probe: single file stat + 100-byte SQLite/GeoPackage header check without
+/// opening SQLite or GDAL (`S3-OPT`). Falls back to stat-only if read access is temporarily denied.
+#[must_use]
+pub fn probe_fast_metadata(path: &str) -> Option<FastSurveyMeta> {
+    if path.trim().is_empty() { return None; }
+    match std::fs::File::open(path) {
+        Ok(mut file) => {
+            let meta = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            let ms = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+            let (size, mtime_ms) = (i64::try_from(meta.len()).ok()?, i64::try_from(ms).ok()?);
+            let (mut hdr, mut read) = ([0u8; 100], 0usize);
+            while read < hdr.len() {
+                match std::io::Read::read(&mut file, &mut hdr[read..]) {
+                    Ok(0) => break,
+                    Ok(n) => read += n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let is_sqlite = read >= SQLITE_MAGIC.len() && &hdr[..16] == SQLITE_MAGIC;
+            let is_gpkg_header = is_sqlite && read >= 72 && matches!(&hdr[68..72], b"GPKG" | b"GP10" | b"GP11");
+            Some(FastSurveyMeta { size, mtime_ms, is_sqlite, is_gpkg_header })
+        }
+        Err(_) => fingerprint(path).map(|(size, mtime_ms)| FastSurveyMeta { size, mtime_ms, is_sqlite: false, is_gpkg_header: false }),
+    }
 }
 
 fn entry_key(key: &str) -> String {
@@ -139,11 +177,35 @@ pub fn lookup(ini: &Path, path: &str) -> Facts {
     lookup_in(&file, path)
 }
 
-/// 여러 조사의 사실을 ini 를 한 번 읽어(홈 목록).
+/// 여러 조사의 사실을 ini 를 한 번 읽어(홈 목록). UNC 경로는 UI 스레드 차단을 막기 위해 건너뛴다.
 #[must_use]
 pub fn lookup_all(ini: &Path, paths: &[String]) -> Vec<Facts> {
     let file = IniFile::read(ini).ok();
-    paths.iter().map(|p| file.as_ref().map_or_else(Facts::default, |f| lookup_in(f, p))).collect()
+    paths
+        .iter()
+        .map(|p| {
+            if crate::recent_surveys::is_unc_path(p) {
+                Facts::default()
+            } else {
+                file.as_ref().map_or_else(Facts::default, |f| lookup_in(f, p))
+            }
+        })
+        .collect()
+}
+
+/// Validates cached facts in an already-parsed `IniFile` against a pre-captured `(size, mtime_ms)`
+/// fingerprint, avoiding duplicate `IniFile::read` and `stat` syscalls during background probing.
+#[must_use]
+pub fn lookup_with_fingerprint(file: &IniFile, path: &str, fp: Option<(i64, i64)>) -> Facts {
+    match (read_record(file, &key_for(path)), fp) {
+        (Some((size, mtime, mut facts)), Some((cur_size, cur_mtime)))
+            if size == cur_size && mtime == cur_mtime =>
+        {
+            facts.known = true;
+            facts
+        }
+        _ => Facts::default(),
+    }
 }
 
 pub(crate) fn lookup_in(file: &IniFile, path: &str) -> Facts {
@@ -207,3 +269,27 @@ pub fn check_text(facts: &Facts) -> String {
 #[cfg(test)]
 #[path = "survey_facts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod opt_tests {
+    use super::{lookup_with_fingerprint, probe_fast_metadata, remember_counts};
+
+    #[test]
+    fn fast_metadata_detects_gpkg_header_and_validates_cached_facts() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gpkg = dir.path().join("probe.gpkg");
+        let mut hdr = [0u8; 100];
+        hdr[..16].copy_from_slice(b"SQLite format 3\0");
+        hdr[68..72].copy_from_slice(b"GPKG");
+        std::fs::write(&gpkg, hdr).expect("gpkg");
+        let path = gpkg.to_string_lossy().into_owned();
+        let meta = probe_fast_metadata(&path).expect("meta");
+        assert!(meta.is_sqlite && meta.is_gpkg_header && meta.size == 100);
+        let ini = dir.path().join("ka-hgis.ini");
+        remember_counts(&ini, &path, 2, 5, "EPSG:5187").expect("remember");
+        let file = crate::qt_ini::IniFile::read(&ini).expect("read");
+        let facts = lookup_with_fingerprint(&file, &path, Some((meta.size, meta.mtime_ms)));
+        assert!(facts.known && facts.areas == 2 && facts.features == 5);
+        assert!(probe_fast_metadata("").is_none());
+    }
+}

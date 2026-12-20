@@ -1,16 +1,68 @@
+use std::sync::{Arc, Once, OnceLock};
+
 use eframe::egui;
 use strata_types::theme_tokens::ThemeTokens;
 
 #[path = "ui_colors.rs"]
 pub mod ui_colors;
 
+static REGULAR_BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+static BOLD_BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+static BOLD_PRELOAD: Once = Once::new();
+
+fn cached_regular_font() -> Option<Arc<egui::FontData>> {
+    let bytes = REGULAR_BYTES.get_or_init(|| {
+        [r"C:\Windows\Fonts\malgun.ttf", r"C:\Windows\Fonts\NanumGothic.ttf", "data/fonts/NotoSansKR-Regular.ttf"]
+            .into_iter()
+            .find_map(|path| std::fs::read(path).ok())
+    });
+    bytes.as_deref().map(|b| Arc::new(egui::FontData::from_static(b)))
+}
+
+fn init_bold_font() -> Option<Arc<egui::FontData>> {
+    let bytes = BOLD_BYTES.get_or_init(|| std::fs::read(r"C:\Windows\Fonts\malgunbd.ttf").ok());
+    bytes.as_deref().map(|b| Arc::new(egui::FontData::from_static(b)))
+}
+
+fn bold_applied_id() -> egui::Id {
+    egui::Id::new("ka_bold_font_applied")
+}
+
 pub fn configure_korean_fonts_and_theme(ctx: &egui::Context, tokens: &ThemeTokens) {
     // Follow OS DPI scaling while locking egui and the native title bar to the single
     // Ash-Gold dark theme (`Strata_잿빛_황금_단일테마_전환_계획서.md` §4 THEME-1).
     ctx.set_theme(egui::Theme::Dark);
     ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
-    ctx.set_fonts(font_definitions());
+    // S3-OPT: install cached regular font immediately; preload 10 MB malgunbd.ttf off the UI thread.
+    let bold = BOLD_BYTES.get().and_then(Option::as_deref).map(|b| Arc::new(egui::FontData::from_static(b)));
+    ctx.set_fonts(build_font_definitions(bold));
+    if BOLD_BYTES.get().is_some() {
+        ctx.data_mut(|d| d.insert_temp(bold_applied_id(), true));
+    } else {
+        let wake = ctx.clone();
+        BOLD_PRELOAD.call_once(|| {
+            let _ = std::thread::Builder::new().name("font-bold-preload".to_owned()).spawn(move || {
+                if !crate::shutdown_hub::ShutdownHub::global().is_cancelled() {
+                    let _ = init_bold_font();
+                    wake.request_repaint();
+                }
+            });
+        });
+    }
     apply_theme_tokens(ctx, tokens);
+}
+
+/// Installs the background-preloaded Malgun Gothic Bold map-label face once ready (`S3-OPT`).
+pub(crate) fn poll_deferred_bold_font(ctx: &egui::Context) {
+    if ctx.data(|d| d.get_temp::<bool>(bold_applied_id())) == Some(true) {
+        return;
+    }
+    let Some(slot) = BOLD_BYTES.get() else { return };
+    ctx.data_mut(|d| d.insert_temp(bold_applied_id(), true));
+    if let Some(bytes) = slot.as_deref() {
+        ctx.set_fonts(build_font_definitions(Some(Arc::new(egui::FontData::from_static(bytes)))));
+        ctx.request_repaint();
+    }
 }
 
 /// C++ `QFont("Malgun Gothic")` on the sheet (`LayoutService.cpp:394`).
@@ -19,47 +71,32 @@ pub const LAYOUT_FONT_FAMILY: &str = "Malgun Gothic";
 /// The sheet's letters: Malgun Gothic when that face is registered, otherwise the proportional face.
 pub fn layout_font(ctx: &egui::Context, size: f32) -> egui::FontId {
     let named = egui::FontFamily::Name(LAYOUT_FONT_FAMILY.into());
-    let family = if ctx.fonts(|fonts| fonts.families().contains(&named)) {
-        named
-    } else {
-        egui::FontFamily::Proportional
-    };
+    let family = if ctx.fonts(|fonts| fonts.families().contains(&named)) { named } else { egui::FontFamily::Proportional };
     egui::FontId::new(size, family)
 }
 
 /// The fonts of the app: Malgun Gothic first, and its bold face for the letters on the map.
+/// Headless sheet/GeoTIFF renderers call this directly and always get the cached bold face.
 pub fn font_definitions() -> egui::FontDefinitions {
+    build_font_definitions(init_bold_font())
+}
+
+fn build_font_definitions(bold: Option<Arc<egui::FontData>>) -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    let candidate_paths = [
-        r"C:\Windows\Fonts\malgun.ttf",
-        r"C:\Windows\Fonts\NanumGothic.ttf",
-        "data/fonts/NotoSansKR-Regular.ttf",
-    ];
-    for path in candidate_paths {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "korean_sys".to_owned(),
-                egui::FontData::from_owned(bytes).into(),
-            );
-            if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-                fam.insert(0, "korean_sys".to_owned());
-            }
-            if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-                fam.push("korean_sys".to_owned());
-            }
-            // Layout letters name the face, the same string C++ passes to QFont
-            // (`LayoutService.cpp:394`). Proportional stays the fallback when the file is absent.
-            fonts.families.insert(
-                egui::FontFamily::Name(LAYOUT_FONT_FAMILY.into()),
-                vec!["korean_sys".to_owned()],
-            );
-            break;
+    if let Some(regular) = cached_regular_font() {
+        fonts.font_data.insert("korean_sys".to_owned(), regular);
+        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            fam.insert(0, "korean_sys".to_owned());
         }
+        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            fam.push("korean_sys".to_owned());
+        }
+        // Layout letters name the face, the same string C++ passes to QFont (`LayoutService.cpp:394`).
+        fonts.families.insert(egui::FontFamily::Name(LAYOUT_FONT_FAMILY.into()), vec!["korean_sys".to_owned()]);
     }
-    // 지도 라벨: C++ LabelOps 는 맑은 고딕 굵게(`LabelOps.cpp:33-35`). 파일이 없으면 등록하지 않고
-    // 그리는 쪽이 기본 글꼴을 쓴다.
-    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\malgunbd.ttf") {
-        fonts.font_data.insert("korean_bold".to_owned(), egui::FontData::from_owned(bytes).into());
+    // 지도 라벨: C++ LabelOps 는 맑은 고딕 굵게(`LabelOps.cpp:33-35`).
+    if let Some(bold_data) = bold {
+        fonts.font_data.insert("korean_bold".to_owned(), bold_data);
         let mut family = vec!["korean_bold".to_owned()];
         family.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
         fonts.families.insert(egui::FontFamily::Name(crate::gui_tab_map::LABEL_FONT_FAMILY.into()), family);

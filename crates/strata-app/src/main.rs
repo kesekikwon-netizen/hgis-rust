@@ -130,7 +130,7 @@ fn main() {
                 state.snap = Some(snap_shot::SnapRequest::parse(&dir, &snap_steps));
                 state.attach_user_settings_for_snap(ini, &snap_shot_run::snap_temp_dir());
             } else {
-                state.attach_user_settings(ini);
+                state.attach_user_settings_async(ini, Some(cc.egui_ctx.clone()));
                 state.load_rust_startup_settings();
             }
             Ok(Box::new(state))
@@ -196,6 +196,7 @@ mod topo_download;
 mod diag_layout;
 mod snap_shot;
 mod snap_shot_run;
+mod shutdown_hub;
 mod cad_crs_stated;
 mod cad_crs_notice;
 mod dlg_cad_import_notice;
