@@ -1,8 +1,8 @@
-//! Semantic Ash-Gold UI colors, typography scale, corner radii, and icon sizes.
+//! Semantic Ash-Gold UI colors, active-window frame helpers, typography scale,
+//! corner radii, and icon sizes.
 //!
-//! All colors derive from `strata_types::theme_tokens::ThemeTokens::ash_gold()`
-//! (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2–§3) so UI chrome modules share
-//! one source of truth instead of raw `Color32::from_rgb(...)` literals.
+//! All colors derive strictly from `strata_types::theme_tokens::ThemeTokens::ash_gold()`
+//! (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2–§3) with zero hardcoded raw RGB literals.
 
 use eframe::egui::{self, Color32};
 use strata_types::theme_tokens::ThemeTokens;
@@ -38,14 +38,15 @@ pub const fn border() -> Color32 { opaque(ASH.border) }
 #[must_use]
 pub const fn border_strong() -> Color32 { opaque(ASH.border_strong) }
 #[must_use]
+pub const fn border_hover() -> Color32 { opaque(ASH.border_hover) }
+#[must_use]
 pub const fn ink() -> Color32 { opaque(ASH.ink) }
 #[must_use]
 pub const fn ink_muted() -> Color32 { opaque(ASH.ink_muted) }
 #[must_use]
 pub const fn ink_disabled() -> Color32 { opaque(ASH.ink_disabled) }
-/// Resting ribbon/drawing toolbar icon stroke (`#D2D3DB`, §3).
 #[must_use]
-pub const fn glyph_idle() -> Color32 { Color32::from_rgb(0xD2, 0xD3, 0xDB) }
+pub const fn glyph_idle() -> Color32 { opaque(ASH.glyph_idle) }
 #[must_use]
 pub const fn gold_solid() -> Color32 { opaque(ASH.primary) }
 #[must_use]
@@ -71,7 +72,28 @@ pub const fn danger() -> Color32 { opaque(ASH.danger) }
 #[must_use]
 pub const fn danger_bg() -> Color32 { opaque(ASH.danger_surface) }
 
-// Modular typography scale (logical pt at 1.0x zoom, Hangul baseline harmonized).
+/// Translucent gold highlight for text/widget selection over `surface` (`#131317`).
+/// Composites to `#4D3F26` (1.81:1 over `surface`, 9.15:1 WCAG AAA for `ink`).
+#[must_use]
+pub fn selection_fill() -> Color32 {
+    Color32::from_rgba_unmultiplied(ASH.primary[0], ASH.primary[1], ASH.primary[2], 76)
+}
+
+/// Active/pressed modal, popup, and floating rail outline (`1.5px #E8C16A`, §3).
+#[must_use]
+pub fn active_window_stroke() -> egui::Stroke {
+    egui::Stroke::new(1.5, gold_bright())
+}
+
+/// Window frame with the `1.5px` gold active highlight for modals, active popups,
+/// and pressed floating rails (`egui-0.31.1/src/containers/frame.rs:197`).
+pub fn active_window_frame(style: &egui::Style) -> egui::Frame {
+    egui::Frame::window(style).stroke(active_window_stroke())
+}
+
+// Pure logical modular typography scale (pt at 1.0x zoom).
+// Large-text magnification is applied globally via `gui_shell::update`'s
+// `ctx.set_zoom_factor(1.15)` so callers never multiply points manually.
 pub const TYPE_KEY: f32 = 10.0;
 pub const TYPE_CAPTION: f32 = 11.0;
 pub const TYPE_LABEL: f32 = 12.0;
@@ -79,32 +101,6 @@ pub const TYPE_BODY: f32 = 13.0;
 pub const TYPE_LEAD: f32 = 15.0;
 pub const TYPE_HEADING: f32 = 20.0;
 pub const TYPE_TITLE: f32 = 28.0;
-
-/// Large-text multiplier matching `gui_shell::update`'s `zoom_factor(1.15)` (§1.2).
-pub const LARGE_TEXT_SCALE: f32 = 1.15;
-
-/// Pure point scaling for large-text mode.
-///
-/// Inside normal egui frames where `gui_shell::update` already sets
-/// `ctx.set_zoom_factor(1.15)`, prefer `egui::TextStyle` or `ui_font_pt`
-/// to avoid double-scaling.
-#[must_use]
-pub const fn scaled(pt: f32, large_text: bool) -> f32 {
-    if large_text { pt * LARGE_TEXT_SCALE } else { pt }
-}
-
-/// Logical egui font size in points that avoids double-scaling when
-/// `ctx.zoom_factor()` is already elevated by large-font mode.
-#[must_use]
-pub fn ui_font_pt(ctx: &egui::Context, pt: f32, large_text: bool) -> f32 {
-    let target = scaled(pt, large_text);
-    let zoom = ctx.zoom_factor();
-    if large_text && zoom > 1.001 {
-        target / zoom
-    } else {
-        target
-    }
-}
 
 // Corner radius rhythm (logical px).
 pub const RADIUS_PAPER: f32 = 0.0;

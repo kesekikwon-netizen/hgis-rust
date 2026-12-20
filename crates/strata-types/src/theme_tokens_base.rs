@@ -45,8 +45,8 @@ impl ColorTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ThemeTokens {
-    #[serde(default = "default_abyss")]
     pub abyss: [u8; 4],
     pub accent: [u8; 4],
     pub accent_hover: [u8; 4],
@@ -68,6 +68,7 @@ pub struct ThemeTokens {
     pub chosen_fill: [u8; 4],
     pub border: [u8; 4],
     pub border_strong: [u8; 4],
+    pub border_hover: [u8; 4],
     pub danger: [u8; 4],
     pub danger_surface: [u8; 4],
     pub ok: [u8; 4],
@@ -79,15 +80,12 @@ pub struct ThemeTokens {
     pub tile: [u8; 4],
     pub tile_on: [u8; 4],
     pub glyph: [u8; 4],
+    pub glyph_idle: [u8; 4],
     pub glyph_on: [u8; 4],
 }
 
 pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
     [r, g, b, 0xFF]
-}
-
-const fn default_abyss() -> [u8; 4] {
-    rgb(0x0B, 0x0B, 0x0F)
 }
 
 /// Single locked Ash-Gold theme palette (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2).

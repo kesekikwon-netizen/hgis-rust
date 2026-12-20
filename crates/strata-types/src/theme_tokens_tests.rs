@@ -8,9 +8,9 @@ use crate::theme_tokens_base::{ColorTheme, ThemeTokens};
 
 /// Single Ash-Gold (`STRATA_ASH_GOLD`) palette RGB values and WCAG 2.1 contrast bounds.
 /// Bounds are derived from WCAG 2.1 sRGB relative luminance (`ThemeTokens::compute_wcag_contrast_ratio`):
-/// ink/surface ~16.60:1 (AAA), ink_muted/surface ~6.80:1 (AA+), primary_text/primary ~8.44:1 (AAA),
-/// accent/surface ~10.83:1 (AAA), ok/surface ~7.60:1 (AAA), warn/surface ~7.25:1 (AAA),
-/// danger/surface ~5.20:1 (AA).
+/// ink/surface 16.59:1 (AAA), ink_muted/surface 6.66:1 (AA+), primary_text/primary 8.53:1 (AAA),
+/// accent/surface 10.83:1 (AAA), ok/surface 7.30:1 (AAA), warn/surface 7.34:1 (AAA),
+/// danger/surface 5.53:1 (AA).
 #[test]
 fn ash_gold_tokens_satisfy_wcag_contrast_and_exact_palette() {
     let t = ThemeTokens::ash_gold();
@@ -26,8 +26,10 @@ fn ash_gold_tokens_satisfy_wcag_contrast_and_exact_palette() {
     assert_eq!(t.disabled_surface, [21, 21, 25, 255]);
     assert_eq!(t.border, [34, 34, 40, 255]);
     assert_eq!(t.border_strong, [46, 46, 55, 255]);
+    assert_eq!(t.border_hover, [62, 62, 75, 255]);
     assert_eq!(t.ink, [242, 242, 245, 255]);
     assert_eq!(t.glyph, [242, 242, 245, 255]);
+    assert_eq!(t.glyph_idle, [210, 211, 219, 255]);
     assert_eq!(t.ink_muted, [154, 154, 166, 255]);
     assert_eq!(t.ink_disabled, [102, 102, 114, 255]);
     assert_eq!(t.ok, [63, 185, 80, 255]);
@@ -97,6 +99,61 @@ fn display_options_default_keeps_paper_look_true_and_sound_quiet() {
     assert!(!opts.large_text);
     assert!(!opts.high_contrast);
     assert_eq!(opts.sound_level, SoundLevel::Quiet);
+}
+
+#[test]
+fn legacy_32_field_theme_tokens_and_partial_display_options_deserialize_with_ash_gold_defaults() {
+    // Legacy 32-field JSON missing newly added `abyss`, `border_hover`, and `glyph_idle`.
+    let legacy_json = r#"{
+        "accent": [181, 87, 58, 255],
+        "accent_hover": [164, 77, 50, 255],
+        "accent_deep": [143, 66, 41, 255],
+        "accent_wash": [244, 227, 218, 255],
+        "ink": [20, 20, 19, 255],
+        "ink_muted": [94, 93, 89, 255],
+        "ink_disabled": [105, 104, 98, 255],
+        "surface": [255, 255, 255, 255],
+        "desk": [245, 244, 237, 255],
+        "alt_row": [250, 249, 245, 255],
+        "stripe": [247, 246, 240, 255],
+        "hover": [245, 244, 237, 255],
+        "selected": [227, 218, 204, 255],
+        "pressed": [221, 216, 203, 255],
+        "disabled_surface": [240, 238, 230, 255],
+        "dialog_ground": [250, 249, 245, 255],
+        "chrome": [250, 249, 245, 255],
+        "chosen_fill": [227, 218, 204, 255],
+        "border": [222, 220, 209, 255],
+        "border_strong": [194, 192, 182, 255],
+        "danger": [163, 59, 59, 255],
+        "danger_surface": [243, 222, 218, 255],
+        "ok": [63, 107, 49, 255],
+        "success_surface": [230, 238, 221, 255],
+        "warn": [122, 90, 0, 255],
+        "warn_surface": [246, 236, 200, 255],
+        "primary": [181, 87, 58, 255],
+        "primary_text": [255, 255, 255, 255],
+        "tile": [240, 238, 230, 255],
+        "tile_on": [48, 48, 46, 255],
+        "glyph": [48, 48, 46, 255],
+        "glyph_on": [250, 249, 245, 255]
+    }"#;
+    let parsed: ThemeTokens =
+        serde_json::from_str(legacy_json).expect("legacy 32-field ThemeTokens must deserialize");
+    let ash = ThemeTokens::ash_gold();
+    assert_eq!(parsed.abyss, ash.abyss);
+    assert_eq!(parsed.border_hover, ash.border_hover);
+    assert_eq!(parsed.glyph_idle, ash.glyph_idle);
+    assert_eq!(parsed.accent, [181, 87, 58, 255]);
+
+    // Partial DisplayOptions JSON missing `paper_look` and `sound_level`.
+    let partial_opts: DisplayOptions =
+        serde_json::from_str(r#"{"large_text": true}"#).expect("partial DisplayOptions must deserialize");
+    assert!(partial_opts.large_text);
+    assert!(partial_opts.paper_look);
+    assert!(!partial_opts.high_contrast);
+    assert_eq!(partial_opts.color_theme, ColorTheme::Default);
+    assert_eq!(partial_opts.sound_level, SoundLevel::Quiet);
 }
 
 #[test]
