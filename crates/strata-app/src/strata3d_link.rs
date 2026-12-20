@@ -138,16 +138,22 @@ impl Strata3dUiState {
         }
     }
 
-    /// Polls with survey-change isolation: discards stale results if `current_survey` changed.
+    /// Polls with survey-change isolation: discards stale results and clears status if `current_survey` changed.
     pub fn poll_for_survey(&mut self, current_survey: Option<&Path>) -> bool {
         if self.busy && self.started_survey.as_deref() != current_survey {
-            self.cancel.store(true, Ordering::Release);
-            self.rx = None;
-            self.busy = false;
-            self.started_survey = None;
+            self.reset();
             return false;
         }
         self.poll()
+    }
+
+    /// Cancels any active bridge job and clears status on survey workspace reset.
+    pub fn reset(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.rx = None;
+        self.busy = false;
+        self.started_survey = None;
+        self.status.clear();
     }
 
     /// Starts `openAndEvaluate` off the UI thread (`KaStrata3dLink.cpp:45-64`).
