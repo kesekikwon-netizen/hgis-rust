@@ -29,7 +29,7 @@ impl Harness {
     }
     fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += 0.05;
-        let output = self.ctx.run(
+        let output = self.ctx.run_pass(
             RawInput {
                 time: Some(self.time),
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.size[0] as f32, self.size[1] as f32))),
@@ -38,9 +38,9 @@ impl Harness {
             },
             |ctx| {
                 let escape = self.app.handle_cpp_keyboard_shortcuts(ctx);
-                egui::CentralPanel::default().show(ctx, |ui| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                     self.app.render_cpp_left_layer_panel(ui, true);
-                });
+                }));
                 self.app.render_layer_set_question(ctx);
                 escape.apply(&mut self.app, ctx);
             },
@@ -54,7 +54,7 @@ impl Harness {
     }
     fn click(&mut self, title: &str) {
         let output = self.frame(vec![]);
-        let screen = self.ctx.screen_rect();
+        let screen = self.ctx.content_rect();
         let at = output
             .shapes
             .iter()
@@ -74,12 +74,12 @@ impl Harness {
                         _ => None,
                     })
                     .collect::<Vec<_>>();
-                panic!("actual action missing: {title}; question={} popup={} texts={texts:?}", self.app.layer_set_question_open(), self.ctx.memory(|m| m.any_popup_open()))
+                panic!("actual action missing: {title}; question={} popup={} texts={texts:?}", self.app.layer_set_question_open(), egui::Popup::is_any_open(&self.ctx))
             });
         self.click_at(at);
     }
     fn click_at(&mut self, at: Pos2) {
-        assert!(self.ctx.screen_rect().contains(at), "click outside the app");
+        assert!(self.ctx.content_rect().contains(at), "click outside the app");
         let press = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         self.frame(vec![Event::PointerMoved(at), press(true)]);
         self.frame(vec![press(false)]);
@@ -159,7 +159,7 @@ fn layer_sets_many_saved_choices_can_scroll_to_an_actual_pick_on_a_small_screen(
     h.app.left_layers.entries[0].visible = false;
     h.click("세트");
     let initial = h.frame(vec![]);
-    let screen = h.ctx.screen_rect();
+    let screen = h.ctx.content_rect();
     let anchor = initial
         .shapes
         .iter()
@@ -174,7 +174,7 @@ fn layer_sets_many_saved_choices_can_scroll_to_an_actual_pick_on_a_small_screen(
     let mut reached = false;
     for _ in 0..30 {
         let output =
-            h.frame(vec![Event::PointerMoved(anchor), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -240.0), modifiers: Default::default() }]);
+            h.frame(vec![Event::PointerMoved(anchor), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -240.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() }]);
         reached = output.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == "적용: set-099" => {
                 let rect = t.galley.rect.translate(t.pos.to_vec2());
@@ -222,10 +222,10 @@ fn layer_sets_button_opens_named_actions_without_fabricated_success() {
     let mut time = 0.0;
     let mut frame = |app: &mut StrataAppState, events| {
         time += 0.05;
-        ctx.run(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 app.paint_layer_card_header(ui, true);
-            });
+            }));
         })
     };
     for _ in 0..3 {

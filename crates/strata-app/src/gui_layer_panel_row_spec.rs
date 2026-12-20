@@ -261,7 +261,9 @@ mod tests {
         let dark = Color32::from_rgb(35, 35, 32);
         let purple = Color32::from_rgb(112, 36, 138);
         let muted = ui_colors::ink_muted();
-        let find = |rows: &[LayerRowSpec], key: &str| rows.iter().find(|r| r.key == key).expect("row");
+        fn find<'a>(rows: &'a [LayerRowSpec], key: &str) -> &'a LayerRowSpec {
+            rows.iter().find(|r| r.key == key).expect("row")
+        }
 
         let map_rows = layer_rows_for_context(&panel, dark, purple, false);
         assert!(!find(&map_rows, "vworld_satellite").off_context);

@@ -268,9 +268,9 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
     let Some(preview) = ui_state::get_csv_gcp() else { return };
     let mut choice: Option<Option<bool>> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(None);
     let heading = if preview.swap_suggested { "X·Y가 바뀐 것 같습니다.".to_owned() } else { format!("기준점 {}개를 읽었습니다.", preview.points.len()) };
-    egui::Modal::new(egui::Id::new("ka_more_menu_csv_gcp_modal"))
+    egui::Modal::new(egui::Id::unique("ka_more_menu_csv_gcp_modal"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(egui::Frame::window(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(360.0);
             ui.heading(heading);

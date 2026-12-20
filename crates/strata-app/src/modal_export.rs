@@ -152,7 +152,7 @@ pub(crate) fn cached_checklist_snapshot(app: &mut StrataAppState) -> Arc<Checkli
 }
 
 pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     // screen_rect is already in logical points, so dividing by the native
     // scale again shrank the modal on 150% displays (Task D5).
     let (vis_w, vis_h) = (full.width(), full.height());
@@ -167,7 +167,7 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
         ui.set_width(modal_w - 24.0);
         ui.set_max_width(modal_w - 24.0);

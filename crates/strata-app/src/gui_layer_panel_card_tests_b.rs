@@ -73,8 +73,8 @@ fn add_ref_geology(app: &mut StrataAppState) {
 
 fn run_card(ctx: &egui::Context, app: &mut StrataAppState, events: Vec<Event>) -> egui::FullOutput {
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
-    ctx.run(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_layer_display_settings(ui));
+    ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
     })
 }
 
@@ -125,7 +125,7 @@ fn interrupted_ref_vector_drag_and_hidden_layer_clear_stale_draft_without_commit
     app.right_inspector.selected_layer_key = Some("지질도(KIGAM 1:5만)".to_owned());
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, true);
-    let draft_id = egui::Id::new(DRAFT_ID_KEY);
+    let draft_id = egui::Id::unique(DRAFT_ID_KEY);
 
     // Case 1: stale draft left after panel collapse / tab switch clears on first non-drag frame without commit.
     ctx.data_mut(|d| d.insert_temp(draft_id, ("ref_geology".to_owned(), 19.0_f64)));
@@ -150,7 +150,7 @@ fn escape_during_ref_vector_drag_aborts_without_committing() {
     app.right_inspector.selected_layer_key = Some("지질도(KIGAM 1:5만)".to_owned());
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, true);
-    let draft_id = egui::Id::new(DRAFT_ID_KEY);
+    let draft_id = egui::Id::unique(DRAFT_ID_KEY);
 
     let out0 = run_card(&ctx, &mut app, vec![]);
     let drag_pos = find_pt_pos(&out0, "8.0 pt");

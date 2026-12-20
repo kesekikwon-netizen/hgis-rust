@@ -7,13 +7,14 @@ impl StrataAppState {
     pub(crate) fn paint_layer_set_menu(&mut self, ui: &mut egui::Ui) {
         crate::gui_shell::native_menu_button(ui, "세트 ▾", |ui| {
             ui.set_max_width(340.0);
-            let height = (ui.ctx().screen_rect().height() - 48.0).max(80.0);
+            let height = (ui.ctx().content_rect().height() - 48.0).max(80.0);
             ui.set_max_height(height);
-            egui::ScrollArea::vertical().id_salt("named_layer_set_menu").drag_to_scroll(false).max_height(height).show(ui, |ui| {
+            let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
+            egui::ScrollArea::vertical().id_salt("named_layer_set_menu").scroll_source(no_drag).max_height(height).show(ui, |ui| {
                 let save = ui.add(egui::Button::new("지금 켜진 레이어를 세트로 저장…"));
                 if save.clicked() {
                     self.layer_sets.question = Some(Question { request: Request::Name(format!("세트 {}", self.layer_set_names().len() + 1)), focus: true });
-                    ui.close_menu();
+                    ui.close();
                 }
                 let names = self.layer_set_names();
                 ui.separator();
@@ -26,7 +27,7 @@ impl StrataAppState {
                             if self.apply_layer_set(name) {
                                 self.show_status_message(format!("레이어 세트 「{name}」을 적용했습니다."));
                             }
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     // target/cpp-ref/src/app/KaDrawingLayerSets.cpp:95-105; owner monitor refinement keeps children in the same popup.
@@ -35,7 +36,7 @@ impl StrataAppState {
                             if ui.button(name).clicked() {
                                 self.layer_sets.remove_expanded = false;
                                 self.layer_sets.question = Some(Question { request: Request::Remove(name.clone()), focus: true });
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });
@@ -51,8 +52,8 @@ impl StrataAppState {
         let Some(mut question) = self.layer_sets.question.take() else { return };
         let (mut accept, mut cancel) = (false, false);
         let name_stage = matches!(&question.request, Request::Name(_));
-        let shown = egui::Modal::new(egui::Id::new("named_layer_set_question")).show(ctx, |ui| {
-            ui.set_width((ctx.screen_rect().width() - 64.0).min(400.0));
+        let shown = egui::Modal::new(egui::Id::unique("named_layer_set_question")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.0).min(400.0));
             ui.spacing_mut().interact_size.y = 30.0;
             ui.heading("레이어 세트");
             match &mut question.request {

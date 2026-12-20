@@ -9,7 +9,3 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-strata-types.workspace = true
-strata-geo.workspace = true
-strata-storage.workspace = true
-serde.workspace = true

@@ -35,7 +35,7 @@ pub(super) fn assert_hatch_hole_and_opacity(app: &mut StrataAppState) {
     for (zoom, opacity) in [(1.0, 1.0), (2.0, 0.4), (1.0, 0.0)] {
         app.left_layers.entries[0].opacity = opacity;
         let ctx = egui::Context::default();
-        let out = ctx.run(
+        let out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))),
                 ..Default::default()
@@ -44,7 +44,7 @@ pub(super) fn assert_hatch_hole_and_opacity(app: &mut StrataAppState) {
                 app.paint_survey_tables_in(
                     ctx,
                     &ctx.layer_painter(egui::LayerId::background()),
-                    ctx.screen_rect(),
+                    ctx.content_rect(),
                     &app.home_map.viewport,
                     zoom,
                 );
@@ -123,7 +123,7 @@ impl Harness {
 
     pub(super) fn frame(&mut self, events: Vec<Event>) -> Vec<egui::epaint::ClippedShape> {
         self.ctx
-            .run(
+            .run_pass(
                 RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 850.0))),
                     events,

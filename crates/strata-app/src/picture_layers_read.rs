@@ -56,7 +56,7 @@ pub(super) struct ReadPayload {
 
 pub(super) struct Reading {
     pub(super) want: Wanted,
-    pub(super) gen: u64,
+    pub(super) read_gen: u64,
     pub(super) brightness: i32,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) receive: Receiver<Result<Option<ReadPayload>, String>>,
@@ -230,7 +230,7 @@ impl PictureLayer {
         let Some(permit) = WorkerPermit::try_acquire(wake.clone()) else { return false };
         let (send, receive) = channel();
         let brightness = self.brightness;
-        let gen = self.cache.slots[slot].read_gen;
+        let read_gen = self.cache.slots[slot].read_gen;
         let need_overview = self.cache.slots[slot].overview.as_ref().is_none_or(|(_, _, b)| *b != brightness);
         let req = DecodeReq { file: self.file.clone(), full_size: self.size, want, known_paper: self.cache.paper_scan, raw_pixels: self.cache.raw_pixels, need_overview, brightness };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -241,13 +241,13 @@ impl PictureLayer {
             let _permit = permit;
             let _ = send.send(decode_window(&req, &worker_cancel));
         });
-        self.cache.slots[slot].reading = Some(Reading { want, gen, brightness, cancel, receive });
+        self.cache.slots[slot].reading = Some(Reading { want, read_gen, brightness, cancel, receive });
         true
     }
 
     pub(super) fn has_current_reading(&self, slot: usize) -> bool {
         let s = &self.cache.slots[slot];
-        s.reading.as_ref().is_some_and(|r| r.gen == s.read_gen && r.brightness == self.brightness)
+        s.reading.as_ref().is_some_and(|r| r.read_gen == s.read_gen && r.brightness == self.brightness)
     }
 
     pub(super) fn take_arrived(&mut self, slot: usize, ctx: &egui::Context) -> Option<String> {
@@ -255,11 +255,11 @@ impl PictureLayer {
         match reading.receive.try_recv() {
             Ok(Ok(Some(payload))) => {
                 let done = self.cache.slots[slot].reading.take()?;
-                if done.gen != self.cache.slots[slot].read_gen { return None; }
-                let tex = ctx.load_texture(format!("{}#s{slot}:{:?}@{}", self.key, done.want.window, done.gen), payload.image, TextureOptions::LINEAR);
+                if done.read_gen != self.cache.slots[slot].read_gen { return None; }
+                let tex = ctx.load_texture(format!("{}#s{slot}:{:?}@{}", self.key, done.want.window, done.read_gen), payload.image, TextureOptions::LINEAR);
                 let ov_want = overview_wanted(self.size);
                 if let Some((w, ov_img)) = payload.overview {
-                    let ov_tex = ctx.load_texture(format!("{}#s{slot}:ov@{}", self.key, done.gen), ov_img, TextureOptions::LINEAR);
+                    let ov_tex = ctx.load_texture(format!("{}#s{slot}:ov@{}", self.key, done.read_gen), ov_img, TextureOptions::LINEAR);
                     self.cache.slots[slot].overview = Some((w, ov_tex, done.brightness));
                 } else if done.want == ov_want {
                     self.cache.slots[slot].overview = Some((done.want, tex.clone(), done.brightness));
@@ -272,13 +272,13 @@ impl PictureLayer {
             Ok(Ok(None)) => { let _ = self.cache.slots[slot].reading.take(); }
             Ok(Err(why)) => {
                 let done = self.cache.slots[slot].reading.take()?;
-                if done.gen != self.cache.slots[slot].read_gen { return None; }
+                if done.read_gen != self.cache.slots[slot].read_gen { return None; }
                 self.cache.slots[slot].failed = Some(PictureFailure { key: self.key.clone(), file: self.file.clone(), message: why.clone() });
                 return Some(why);
             }
             Err(TryRecvError::Disconnected) => {
                 let done = self.cache.slots[slot].reading.take()?;
-                if done.gen != self.cache.slots[slot].read_gen { return None; }
+                if done.read_gen != self.cache.slots[slot].read_gen { return None; }
                 let msg = "왼쪽에 그림을 띄우지 못했습니다.".to_owned();
                 self.cache.slots[slot].failed = Some(PictureFailure { key: self.key.clone(), file: self.file.clone(), message: msg.clone() });
                 return Some(msg);

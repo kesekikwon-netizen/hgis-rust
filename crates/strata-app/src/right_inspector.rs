@@ -231,15 +231,15 @@ impl StrataAppState {
         if self.right_inspector.right_panel_collapsed {
             return;
         }
-        egui::SidePanel::right("ka_map_right_inspector")
+        egui::Panel::right("ka_map_right_inspector")
             .resizable(false)
-            .exact_width(crate::gui_tab_map::UX_MAP_RIGHT_WIDTH)
+            .exact_size(crate::gui_tab_map::UX_MAP_RIGHT_WIDTH)
             .frame(
                 egui::Frame::NONE
                     .fill(crate::gui_theme_fonts::ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
             self.render_ri_body(ui);
             });
     }

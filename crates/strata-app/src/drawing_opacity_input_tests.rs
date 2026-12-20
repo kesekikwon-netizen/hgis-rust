@@ -51,8 +51,8 @@ fn paint(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) -> e
         events,
         ..Default::default()
     };
-    ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
     })
 }
 

@@ -84,10 +84,10 @@ fn tick_and_saved_in_one_frame_delivers_only_saved_to_lazy_device() {
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0));
 
     let mut save_btn = Pos2::ZERO;
-    let _ = ctx.run(RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.run_pass(RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             save_btn = ui.button("저장").rect.center();
-        });
+        }));
         on_frame_end(ctx, &app);
     });
 
@@ -100,10 +100,10 @@ fn tick_and_saved_in_one_frame_delivers_only_saved_to_lazy_device() {
             modifiers: egui::Modifiers::NONE,
         },
     ];
-    let _ = ctx.run(RawInput { screen_rect: Some(screen), events: press, ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.run_pass(RawInput { screen_rect: Some(screen), events: press, ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let _ = ui.button("저장");
-        });
+        }));
         on_frame_end(ctx, &app);
     });
 
@@ -114,12 +114,12 @@ fn tick_and_saved_in_one_frame_delivers_only_saved_to_lazy_device() {
         pressed: false,
         modifiers: egui::Modifiers::NONE,
     }];
-    let _ = ctx.run(RawInput { screen_rect: Some(screen), events: release, ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.run_pass(RawInput { screen_rect: Some(screen), events: release, ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if ui.button("저장").clicked() {
                 let _ = app.write_survey_to(&gpkg);
             }
-        });
+        }));
         on_frame_end(ctx, &app);
     });
 

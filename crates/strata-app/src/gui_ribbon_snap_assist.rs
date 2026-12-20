@@ -13,7 +13,7 @@ impl StrataAppState {
             return;
         }
         let popup_pos = Pos2::new(assist_rect.left(), assist_rect.bottom() + 4.0);
-        let area_resp = egui::Area::new(ui.id().with("ka_snap_assist_menu"))
+        let area_resp = egui::Area::new(ui.scope_id().with("ka_snap_assist_menu"))
             .fixed_pos(popup_pos)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {

@@ -29,19 +29,19 @@ impl StrataAppState {
             self.render_cpp_right_inspector(ui);
         }
         if compact && !self.right_inspector.map_focused {
-            egui::TopBottomPanel::top("compact_map_panels").frame(egui::Frame::NONE).exact_height(36.0).show_inside(ui,|ui| {
+            egui::Panel::top("compact_map_panels").frame(egui::Frame::NONE).exact_size(36.0).show(ui,|ui| {
                 ui.horizontal(|ui| {
                     self.paint_compact_layer_menu(ui,false);
                     crate::gui_shell::native_menu_button(ui, "선택한 유구",|ui| {
                         ui.set_width(280.0);
-                        let height=(ui.ctx().screen_rect().height()-160.0).clamp(100.0,440.0);
+                        let height=(ui.ctx().content_rect().height()-160.0).clamp(100.0,440.0);
                         egui::ScrollArea::vertical().max_height(height).show(ui,|ui| self.render_ri_body(ui));
                     });
                 });
             });
         }
 
-        let win_w = ctx.screen_rect().width();
+        let win_w = ctx.content_rect().width();
         let avail_center_w = ui.available_width();
         let right_pad =
             if (1550.0..=1620.0).contains(&win_w) && avail_center_w > UX_MAP_CANVAS_WIDTH + 9.0 {
@@ -60,7 +60,7 @@ impl StrataAppState {
                         bottom: 0,
                     }),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
             let is_trench = self.modals.active == Some(ActiveModalDialog::TrenchGenerator)
                 || self.active_tool == MapToolKind::TrenchPlace;
             let is_measure = self.active_tool == MapToolKind::Measure;

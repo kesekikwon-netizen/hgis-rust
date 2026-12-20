@@ -81,12 +81,12 @@ pub(super) fn install_clock(app: &mut StrataAppState) -> Arc<Mutex<Instant>> {
 
 pub(super) fn run_frame(ctx: &egui::Context, rect: Rect, f: impl FnOnce(&egui::Context, &egui::Painter)) -> egui::FullOutput {
     let mut f = Some(f);
-    ctx.run(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if let Some(cb) = f.take() {
                 cb(ctx, &ui.painter_at(rect));
             }
-        });
+        }));
     })
 }
 
@@ -141,7 +141,7 @@ fn test_f1_no_reference_tile_is_asked_for_without_its_legend_row() {
     // The title merely counting as "visible" (the default for a title that was never set, or a stale mark of
     // an earlier survey) must not be enough.
     app.home_map.real_survey.layer_visible.insert("대동여지도".to_owned(), true);
-    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::new([1, 1], Color32::RED)));
+    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::filled([1, 1], Color32::RED)));
     assert!(asked.is_empty(), "{asked:?}");
     assert!(mesh_colours(&shapes).is_empty());
 }
@@ -240,7 +240,7 @@ fn test_f1_view_beyond_the_circle_asks_for_nothing() {
     let (mut app, rect) = map_app([centre[0] - 150_000.0, centre[1]], 30.0);
     draw_survey_area(&mut app, centre);
     add_old_map_and_look_at(&mut app, [centre[0] - 150_000.0, centre[1]], 30.0);
-    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::new([1, 1], Color32::RED)));
+    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::filled([1, 1], Color32::RED)));
     assert!(asked.is_empty(), "{asked:?}");
     assert!(mesh_colours(&shapes).is_empty());
 }

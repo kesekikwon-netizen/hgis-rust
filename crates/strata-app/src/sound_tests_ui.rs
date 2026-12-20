@@ -34,7 +34,7 @@ fn release_events(pos: Pos2) -> Vec<Event> {
 
 fn run_pass(ctx: &egui::Context, events: Vec<Event>, f: impl FnMut(&egui::Context)) -> FullOutput {
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0));
-    ctx.run(
+    ctx.run_pass(
         RawInput {
             screen_rect: Some(screen),
             events,
@@ -47,14 +47,14 @@ fn run_pass(ctx: &egui::Context, events: Vec<Event>, f: impl FnMut(&egui::Contex
 fn simulate_primary_click<F: FnMut(&mut egui::Ui)>(pos: Pos2, mut build_ui: F) -> bool {
     let ctx = egui::Context::default();
     let _ = run_pass(&ctx, Vec::new(), |ctx| {
-        egui::CentralPanel::default().show(ctx, &mut build_ui);
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, &mut build_ui));
     });
     let _ = run_pass(&ctx, press_events(pos), |ctx| {
-        egui::CentralPanel::default().show(ctx, &mut build_ui);
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, &mut build_ui));
     });
     let mut clicked = false;
     let _ = run_pass(&ctx, release_events(pos), |ctx| {
-        egui::CentralPanel::default().show(ctx, &mut build_ui);
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, &mut build_ui));
         clicked = frame_had_button_click(ctx);
     });
     clicked
@@ -121,10 +121,10 @@ fn central_hook_ignores_map_canvas_click_hover_typing_drag_and_scroll() {
     let ctx = egui::Context::default();
     let mut hover_pos = Pos2::ZERO;
     let _ = run_pass(&ctx, Vec::new(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             hover_pos = ui.button("저장").rect.center();
             let _ = ui.text_edit_singleline(&mut text);
-        });
+        }));
     });
     let mut hovered_tick = false;
     let _ = run_pass(
@@ -135,14 +135,16 @@ fn central_hook_ignores_map_canvas_click_hover_typing_drag_and_scroll() {
             Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Line,
                 delta: Vec2::new(0.0, -2.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: egui::Modifiers::NONE,
             },
         ],
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let _ = ui.button("저장");
                 let _ = ui.text_edit_singleline(&mut text);
-            });
+            }));
             hovered_tick = frame_had_button_click(ctx);
         },
     );
@@ -160,18 +162,18 @@ fn on_frame_end_records_button_tick_and_survey_saved_and_stays_silent_for_snap()
 
     let mut btn_center = Pos2::ZERO;
     let _ = run_pass(&ctx, Vec::new(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             btn_center = ui.button("단추").rect.center();
-        });
+        }));
         on_frame_end(ctx, &app);
     });
     assert!(rec.events().is_empty());
 
     for ev in [press_events(btn_center), release_events(btn_center)] {
         let _ = run_pass(&ctx, ev, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let _ = ui.button("단추");
-            });
+            }));
             on_frame_end(ctx, &app);
         });
     }
@@ -198,9 +200,9 @@ fn on_frame_end_records_button_tick_and_survey_saved_and_stays_silent_for_snap()
     ));
     for ev in [press_events(btn_center), release_events(btn_center)] {
         let _ = run_pass(&ctx, ev, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let _ = ui.button("단추");
-            });
+            }));
             on_frame_end(ctx, &app);
         });
     }

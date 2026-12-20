@@ -98,12 +98,12 @@ fn a_geotiff_goes_on_the_map_and_is_drawn() {
     let end = Instant::now() + Duration::from_secs(30);
     while app.pictures.layers[0].shown().is_none() && Instant::now() < end {
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), ..Default::default() };
-        let _ = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let rect = ui.max_rect();
                 app.home_map.viewport.screen_size_px = [f64::from(rect.width()), f64::from(rect.height())];
                 app.paint_picture_layers(ctx, &ui.painter_at(rect), rect);
-            });
+            }));
         });
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -206,12 +206,12 @@ fn drawing_sheet_paints_visible_georeferenced_picture_inside_map_frame() {
     let map_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
     let end = Instant::now() + Duration::from_secs(10);
     while app.pictures.layers[0].shown().is_none() && Instant::now() < end {
-        let _ = map_ctx.run(egui::RawInput { screen_rect: Some(map_rect), ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = map_ctx.run_pass(egui::RawInput { screen_rect: Some(map_rect), ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let r = ui.max_rect();
                 app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
                 app.paint_picture_layers(ctx, &ui.painter_at(r), r);
-            });
+            }));
         });
         std::thread::sleep(Duration::from_millis(10));
     }

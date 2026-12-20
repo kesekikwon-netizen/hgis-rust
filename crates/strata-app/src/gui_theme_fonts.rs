@@ -25,7 +25,7 @@ fn init_bold_font() -> Option<Arc<egui::FontData>> {
 }
 
 fn bold_applied_id() -> egui::Id {
-    egui::Id::new("ka_bold_font_applied")
+    egui::Id::unique("ka_bold_font_applied")
 }
 
 pub fn configure_korean_fonts_and_theme(ctx: &egui::Context, tokens: &ThemeTokens) {
@@ -192,7 +192,7 @@ mod tests {
         configure_korean_fonts_and_theme(&ctx, &ThemeTokens::ash_gold());
 
         assert_eq!(ctx.theme(), egui::Theme::Dark);
-        let style = ctx.style();
+        let style = ctx.global_style();
         let v = &style.visuals;
         assert!(v.dark_mode);
         assert_eq!(v.panel_fill, ui_colors::chrome());

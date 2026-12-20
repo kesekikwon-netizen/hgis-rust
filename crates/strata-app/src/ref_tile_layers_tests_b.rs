@@ -18,7 +18,7 @@ fn test_f1_row_opacity_tints_the_painted_tiles() {
     draw_survey_area(&mut app, centre);
     add_old_map_and_look_at(&mut app, centre, 30.0);
     assert!(app.layer_set_transparency("ref_daedongyeojido", 40));
-    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::new([1, 1], Color32::RED)));
+    let (asked, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::filled([1, 1], Color32::RED)));
     assert!(!asked.is_empty());
     let colours = mesh_colours(&shapes);
     assert!(!colours.is_empty(), "the answered tiles are painted");
@@ -141,9 +141,9 @@ fn test_f1_reference_tile_row_is_a_picture_in_the_legend_menu() {
 fn test_f1_trimming_one_kind_keeps_the_textures_of_the_other_kinds() {
     let ctx = egui::Context::default();
     let mut cache = crate::basemap_paint::TileTextureCache::default();
-    let _ = ctx.run(RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(RawInput::default(), |ctx| {
         for (kind, x) in [(TileKind::Satellite, 1), (TileKind::Satellite, 2), (TileKind::Daedongyeojido, 1), (TileKind::Daedongyeojido, 2)] {
-            let tex = ctx.load_texture(format!("{kind:?}{x}"), ColorImage::new([1, 1], Color32::RED), egui::TextureOptions::LINEAR);
+            let tex = ctx.load_texture(format!("{kind:?}{x}"), ColorImage::filled([1, 1], Color32::RED), egui::TextureOptions::LINEAR);
             cache.insert((kind, 10, x, 0), tex);
         }
     });
@@ -167,7 +167,7 @@ fn test_f1_opacity_rail_and_legend_menu_share_the_opacity_of_a_picture_row() {
 
     app.apply_rail_opacity("대동여지도", 0.3);
     assert!((opacity(&app, "ref_daedongyeojido") - 0.3).abs() < f32::EPSILON);
-    let (_, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::new([1, 1], Color32::RED)));
+    let (_, shapes) = paint_at_rest(&mut app, rect, Some(ColorImage::filled([1, 1], Color32::RED)));
     let want = Color32::WHITE.gamma_multiply(0.3);
     assert!(!mesh_colours(&shapes).is_empty() && mesh_colours(&shapes).iter().all(|c| *c == want));
 

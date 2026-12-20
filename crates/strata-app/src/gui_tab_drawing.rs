@@ -73,10 +73,10 @@ impl StrataAppState {
         // Snapshot focus before the inspector's text fields see a press on the card (`KaLayerOpacityRail.cpp:18-28`).
         self.remember_drawing_opacity_focus(ui.ctx());
         if ui.available_width() < 1100.0 {
-            eframe::egui::TopBottomPanel::top("drawing_compact_layers")
+            eframe::egui::Panel::top("drawing_compact_layers")
                 .frame(eframe::egui::Frame::NONE)
-                .exact_height(36.0)
-                .show_inside(ui, |ui| {
+                .exact_size(36.0)
+                .show(ui, |ui| {
                     let _drawing_ctx =
                         crate::gui_layer_panel::gui_layer_panel_row_spec::DrawingLayerContextGuard::enter();
                     self.paint_compact_layer_menu(ui, true);
@@ -87,7 +87,7 @@ impl StrataAppState {
             self.render_cpp_left_layer_panel(ui, true);
         }
         self.paint_drawing_right_panel(ui);
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             self.paint_drawing_sheet(ui);
         });
     }

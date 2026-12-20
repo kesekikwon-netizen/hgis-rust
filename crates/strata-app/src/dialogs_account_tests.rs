@@ -213,7 +213,7 @@ fn p1_1_esc_in_account_settings_and_modal_close_clear_pending_retry() {
         events: vec![esc],
         ..RawInput::default()
     };
-    let _ = ctx.run(raw, |ctx| {
+    let _ = ctx.run_pass(raw, |ctx| {
         crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
     });
     assert_eq!(app.modals.active, None, "Escape must close AccountSettings");

@@ -16,7 +16,7 @@ struct SectionSplitDialogState {
 }
 
 fn dialog_id() -> egui::Id {
-    egui::Id::new("ka_section_split_dialog")
+    egui::Id::unique("ka_section_split_dialog")
 }
 
 impl StrataAppState {
@@ -76,7 +76,7 @@ impl StrataAppState {
         let (mut run, mut cancel) = (false, false);
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new(SECTION_SPLIT_TITLE)
-            .id(egui::Id::new("ka_section_split_window"))
+            .id(egui::Id::unique("ka_section_split_window"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

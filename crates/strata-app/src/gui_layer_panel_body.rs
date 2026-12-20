@@ -7,8 +7,9 @@ impl StrataAppState {
     pub(crate) fn paint_compact_layer_menu(&mut self, ui: &mut egui::Ui, show_set_btn: bool) {
         crate::gui_shell::native_menu_button(ui, "레이어", |ui| {
             ui.set_width(340.0);
-            let height = (ui.ctx().screen_rect().height() - 160.0).clamp(100.0, 440.0);
-            egui::ScrollArea::vertical().id_salt("compact_layer_pane").drag_to_scroll(false).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+            let height = (ui.ctx().content_rect().height() - 160.0).clamp(100.0, 440.0);
+            let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
+            egui::ScrollArea::vertical().id_salt("compact_layer_pane").scroll_source(no_drag).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_height(UX_LAYER_CARD_HEIGHT + UX_FILE_DRAWER_HEIGHT + 8.0);
                 self.paint_layer_pane_body(ui, show_set_btn);
             });

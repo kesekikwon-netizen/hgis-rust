@@ -104,8 +104,8 @@ fn press_key(app: &mut StrataAppState, ctx: &egui::Context, key: egui::Key) {
         events: vec![event],
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 
@@ -218,8 +218,8 @@ fn a_clicked_row_takes_the_delete_key_and_a_press_on_the_map_takes_it_back() {
                 events: vec![event],
                 ..Default::default()
             };
-            let _ = ctx.run(raw, |ctx| {
-                let _ = app.render_workspace_egui(ctx);
+            let _ = ctx.run_pass(raw, |ctx| {
+                let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
             });
         }
     };

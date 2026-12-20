@@ -38,7 +38,7 @@ fn an_unsupported_file_reports_its_actual_error_in_the_explorer_footer() {
     app.activate_explorer_selection();
     assert_eq!(app.active_tab, MainTab::Home);
     let rendered = crate::test_mods::ui_snapshot_support::render([900, 600], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.render_home_tab_ui(ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_home_tab_ui(ui)));
     });
     assert!(rendered.texts().iter().any(|s| s.contains("선택한 파일을 지도 레이어로 열지 못했습니다")), "the file open error is hidden on the home tab");
 }
@@ -67,8 +67,8 @@ fn actual_row_selection_and_open_button_load_the_real_picture_without_changing_i
     let mut time = 0.0;
     let mut frame = |app: &mut StrataAppState, events: Vec<Event>| {
         time += 0.05;
-        ctx.run(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0))), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.render_home_tab_ui(ui));
+        ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0))), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_home_tab_ui(ui)));
         })
     };
     let position = |out: &egui::FullOutput, title: &str| {

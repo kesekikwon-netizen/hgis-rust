@@ -197,8 +197,8 @@ fn test_u1_ux_layout_spec_1600x900_skeleton_ribbon_and_3_column_split() {
         )),
         ..Default::default()
     };
-    let _ = ctx.run(raw_1600, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw_1600, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     let map_w_1600 = app.home_map.viewport.screen_size_px[0];
     assert!(
@@ -213,8 +213,8 @@ fn test_u1_ux_layout_spec_1600x900_skeleton_ribbon_and_3_column_split() {
         )),
         ..Default::default()
     };
-    let _ = ctx.run(raw_1920, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw_1920, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     let map_w_1920 = app.home_map.viewport.screen_size_px[0];
     assert!(
@@ -285,7 +285,7 @@ fn test_snap_run_closes_without_the_save_prompt() {
         let ctx = egui::Context::default();
         let mut raw = egui::RawInput::default();
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
-        let out = ctx.run(raw, |ctx| app.render_close_prompt(ctx));
+        let out = ctx.run_pass(raw, |ctx| app.render_close_prompt(ctx));
         assert_eq!(app.close_prompt_open, want_prompt, "snap = {snap}");
         let cancelled = out.viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::CancelClose));
         assert_eq!(cancelled, want_prompt, "snap = {snap}");

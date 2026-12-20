@@ -39,7 +39,7 @@ fn collect_texts(shapes: &[Shape], out: &mut Vec<String>) {
 
 fn run_frame(ctx: &egui::Context, time: f64, events: Vec<Event>, mut paint: impl FnMut(&egui::Context)) -> FrameOut {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0))), time: Some(time), events, ..RawInput::default() };
-    let out = ctx.run(raw, &mut paint);
+    let out = ctx.run_pass(raw, &mut paint);
     let mut texts = Vec::new();
     for cs in &out.shapes { collect_texts(std::slice::from_ref(&cs.shape), &mut texts); }
     let nodes = out.platform_output.accesskit_update.map_or_else(Vec::new, |u| {
@@ -52,7 +52,7 @@ fn run_frame(ctx: &egui::Context, time: f64, events: Vec<Event>, mut paint: impl
 }
 
 fn run_tab(app: &mut StrataAppState, ctx: &egui::Context, t: f64, events: Vec<Event>) -> FrameOut {
-    run_frame(ctx, t, events, |ctx| { egui::CentralPanel::default().show(ctx, |ui| app.render_terrain3d_tab_ui(ctx, ui)); })
+    run_frame(ctx, t, events, |ctx| { ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_terrain3d_tab_ui(ctx, ui))); })
 }
 
 fn wait_idle(app: &mut StrataAppState, ctx: &egui::Context, mut t: f64) -> FrameOut {
@@ -68,13 +68,13 @@ fn wait_idle(app: &mut StrataAppState, ctx: &egui::Context, mut t: f64) -> Frame
 
 fn click_workspace_btn(app: &mut StrataAppState, ctx: &egui::Context, base_t: f64, label: &str) -> FrameOut {
     let mut last = FrameOut::default();
-    for step in 0..3 { last = run_frame(ctx, base_t + f64::from(step) * 0.1, vec![], |ctx| { let _ = app.render_workspace_egui(ctx); }); }
+    for step in 0..3 { last = run_frame(ctx, base_t + f64::from(step) * 0.1, vec![], |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); }); }
     let at = last.nodes.iter().find(|(l, _, _)| l == label).and_then(|(_, _, b)| *b).expect("button bounds").center();
     let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::default() };
     for (dt, ev) in [(0.4, Event::PointerMoved(at)), (0.5, press(true)), (0.6, press(false))] {
-        let _ = run_frame(ctx, base_t + dt, vec![ev], |ctx| { let _ = app.render_workspace_egui(ctx); });
+        let _ = run_frame(ctx, base_t + dt, vec![ev], |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
     }
-    run_frame(ctx, base_t + 0.7, vec![], |ctx| { let _ = app.render_workspace_egui(ctx); })
+    run_frame(ctx, base_t + 0.7, vec![], |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); })
 }
 
 fn assert_plain_white_right_view(shapes: &[egui::epaint::ClippedShape]) {
@@ -139,7 +139,7 @@ fn empty_state_cpp_order_white_view_enabled_autofill_and_no_scene_guards() {
     // Drag/wheel over empty right view change nothing.
     let p = Pos2::new(760.0, 450.0);
     let _ = run_tab(&mut app, &ctx, 1.0, vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::default() }]);
-    let after = run_tab(&mut app, &ctx, 1.1, vec![Event::PointerMoved(Pos2::new(820.0, 490.0)), Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: Vec2::new(0.0, 3.0), modifiers: Modifiers::default() }]);
+    let after = run_tab(&mut app, &ctx, 1.1, vec![Event::PointerMoved(Pos2::new(820.0, 490.0)), Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: Vec2::new(0.0, 3.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::default() }]);
     assert_plain_white_right_view(&after.shapes);
 
     // No-scene save image and export sheet show exact C++ message and write nothing.
@@ -234,7 +234,7 @@ fn autofill_orbit_zoom_z_exag_export_and_survey_reset_work_end_to_end() {
     let _ = run_tab(&mut app, &ctx, 2.1, vec![Event::PointerMoved(Pos2::new(770.0, 460.0))]);
     let _ = run_tab(&mut app, &ctx, 2.2, vec![
         Event::PointerButton { pos: Pos2::new(770.0, 460.0), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::default() },
-        Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: Vec2::new(0.0, 2.0), modifiers: Modifiers::default() },
+        Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: Vec2::new(0.0, 2.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::default() },
     ]);
     app.terrain3d_z_exaggeration = 8.5;
     let _ = wait_idle(&mut app, &ctx, 2.4);

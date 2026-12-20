@@ -72,16 +72,16 @@ fn basemap_positive_brightness_overlay_only_covers_painted_tiles() {
     assert!(x1 > x0 || y1 > y0, "viewport must span multiple tiles so margins stay unloaded");
 
     // Preload ONLY one single tile (x0, y0) so the rest of the viewport is unloaded margin.
-    let tex = ctx.load_texture("one_tile", ColorImage::new([4, 4], Color32::GRAY), egui::TextureOptions::LINEAR);
+    let tex = ctx.load_texture("one_tile", ColorImage::filled([4, 4], Color32::GRAY), egui::TextureOptions::LINEAR);
     app.basemap_textures.insert((TileKind::Satellite, z, x0, y0), tex);
 
-    let out = ctx.run(
+    let out = ctx.run_pass(
         RawInput { screen_rect: Some(rect), time: Some(0.1), ..RawInput::default() },
         |ctx| {
-            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| {
                 let p = ui.painter_at(rect);
                 app.paint_basemap_layer_with(ctx, &p, rect, |_k, _key, _z, _x, _y| move || None);
-            });
+            }));
         },
     );
     assert_eq!(app.basemap_tiles_painted, 1, "exactly one tile should be painted");

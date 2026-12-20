@@ -99,18 +99,18 @@ pub(crate) fn render_vector_style(app: &mut StrataAppState, ctx: &egui::Context,
     };
     let before = (session.draft, session.mode);
     let (mut accept, mut cancel) = (false, false);
-    let frame = ui_colors::active_window_frame(&ctx.style())
+    let frame = ui_colors::active_window_frame(&ctx.global_style())
         .corner_radius(ui_colors::RADIUS_MODAL)
         .inner_margin(12);
-    let response = egui::Modal::new(egui::Id::new("ka_vector_style"))
+    let response = egui::Modal::new(egui::Id::unique("ka_vector_style"))
         .frame(frame)
         .show(ctx, |ui| {
-            ui.set_width((ctx.screen_rect().width() - 60.0).clamp(200.0, 400.0));
+            ui.set_width((ctx.content_rect().width() - 60.0).clamp(200.0, 400.0));
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             render_strata_modal_header(ui, "도형 색", open);
             ui.label(egui::RichText::new(&session.title).size(12.5).color(ui_colors::ink_muted()));
             egui::ScrollArea::vertical()
-                .max_height((ctx.screen_rect().height() - 190.0).max(100.0))
+                .max_height((ctx.content_rect().height() - 190.0).max(100.0))
                 .show(ui, |ui| {
                     let s = &mut session.draft;
                     if session.kind != GeomKind::Line {

@@ -3,10 +3,10 @@ use eframe::egui::{self, Event, InnerResponse, Key, Ui, UiKind, WidgetText};
 
 pub(crate) fn menu_button<R>(ui: &mut Ui, title: impl Into<WidgetText>, contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<Option<R>> {
     let root = !ui.stack().contained_in(UiKind::Menu);
-    let was_open = root && egui::menu::BarState::load(ui.ctx(), ui.id()).is_some();
-    let response = ui.menu_button(title, contents);
-    // egui0.31.1 menu.rs:379-390 closes before rendering; a child must leave Escape for that root.
-    if root && (was_open || response.response.clicked()) {
+    let was_open = root && egui::Popup::is_any_open(ui.ctx());
+    let response = ui.menu_button(title.into(), contents);
+    // egui0.37.0 menu.rs/popup.rs closes on Escape; a child must leave Escape for that root.
+    if root && (was_open || response.response.clicked() || response.inner.is_some()) {
         consume_canvas_keys(ui);
     }
     response
@@ -19,8 +19,13 @@ pub(crate) fn popup_below_widget<R>(
     close_behavior: egui::PopupCloseBehavior,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    let inner = egui::popup::popup_below_widget(ui, popup_id, response, close_behavior, contents);
-    // target/cpp-ref/src/app/KaSnapSettingsWidget.cpp:24-28; egui0.31.1 popup.rs closes after the rendered body.
+    let inner = egui::Popup::from_response(response)
+        .id(popup_id)
+        .open_memory(None)
+        .close_behavior(close_behavior)
+        .show(contents)
+        .map(|r| r.inner);
+    // target/cpp-ref/src/app/KaSnapSettingsWidget.cpp:24-28; keep Escape/Enter/Delete/Ctrl+Z off canvas.
     if inner.is_some() {
         consume_canvas_keys(ui);
     }

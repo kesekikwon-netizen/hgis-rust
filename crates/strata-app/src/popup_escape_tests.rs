@@ -54,8 +54,8 @@ fn popup_escape_on_native_menu_click_release_keeps_capture() {
 #[test]
 fn popup_escape_stale_stock_popup_id_does_not_block_canvas_cancel() {
     let mut h = Harness::drawing();
-    h.ctx.memory_mut(|memory| memory.open_popup(egui::Id::new("orphan_combo_after_closed_dialog")));
-    assert!(h.ctx.memory(|memory| memory.any_popup_open()));
+    egui::Popup::open_id(&h.ctx, egui::Id::unique("orphan_combo_after_closed_dialog"));
+    assert!(egui::Popup::is_any_open(&h.ctx));
     h.escape();
     assert!(h.app.draw_sketch.points.is_empty(), "orphan stock popup id blocked real canvas cancellation");
 }

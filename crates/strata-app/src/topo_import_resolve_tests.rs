@@ -147,7 +147,7 @@ fn closing_topographic_modal_cancels_active_scan() {
     crate::dialogs_modal::cancel_topo_import_modal_jobs(&mut app);
     assert!(!app.modals.topo_scan_running(), "closing TopographicImport modal must cancel active scan");
     let ctx = eframe::egui::Context::default();
-    let _ = ctx.run(eframe::egui::RawInput::default(), |ctx| {
+    let _ = ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
         render_active_modal_dialogs(&mut app, ctx);
     });
 }

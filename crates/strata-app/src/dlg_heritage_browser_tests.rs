@@ -20,7 +20,7 @@ fn window_texts(app: &mut StrataAppState) -> String {
     let mut all = Vec::new();
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..RawInput::default() };
-        let out = ctx.run(raw, |ctx| {
+        let out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             super::render_heritage_browser(app, ctx, &mut open);
         });

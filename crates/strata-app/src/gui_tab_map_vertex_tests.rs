@@ -25,8 +25,8 @@ impl Bench {
         self.time += 0.3;
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(self.time), events, ..Default::default() };
         let app = &mut self.app;
-        let _ = self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let _ = self.ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
     }
 
@@ -136,7 +136,7 @@ fn a_right_click_offers_the_vertex_menu_on_a_handle_and_on_a_side() {
         bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::default() }]);
         bench.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::default() }]);
         assert!(bench.app.home_map.select_menu_open, "right click on {label} must open CM3 menu");
-        assert!(bench.ctx.memory(|m| m.area_rect(egui::Id::new("ka_select_context_menu"))).is_some());
+        assert!(bench.ctx.memory(|m| m.area_rect(egui::Id::unique("ka_select_context_menu"))).is_some());
         bench.key(egui::Key::Escape);
         assert!(!bench.app.home_map.select_menu_open);
     }

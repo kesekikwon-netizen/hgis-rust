@@ -19,10 +19,10 @@ pub(crate) fn render_dem_hillshade(app: &mut StrataAppState, ctx: &egui::Context
     }
     let mut start_clicked = false;
     let mut cancel_clicked = false;
-    let size = [460.0_f32.min(ctx.screen_rect().width() - 32.0), 270.0];
-    egui::Modal::new(egui::Id::new("ka_modal_dem_hillshade"))
+    let size = [460.0_f32.min(ctx.content_rect().width() - 32.0), 270.0];
+    egui::Modal::new(egui::Id::unique("ka_modal_dem_hillshade"))
         .backdrop_color(Color32::from_black_alpha(70))
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             render_strata_modal_header(ui, "지형분석 — DEM 음영기복 만들기", open);

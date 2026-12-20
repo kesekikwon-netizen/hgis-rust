@@ -10,7 +10,7 @@ fn small_map_keeps_a_usable_canvas_and_access_to_layers_and_properties() {
         app.active_tab = MainTab::Map;
         let rendered = render([width, height], |ctx| {
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-            app.render_workspace_egui(ctx);
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         rendered.save_if_requested(&format!("full-map-{width}-{height}"));
         assert!(
@@ -31,7 +31,7 @@ fn narrow_map_status_message_does_not_overlap_scale_and_crs_controls() {
     app.show_status_message("도면을 옮기지 못했습니다 — 맞출 도면이 없습니다");
     let rendered = render([480, 320], |ctx| {
         crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-        app.render_workspace_egui(ctx);
+        ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     let glyphs = rendered.text_rects().into_iter().filter(|(_, r)| r.center().y >= 320.0 - crate::gui_shell::UX_STATUS_BAR_HEIGHT).collect::<Vec<_>>();
     for (i, (a, ar)) in glyphs.iter().enumerate() {
@@ -49,7 +49,7 @@ fn drawing_export_and_print_remain_visible_without_scrolling_the_properties() {
         app.open_studio_tabs.push(MainTab::Drawing);
         let rendered = render([width, height], |ctx| {
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-            app.render_workspace_egui(ctx);
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         rendered.save_if_requested(&format!("full-drawing-{width}-{height}"));
         for label in ["PDF 내보내기", "인쇄"] {
@@ -70,7 +70,7 @@ fn full_print_tab_keeps_its_real_sheet_preview_and_actions_on_screen() {
         app.drawing.sheet.legend_title = "ACTUAL-SHEET-UI6".to_owned();
         let rendered = render([width, height], |ctx| {
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-            app.render_workspace_egui(ctx);
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         rendered.save_if_requested(&format!("full-print-{width}-{height}"));
         assert!(
@@ -93,8 +93,8 @@ fn compact_ribbon_routes_the_old_map_button_to_both_real_choices() {
     let mut time = 0.0;
     let mut frame = |app: &mut StrataAppState, events: Vec<Event>| {
         time += 0.05;
-        ctx.run(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
-            app.render_workspace_egui(ctx);
+        ctx.run_pass(RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         })
     };
     let point = |out: &egui::FullOutput, title: &str| {

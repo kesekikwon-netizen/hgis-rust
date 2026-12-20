@@ -16,7 +16,7 @@ fn full_home_keeps_actual_folder_rows_visible_within_each_monitor() {
         }
         let rendered = render([width, height], |ctx| {
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-            app.render_workspace_egui(ctx);
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         rendered.save_if_requested(&format!("full-home-{width}-{height}"));
         let (_, bounds, clip) = rendered.text_clips().into_iter().find(|(text, _, _)| text == "monitor-plan.png").expect("first real file is missing below app chrome");
@@ -40,7 +40,7 @@ fn full_home_at_native_double_dpi_still_keeps_the_actual_rows_visible() {
     }
     let rendered = super::ui_snapshot_support::render_at_dpi([640, 360], 2.0, |ctx| {
         crate::gui_theme_fonts::apply_theme_tokens(ctx, &app.theme);
-        app.render_workspace_egui(ctx);
+        ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     rendered.save_if_requested("full-home-1280-720-200percent");
     let (_, r, c) = rendered.text_clips().into_iter().find(|(text, _, _)| text == "double-dpi-file.png").expect("actual file");
@@ -56,7 +56,7 @@ fn all_open_studio_tabs_and_long_survey_name_do_not_overlap() {
     app.survey_path = Some(survey);
     app.open_studio_tabs = vec![MainTab::Drawing, MainTab::Print, MainTab::Terrain3d];
     let rendered = render([640, 90], |ctx| {
-        eframe::egui::CentralPanel::default().show(ctx, |ui| app.paint_ribbon_tab_bar(ctx, ui));
+        ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.paint_ribbon_tab_bar(ctx, ui)));
     });
     rendered.save_if_requested("all-studio-tabs-640");
     let glyphs = rendered.text_rects();

@@ -56,7 +56,7 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
         ..Default::default()
     };
     for _ in 0..4 {
-        let _ = ctx.run(raw.clone(), |ctx| {
+        let _ = ctx.run_pass(raw.clone(), |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
         });
@@ -79,7 +79,7 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
             f.attributes.insert("note".to_owned(), "cache-bust".to_owned());
         }
     }
-    let _ = ctx.run(raw.clone(), |ctx| {
+    let _ = ctx.run_pass(raw.clone(), |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
     });
@@ -98,7 +98,7 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
         ..Default::default()
     };
     for _ in 0..2 {
-        let _ = ctx.run(raw.clone(), |ctx| {
+        let _ = ctx.run_pass(raw.clone(), |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
         });
@@ -111,7 +111,7 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
         .find(|t| t.table == "feature_poly")
         .expect("feature_poly table");
     table.columns.push(("custom_meta".to_owned(), "TEXT".to_owned()));
-    let _ = ctx.run(raw.clone(), |ctx| {
+    let _ = ctx.run_pass(raw.clone(), |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
     });
@@ -126,7 +126,7 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
             last.1 = "INTEGER".to_owned();
         }
     }
-    let _ = ctx.run(raw, |ctx| {
+    let _ = ctx.run_pass(raw, |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
     });
@@ -148,8 +148,8 @@ fn home_tab_status_bar_prefers_draw_guide_message_over_static_prompt() {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))),
         ..Default::default()
     };
-    let out_default = ctx.run(raw.clone(), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out_default = ctx.run_pass(raw.clone(), |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     let texts_default = collect_texts(&out_default.shapes);
     assert!(
@@ -158,8 +158,8 @@ fn home_tab_status_bar_prefers_draw_guide_message_over_static_prompt() {
     );
 
     app.home_map.draw_guide_message = Some("홈 상태줄 알림 테스트".to_owned());
-    let out_custom = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out_custom = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     let texts_custom = collect_texts(&out_custom.shapes);
     assert!(
@@ -194,7 +194,7 @@ fn status_bar_crs_switch_reprojects_viewport_and_distance_rings_via_proj() {
     let mut time = 0.0;
     let mut run = |events: Vec<Event>| {
         time += 0.05;
-        ctx.run(
+        ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
                 time: Some(time),
@@ -202,7 +202,7 @@ fn status_bar_crs_switch_reprojects_viewport_and_distance_rings_via_proj() {
                 ..Default::default()
             },
             |ctx| {
-                let _ = app.render_workspace_egui(ctx);
+                let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
             },
         )
     };

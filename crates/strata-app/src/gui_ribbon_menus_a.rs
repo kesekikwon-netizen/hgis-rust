@@ -10,7 +10,7 @@ use crate::gui_theme_fonts::ui_colors;
 mod soil_local_import;
 
 pub(super) fn menu_popup_frame(ctx: &egui::Context) -> egui::Frame {
-    ui_colors::active_window_frame(&ctx.style())
+    ui_colors::active_window_frame(&ctx.global_style())
         .fill(ui_colors::surface())
         .corner_radius(ui_colors::RADIUS_CTRL)
         .inner_margin(egui::Margin::symmetric(8, 8))
@@ -28,7 +28,7 @@ pub(super) fn paint_popup_menu_row(
 ) -> bool {
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let pressed = enabled && response.is_pointer_button_down_on();
     let hovered = enabled && response.hovered();
     let (fill, fg) = if !enabled {
@@ -176,7 +176,7 @@ impl StrataAppState {
         if self.ribbon.old_map_menu_open {
             let mut picked: Option<&'static str> = None;
             // target/cpp-ref/src/app/MainWindowRibbon.cpp:490: QMenu owns outside presses until dismissal.
-            let id = egui::Id::new("ka_old_map_menu");
+            let id = egui::Id::unique("ka_old_map_menu");
             let area = egui::Area::new(id).kind(egui::UiKind::Modal).sense(egui::Sense::hover()).fixed_pos(anchor).order(egui::Order::Foreground);
             let history_key_ready = !(self.history_gis_key_reader)().trim().is_empty();
             let shown = egui::Modal::new(id)

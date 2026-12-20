@@ -86,7 +86,7 @@ fn test_f1_textures_of_a_removed_row_are_dropped() {
     let (mut app, rect) = map_app(centre, 30.0);
     draw_survey_area(&mut app, centre);
     add_old_map_and_look_at(&mut app, centre, 30.0);
-    let _ = paint_at_rest(&mut app, rect, Some(ColorImage::new([1, 1], Color32::RED)));
+    let _ = paint_at_rest(&mut app, rect, Some(ColorImage::filled([1, 1], Color32::RED)));
     let held = |app: &crate::app_state::StrataAppState| app.basemap_textures.0.keys().filter(|k| k.0 == TileKind::Daedongyeojido).count();
     assert!(held(&app) > 0);
     assert!(app.remove_layers(&["ref_daedongyeojido".to_owned()]));

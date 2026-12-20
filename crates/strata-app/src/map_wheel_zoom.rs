@@ -106,13 +106,13 @@ pub(crate) fn apply_map_wheel_zoom(ui: &egui::Ui, rect: Rect, hover_pos: Option<
 
 /// The `meters_per_pixel` multiplier of all `Event::MouseWheel` events of this frame, `None` without one.
 pub(crate) fn wheel_mpp_factor_of_frame(ui: &egui::Ui) -> Option<f64> {
-    let line_speed = f64::from(ui.ctx().options(|o| o.line_scroll_speed));
+    let line_speed = f64::from(ui.ctx().options(|o| o.input_options.line_scroll_speed));
     let (factor, any_wheel) = ui.input(|i| {
         let mut combined = 1.0_f64;
         let mut any = false;
-        let page_h = f64::from(i.screen_rect.height());
+        let page_h = f64::from(i.content_rect().height());
         for ev in &i.events {
-            if let Event::MouseWheel { unit, delta, modifiers } = ev {
+            if let Event::MouseWheel { unit, delta, modifiers, .. } = ev {
                 let notches = match unit {
                     MouseWheelUnit::Line => f64::from(delta.y),
                     MouseWheelUnit::Point if line_speed > 0.0 => f64::from(delta.y) / line_speed,

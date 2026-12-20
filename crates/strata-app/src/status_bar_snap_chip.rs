@@ -34,7 +34,7 @@ impl StrataAppState {
             .corner_radius(ui_colors::RADIUS_MARK)
             .min_size(Vec2::new(58.0, 22.0));
         let resp = ui
-            .push_id(egui::Id::new("ka_status_snap_chip_scope"), |ui| {
+            .push_id(egui::Id::unique("ka_status_snap_chip_scope"), |ui| {
                 let w = &mut ui.visuals_mut().widgets;
                 if on {
                     for (v, sw, sc) in [
@@ -55,7 +55,7 @@ impl StrataAppState {
                 }
                 let r = ui.add(btn);
                 // Stable deterministic id for headless UI tests and accessibility
-                let _ = ui.interact(r.rect, egui::Id::new("ka_status_snap_chip"), egui::Sense::hover());
+                let _ = ui.interact(r.rect, egui::Id::unique("ka_status_snap_chip"), egui::Sense::hover());
                 r
             })
             .inner
@@ -79,7 +79,7 @@ impl StrataAppState {
         let resp = ui
             .add(egui::Button::new(text).frame(false))
             .on_hover_text("지도 다시 그리기를 잠시 멈춥니다. 레이어를 여러 개 켜고 끌 때 편합니다.");
-        let _ = ui.interact(resp.rect, egui::Id::new("ka_status_render_toggle"), egui::Sense::hover());
+        let _ = ui.interact(resp.rect, egui::Id::unique("ka_status_render_toggle"), egui::Sense::hover());
         if resp.clicked() {
             self.map_rendering_enabled = !self.map_rendering_enabled;
             if !self.map_rendering_enabled {

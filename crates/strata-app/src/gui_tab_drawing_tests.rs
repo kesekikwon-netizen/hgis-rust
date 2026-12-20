@@ -78,8 +78,8 @@ fn toolbar_paper_orientation_button_opens_paper_setup_dialog_and_preserves_sheet
             events,
             ..RawInput::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+        let out = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
             render_active_modal_dialogs(app, ctx);
         });
         out.platform_output.accesskit_update.map_or_else(Vec::new, |u| {
@@ -255,9 +255,9 @@ fn legacy_heritage_polys_do_not_paint_duplicate_badges_on_sheet() {
     for (scale, show_names) in [(2_500, true), (25_000, false)] {
         app.drawing.sheet.scale_denominator = scale;
         app.drawing.sheet.show_site_names_under_5000 = show_names;
-        let out = ctx.run(
+        let out = ctx.run_pass(
             RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 900.0))), ..Default::default() },
-            |ctx| { egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui)); },
+            |ctx| { ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui))); },
         );
         let texts: Vec<String> = out.shapes.iter().filter_map(|c| match &c.shape {
             egui::Shape::Text(t) => Some(t.galley.text().to_owned()),

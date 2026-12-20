@@ -88,7 +88,7 @@ fn wheel_notch_over_floating_non_modal_window_never_zooms_map_behind_it() {
 }
 
 /// `b1 (c)`: opening a ComboBox inside a window and closing the window directly leaves
-/// `ctx.memory(|m| m.any_popup_open())` true; wheel zoom on the map must still work.
+/// `egui::Popup::is_any_open(&ctx)` true; wheel zoom on the map must still work.
 #[test]
 fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
     // 1) Non-modal DemClass + ka_dem_preset_combo, window closed directly without closing combo box.
@@ -99,12 +99,12 @@ fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
     let combo_pos = find_text_pred(&shapes, |t, _| t.contains("전국") || t.contains("2000m"))
         .unwrap_or_else(|| panic!("DEM preset combo missing; texts={:?}", collect_texts(&shapes)));
     let _ = click_at(&mut app, &ctx, combo_pos, PointerButton::Primary);
-    assert!(ctx.memory(|m| m.any_popup_open()), "DEM preset combo must be open");
+    assert!(egui::Popup::is_any_open(&ctx), "DEM preset combo must be open");
 
     app.modals.active = None;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
     assert!(
-        ctx.memory(|m| m.any_popup_open()),
+        egui::Popup::is_any_open(&ctx),
         "egui popup_id stays in memory after parent window closes without closing the combo box"
     );
 
@@ -129,10 +129,10 @@ fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
     let combo_pos = find_text_pred(&shapes, |t, _| t.contains("지금 선택한 레이어"))
         .unwrap_or_else(|| panic!("survey area continue combo missing; texts={:?}", collect_texts(&shapes)));
     let _ = click_at(&mut app, &ctx, combo_pos, PointerButton::Primary);
-    assert!(ctx.memory(|m| m.any_popup_open()), "survey area continue combo must be open");
+    assert!(egui::Popup::is_any_open(&ctx), "survey area continue combo must be open");
     app.modals.active = None;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
-    assert!(ctx.memory(|m| m.any_popup_open()), "egui popup_id still in memory after modal closes");
+    assert!(egui::Popup::is_any_open(&ctx), "egui popup_id still in memory after modal closes");
 
     app.home_map.viewport.meters_per_pixel = 12.0;
     let _ = run_frame(

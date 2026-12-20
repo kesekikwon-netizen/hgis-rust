@@ -28,21 +28,21 @@ pub(crate) fn note_trigger(ctx: &egui::Context, kind: Trigger, rect: Rect, opene
     // target/cpp-ref/src/app/MainWindowExport.cpp:204-217 and KaDrawingStudio.cpp:447-454.
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| {
-        data.insert_temp(egui::Id::new(("paper-origin", kind)), Position { pass, rect });
+        data.insert_temp(egui::Id::unique(("paper-origin", kind)), Position { pass, rect });
         if opened {
-            data.insert_temp(egui::Id::new("paper-entry"), Pending { pass, entry: Entry::Clicked(kind) });
+            data.insert_temp(egui::Id::unique("paper-entry"), Pending { pass, entry: Entry::Clicked(kind) });
         }
     });
 }
 
 pub(crate) fn keyboard_entry(ctx: &egui::Context) {
     let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("paper-entry"), Pending { pass, entry: Entry::Keyboard }));
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("paper-entry"), Pending { pass, entry: Entry::Keyboard }));
 }
 
 pub(super) fn take_entry(ctx: &egui::Context) -> Option<Entry> {
     let pending = ctx.data_mut(|data| {
-        let id = egui::Id::new("paper-entry");
+        let id = egui::Id::unique("paper-entry");
         let entry = data.get_temp::<Pending>(id);
         data.remove::<Pending>(id);
         entry
@@ -60,10 +60,10 @@ pub(super) struct Placement {
 
 impl Placement {
     pub fn new(ctx: &egui::Context, source: Option<Trigger>) -> Self {
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let width = 440.0_f32.min((screen.width() - 24.0).max(1.0));
         let origin = source
-            .and_then(|kind| ctx.data(|data| data.get_temp::<Position>(egui::Id::new(("paper-origin", kind)))))
+            .and_then(|kind| ctx.data(|data| data.get_temp::<Position>(egui::Id::unique(("paper-origin", kind)))))
             .filter(|p| p.pass == ctx.cumulative_pass_nr() && screen.contains_rect(p.rect))
             .map(|p| p.rect);
         let Some(rect) = origin else {

@@ -262,10 +262,13 @@ impl Probe {
 }
 
 impl eframe::App for Probe {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.label(format!("strata-webview probe: step {}", self.step));
         });
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if let Some(browser) = self.browser.as_mut() {
             let events = browser.pump(&*frame);
             self.seen.extend(events);

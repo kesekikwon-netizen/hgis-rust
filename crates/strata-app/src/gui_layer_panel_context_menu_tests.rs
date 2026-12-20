@@ -20,8 +20,8 @@ fn opened_demo(dir: &Path) -> StrataAppState {
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 

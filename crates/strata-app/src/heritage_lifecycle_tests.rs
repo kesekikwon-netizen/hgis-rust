@@ -109,7 +109,7 @@ fn heritage_legacy_setup_has_no_progress_card_or_unsupported_selection() {
         }
     }
     for _ in 0..3 {
-        let out = ctx.run(Default::default(), |ctx| {
+        let out = ctx.run_pass(Default::default(), |ctx| {
             crate::dlg_heritage_browser::render_heritage_browser(&mut app, ctx, &mut true);
         });
         texts.clear();

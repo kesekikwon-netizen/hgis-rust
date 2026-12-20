@@ -39,9 +39,9 @@ pub(crate) fn render_google_notice(ctx: &egui::Context) {
         return;
     }
     let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    egui::Modal::new(egui::Id::new("ka_more_menu_google_position_notice"))
+    egui::Modal::new(egui::Id::unique("ka_more_menu_google_position_notice"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(egui::Frame::window(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(380.0);
             ui.heading("위치 주의");

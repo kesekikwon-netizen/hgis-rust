@@ -28,7 +28,7 @@ fn buffer(h: &mut Harness, meters: u32) {
     h.press(at, PointerButton::Primary);
 }
 
-fn source_data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn source_data(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         records(h),
         format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables),
@@ -36,7 +36,7 @@ fn source_data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
-fn state(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn state(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         source_data(h),
         h.app.is_dirty,

@@ -10,7 +10,7 @@ use crate::ribbon::PENINSULA_REGION_TILES;
 impl StrataAppState {
     /// 지역 팝업 — 시·도 격자와 주소 팝업.
     pub(crate) fn render_region_locator_popup(&mut self, ctx: &egui::Context) {
-        let screen_r = ctx.screen_rect();
+        let screen_r = ctx.content_rect();
         let [btn_min_x, _btn_min_y, _btn_max_x, btn_max_y] =
             self.ribbon.app_bar.region_button_rect.unwrap_or([
                 screen_r.right() - 252.0,
@@ -31,7 +31,7 @@ impl StrataAppState {
             let menu_pos = Pos2::new(menu_x, btn_max_y + 1.0);
             let mut clicked_sido: Option<String> = None;
 
-            let area_resp = egui::Area::new(egui::Id::new("ka_app_bar_region_menu"))
+            let area_resp = egui::Area::new(egui::Id::unique("ka_app_bar_region_menu"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(menu_pos)
                 .show(ctx, |ui| {

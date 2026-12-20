@@ -26,7 +26,7 @@ const PLACED_HISTORY: usize = 8;
 
 /// Syncs projected coordinate-grid settings from egui temp state when the dialog renders.
 pub(crate) fn sync_coord_grid_from_ctx(app: &mut StrataAppState, ctx: &egui::Context) {
-    let maybe_cfg = ctx.data(|d| d.get_temp::<ShellGridConfig>(egui::Id::new("ka_shell_grid_cfg")));
+    let maybe_cfg = ctx.data(|d| d.get_temp::<ShellGridConfig>(egui::Id::unique("ka_shell_grid_cfg")));
     if let Some(cfg) = maybe_cfg {
         app.home_map.real_survey.coord_grid_step_m = cfg.step_m;
         app.home_map.real_survey.coord_grid_rotation_deg = f64::from(cfg.rotation_deg);
@@ -159,7 +159,7 @@ pub(crate) fn render_trench_replace_ask(app: &mut StrataAppState, ctx: &egui::Co
         return;
     };
     let pass = ctx.cumulative_pass_nr();
-    let pass_id = egui::Id::new("ka_trench_replace_ask_pass");
+    let pass_id = egui::Id::unique("ka_trench_replace_ask_pass");
     let already_rendered = ctx.data_mut(|d| {
         let seen = d.get_temp::<u64>(pass_id) == Some(pass);
         if !seen {
@@ -172,7 +172,7 @@ pub(crate) fn render_trench_replace_ask(app: &mut StrataAppState, ctx: &egui::Co
     }
     let (mut replace, mut keep) = (false, false);
     egui::Window::new("시굴격자")
-        .id(egui::Id::new("ka_trench_replace_ask"))
+        .id(egui::Id::unique("ka_trench_replace_ask"))
         .order(egui::Order::Foreground)
         .collapsible(false)
         .resizable(false)

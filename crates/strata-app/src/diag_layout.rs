@@ -43,11 +43,11 @@ pub fn run() {
     let mut frame_count = 0;
     while frame_count < 4 && !printed {
         frame_count += 1;
-        let _ = ctx.run(raw.clone(), |ctx| {
+        let _ = ctx.run_pass(raw.clone(), |ctx| {
             if printed {
                 return;
             }
-            let full = ctx.screen_rect();
+            let full = ctx.content_rect();
             let avail_for_ribbon = (full.width() - 266.0).max(640.0);
             let h_scale = (avail_for_ribbon / ux_ribbon_design_width()).clamp(0.72, 1.38);
             let right_left = (full.left() + ux_ribbon_appbar_start_x() * h_scale).max(full.right() - 264.0);

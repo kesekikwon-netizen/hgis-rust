@@ -13,7 +13,7 @@ impl StrataAppState {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                 // Consume canvas keys once after the shared menu bar so earlier groups do not
                 // strip Key::Enter/Backspace before the "기타" search TextEdit runs (egui 0.31.1 menu.rs:379).
-                let bar_was_open = egui::menu::BarState::load(ui.ctx(), ui.id()).is_some();
+                let bar_was_open = egui::Popup::is_any_open(ui.ctx());
                 let mut any_clicked = false;
                 for (group, items) in UX_RIBBON_GROUPS {
                     let mut paper_opened = false;
@@ -31,10 +31,10 @@ impl StrataAppState {
                                     self.handle_ribbon_click(label);
                                 }
                                 paper_opened = label == "도면" && self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::PaperSetup);
-                                ui.close_menu();
+                                ui.close();
                             } else if response.secondary_clicked() {
                                 self.open_ribbon_context_menu(label, response.rect);
-                                ui.close_menu();
+                                ui.close();
                             }
                             if let Some(tip) = disabled_tip {
                                 response.on_disabled_hover_text(tip);
@@ -48,13 +48,13 @@ impl StrataAppState {
                                 self.ribbon.app_bar.region_button_rect = Some([rect.left(), rect.top(), rect.right(), rect.bottom()]);
                                 self.ribbon.app_bar.region_popup_open = true;
                                 self.ribbon.app_bar.address_popup_open = false;
-                                ui.close_menu();
+                                ui.close();
                             }
                             let search = ui.add_sized([190.0, 30.0], egui::TextEdit::singleline(&mut self.ribbon.app_bar.query).hint_text("주소·지번 찾기"));
                             crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &search);
                             if search.lost_focus() && crate::ime_guard::enter_confirmed(ui.ctx()) {
                                 self.run_app_bar_search();
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });

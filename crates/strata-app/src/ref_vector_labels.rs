@@ -111,7 +111,7 @@ impl Labels {
             let family = if label.bold && ctx.fonts(|f| f.families().contains(&bold)) { bold } else { FontFamily::Proportional };
             let [r, g, b, a] = label.ink;
             let ink = Color32::from_rgba_unmultiplied(r, g, b, a);
-            let galley = ctx.fonts(|fonts| fonts.layout_no_wrap(label.text.clone(), FontId::new(label.size_pt * paper_zoom, family), ink));
+            let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(label.text.clone(), FontId::new(label.size_pt * paper_zoom, family), ink));
             let origin = w2s(rect, vp, label.at) - galley.rect.size() * 0.5;
             // A label that a pan has carried to the edge waits for the engine's next answer.
             if !rect.contains_rect(Rect::from_min_size(origin, galley.rect.size())) {

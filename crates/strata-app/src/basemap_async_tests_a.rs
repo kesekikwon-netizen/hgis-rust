@@ -40,7 +40,7 @@ pub(super) fn map_app_at(lon: f64, lat: f64, mpp: f64, size: [f32; 2]) -> (Strat
     (app, Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1])))
 }
 
-pub(super) fn one_px() -> ColorImage { ColorImage::new([1, 1], egui::Color32::from_rgb(40, 90, 140)) }
+pub(super) fn one_px() -> ColorImage { ColorImage::filled([1, 1], egui::Color32::from_rgb(40, 90, 140)) }
 
 pub(super) fn visible_tiles(app: &StrataAppState, rect: Rect) -> Vec<(f32, TexKey)> {
     let z = basemap_zoom_for(app.home_map.viewport.meters_per_pixel, rect);
@@ -69,12 +69,12 @@ pub(super) fn run_frame(
 ) -> egui::FullOutput {
     let mut f = Some(f);
     let raw = RawInput { screen_rect: Some(rect), ..RawInput::default() };
-    ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if let Some(cb) = f.take() {
                 cb(ctx, &ui.painter_at(rect));
             }
-        });
+        }));
     })
 }
 

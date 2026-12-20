@@ -75,8 +75,8 @@ pub(crate) fn render_attr_picker(app: &mut StrataAppState, ctx: &egui::Context) 
     let mut close = false;
     let title = format!("도형 선택 — {}", picker.layer_name);
     // target/cpp-ref/src/app/MainWindowEditing.cpp:365-404: modal picker blocks the underlying workspace.
-    egui::Modal::new(egui::Id::new("ka_layer_attr_picker")).show(ctx, |ui| {
-        ui.set_width((ctx.screen_rect().width() - 64.0).min(520.0));
+    egui::Modal::new(egui::Id::unique("ka_layer_attr_picker")).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.0).min(520.0));
         ui.label(RichText::new(title).size(14.0).strong());
         ui.add_space(4.0);
         ui.label(format!("속성을 편집할 도형 ({}개):", picker.rows.len()));

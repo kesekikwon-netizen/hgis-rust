@@ -67,7 +67,7 @@ impl StrataAppState {
         offline::poll_and_render_offline(self, ctx);
         trench::poll_trench_outside_dialog(self, ctx);
 
-        let shown_id = egui::Id::new("ka_layer_menu_shown_at");
+        let shown_id = egui::Id::unique("ka_layer_menu_shown_at");
         if !self.layer_context_menu_open || self.modal_window_open() || ui_state::layer_menu_overlay_open(self) {
             self.layer_context_menu_open = false;
             ctx.data_mut(|d| d.remove::<[f32; 2]>(shown_id));
@@ -95,7 +95,7 @@ impl StrataAppState {
         };
         let pos = egui::Pos2::new(self.layer_context_menu_pos[0], self.layer_context_menu_pos[1]);
         let mut path = std::mem::take(&mut self.home_map.layer_menu_path);
-        let (pick, rects) = show_menu(ctx, egui::Id::new("ka_layer_context_menu"), &entries, pos, &mut path, 0);
+        let (pick, rects) = show_menu(ctx, egui::Id::unique("ka_layer_context_menu"), &entries, pos, &mut path, 0);
         self.home_map.layer_menu_path = path;
         let outside = !fresh
             && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rects.iter().any(|r| r.contains(p))));

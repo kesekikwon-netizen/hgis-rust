@@ -118,6 +118,8 @@ fn paper_setup_short_body_scroll_reaches_custom_fields_without_zooming_map() {
     h.frame(vec![Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -500.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
         modifiers: Modifiers::NONE,
     }]);
     for _ in 0..20 {
@@ -127,7 +129,7 @@ fn paper_setup_short_body_scroll_reaches_custom_fields_without_zooming_map() {
     assert_eq!(fields.len(), 2);
     let footer = control(&mut h, "용지 만들기");
     assert!(
-        h.ctx.screen_rect().contains_rect(fields[1].2) && fields[1].2.bottom() < footer.top(),
+        h.ctx.content_rect().contains_rect(fields[1].2) && fields[1].2.bottom() < footer.top(),
         "custom height field is not reachable above the fixed footer"
     );
     type_mm(&mut h, 1, "654.3");

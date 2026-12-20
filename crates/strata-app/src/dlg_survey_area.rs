@@ -29,7 +29,7 @@ impl StrataAppState {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(440.0)
-            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(24.0))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()).inner_margin(24.0))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.horizontal(|ui| {

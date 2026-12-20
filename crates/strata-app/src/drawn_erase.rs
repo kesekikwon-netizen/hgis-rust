@@ -78,15 +78,15 @@ impl StrataAppState {
     fn paint_drawn_erase_menu(&mut self, ctx: &egui::Context) -> (bool, bool, bool) {
         let pos = ctx
             .input(|i| i.pointer.latest_pos())
-            .unwrap_or_else(|| ctx.screen_rect().center());
+            .unwrap_or_else(|| ctx.content_rect().center());
         let mut erase = false;
         let mut keep = false;
         let mut menu_rect = egui::Rect::NOTHING;
-        let area = egui::Area::new(egui::Id::new("drawnShapeEraseMenu"))
+        let area = egui::Area::new(egui::Id::unique("drawnShapeEraseMenu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                egui::Frame::popup(&ctx.style())
+                egui::Frame::popup(&ctx.global_style())
                     .fill(egui::Color32::WHITE)
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {

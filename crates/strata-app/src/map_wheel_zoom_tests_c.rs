@@ -205,7 +205,7 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
     let shapes = run_frame(&mut app, &ctx, vec![]);
     let combo_pos = find_text_center(&shapes, "모든 조사 레이어").expect("draw snap combo");
     let _ = click_at(&mut app, &ctx, combo_pos, PointerButton::Primary);
-    assert!(ctx.memory(|m| m.any_popup_open()), "ka_draw_combo_popup must be open in egui memory");
+    assert!(egui::Popup::is_any_open(&ctx), "ka_draw_combo_popup must be open in egui memory");
     assert_wheel_outcome(&mut app, &ctx, "ka_draw_combo_popup", Want::Zoom);
 
     // Memory-only popup: ka_card_choice (d2) does not block map wheel zoom.
@@ -217,6 +217,6 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
     let kind_y = find_text_center(&shapes, "종류").expect("card kind label").y;
     let chevron_pos = find_chevron_near(&shapes, 1440.0, kind_y - 20.0, kind_y + 20.0);
     let _ = click_at(&mut app, &ctx, chevron_pos, PointerButton::Primary);
-    assert!(ctx.memory(|m| m.any_popup_open()), "ka_card_choice popup must be open in egui memory");
+    assert!(egui::Popup::is_any_open(&ctx), "ka_card_choice popup must be open in egui memory");
     assert_wheel_outcome(&mut app, &ctx, "ka_card_choice", Want::Zoom);
 }

@@ -27,7 +27,7 @@ members = [
 
 [workspace.package]
 version = "2.0.0"
-edition = "2021"
+edition = "2024"
 license = "GPL-2.0-or-later"
 authors = ["Dongguk Cultural Heritage Research Institute · STRATA Engineering Team"]
 
@@ -47,7 +47,7 @@ rayon = "1.10"
 geo = "0.33"
 rstar = "0.12"
 spade = "2.12"
-rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "functions"] }
 sha2 = "0.10"
 sha1 = "0.10"
 base64 = "0.22"
@@ -55,13 +55,11 @@ encoding_rs = "0.8"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 tempfile = "3.13"
-eframe = { version = "0.31", features = ["glow"] }
-egui = "0.31"
-rfd = "0.15"
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links"] }
+egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
+rfd = { version = "=0.18.0", default-features = false }
 dirs = "6.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-wgpu = { version = "24.0.5", features = ["wgsl"] }
-lyon = "1.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 strata-types = { path = "crates/strata-types" }
 strata-secrets = { path = "crates/strata-secrets" }
@@ -69,7 +67,6 @@ strata-storage = { path = "crates/strata-storage" }
 strata-geo = { path = "crates/strata-geo" }
 strata-net = { path = "crates/strata-net" }
 strata-topo = { path = "crates/strata-topo" }
-strata-paleo = { path = "crates/strata-paleo" }
 strata-canvas2d = { path = "crates/strata-canvas2d" }
 strata-terrain3d = { path = "crates/strata-terrain3d" }
 strata-layout = { path = "crates/strata-layout" }

@@ -31,8 +31,8 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
         gui_state.active_tab = tab;
         let raw_input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))), ..Default::default() };
         let mut rect_out = egui::Rect::NOTHING;
-        let _ = ctx.run(raw_input, |ctx| {
-            rect_out = gui_state.render_workspace_egui(ctx);
+        let _ = ctx.run_ui(raw_input, |ui| {
+            rect_out = gui_state.render_workspace_egui(ui);
         });
         if rect_out.width() < 400.0 || rect_out.height() < 300.0 {
             all_tabs_rendered = false;
@@ -117,8 +117,8 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
     for modal in modals {
         gui_state.modals.active = Some(modal);
         let raw_input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..Default::default() };
-        let _ = ctx.run(raw_input, |ctx| {
-            let _ = gui_state.render_workspace_egui(ctx);
+        let _ = ctx.run_ui(raw_input, |ui| {
+            let _ = gui_state.render_workspace_egui(ui);
         });
         if gui_state.modals.active != Some(modal) {
             modal_ok = false;

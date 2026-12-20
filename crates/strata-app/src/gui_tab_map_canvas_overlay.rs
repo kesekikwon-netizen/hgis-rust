@@ -33,7 +33,7 @@ impl StrataAppState {
         // KaCanvasGridOverlay.cpp:101-194 — 좌표격자가 켜져 있으면 지도 위에 격자와 도곽 좌표 띠를 그린다
         if self.home_map.grid_enabled {
             let cfg = ctx.data_mut(|d| {
-                d.get_temp::<ShellGridConfig>(egui::Id::new("ka_shell_grid_cfg"))
+                d.get_temp::<ShellGridConfig>(egui::Id::unique("ka_shell_grid_cfg"))
                     .unwrap_or_default()
             });
             let labels = cfg.show_labels;

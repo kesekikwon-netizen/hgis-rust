@@ -31,18 +31,18 @@ pub(crate) fn render_drawing_print(app: &mut StrataAppState, ui: &mut egui::Ui) 
     }
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     ui.spacing_mut().interact_size.y = 30.0;
-    egui::TopBottomPanel::top("print_tab_heading").show_inside(ui, |ui| {
+    egui::Panel::top("print_tab_heading").show(ui, |ui| {
         ui.add_space(8.0);
         ui.heading("도면 인쇄");
         ui.label(&app.drawing.title_ko);
         ui.add_space(8.0);
     });
-    egui::TopBottomPanel::bottom("print_tab_actions").show_inside(ui, |ui| {
+    egui::Panel::bottom("print_tab_actions").show(ui, |ui| {
         ui.add_space(8.0);
         dlg_drawing_print_actions::render_print_actions(app, ui);
         ui.add_space(8.0);
     });
-    egui::CentralPanel::default().show_inside(ui, |ui| {
+    egui::CentralPanel::default().show(ui, |ui| {
         if ui.available_width() >= 600.0 {
             let height = ui.available_height();
             let options_width = (ui.available_width() * 0.4).clamp(230.0, 330.0);

@@ -120,7 +120,7 @@ struct PressDragLatch {
 /// movement past `max_click_dist` per `(press_origin, press_start_time)` (`mod.rs:838-845,1085-1117,1157-1159,1201-1203`,
 /// `src/interaction.rs:137-141`, `src/util/id_type_map.rs:369,385`) ignores stationary holds of any length.
 pub(crate) fn is_map_drag_in_progress(ctx: &egui::Context, rect: egui::Rect) -> bool {
-    let latch_id = egui::Id::new("ka_map_press_drag_latch");
+    let latch_id = egui::Id::unique("ka_map_press_drag_latch");
     let max_click_dist = ctx.options(|o| o.input_options.max_click_dist);
     let prev = ctx.data(|d| d.get_temp::<Option<PressDragLatch>>(latch_id)).flatten();
     let next = ctx.input(|i| {

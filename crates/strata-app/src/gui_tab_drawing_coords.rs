@@ -74,7 +74,7 @@ impl StrataAppState {
         {
             return;
         }
-        let response = ui.interact(f.sheet_rect, ui.id().with("drawing_callout_pick"), egui::Sense::click());
+        let response = ui.interact(f.sheet_rect, ui.scope_id().with("drawing_callout_pick"), egui::Sense::click());
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }

@@ -10,7 +10,8 @@ use strata_types::crs::WorkCrs;
 
 impl StrataAppState {
     /// C++ `MainWindow.cpp` + `MainWindowChrome.cpp` + `KaStatusBar.cpp` 1:1 재현
-    pub fn render_workspace_egui(&mut self, ctx: &egui::Context) -> egui::Rect {
+    pub fn render_workspace_egui(&mut self, root_ui: &mut egui::Ui) -> egui::Rect {
+        let ctx = &root_ui.ctx().clone();
         let _perf_frame = crate::perf_recorder::begin_frame();
         self.poll_debug_remote_commands(ctx);
         self.prepare_close_prompt(ctx);
@@ -40,7 +41,7 @@ impl StrataAppState {
         }
 
         if !self.right_inspector.map_focused {
-            egui::TopBottomPanel::top("ka_cpp_top_chrome").frame(egui::Frame::NONE).show_separator_line(false).show(ctx, |ui| {
+            egui::Panel::top("ka_cpp_top_chrome").frame(egui::Frame::NONE).show_separator_line(false).show(root_ui, |ui| {
                 // target/cpp-ref/src/app/MainWindow.cpp:341-352: no background click while the close question owns the frame.
                 if self.close_prompt_open {
                     ui.disable();
@@ -55,7 +56,7 @@ impl StrataAppState {
         let now = ctx.input(|i| i.time);
         self.download_jobs.tick(now);
 
-        egui::TopBottomPanel::bottom("ka_status_bar").exact_height(UX_STATUS_BAR_HEIGHT).frame(egui::Frame::side_top_panel(&ctx.style()).fill(ui_colors::chrome())).show(ctx, |ui| {
+        egui::Panel::bottom("ka_status_bar").exact_size(UX_STATUS_BAR_HEIGHT).frame(egui::Frame::side_top_panel(&ctx.global_style()).fill(ui_colors::chrome())).show(root_ui, |ui| {
             if self.close_prompt_open {
                 ui.disable();
             }
@@ -89,7 +90,7 @@ impl StrataAppState {
                 let gauge_w = self.measure_download_gauge_width(&left_ui, now, budget);
                 let msg_cap_w = (left_rect.width() - gauge_w - 6.0).max(36.0);
                 let msg = self.status_left_message().to_owned();
-                let msg_full_w = left_ui.fonts(|f| f.layout_no_wrap(msg.clone(), egui::FontId::proportional(11.5), ui_colors::ink()).size().x);
+                let msg_full_w = left_ui.ctx().fonts_mut(|f| f.layout_no_wrap(msg.clone(), egui::FontId::proportional(11.5), ui_colors::ink()).size().x);
                 let cap_rect = egui::Rect::from_min_size(left_ui.cursor().min, Vec2::new(msg_cap_w, left_rect.height()));
                 let msg_resp = left_ui
                     .scope_builder(egui::UiBuilder::new().max_rect(cap_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |msg_ui| {
@@ -105,7 +106,7 @@ impl StrataAppState {
         });
 
         let mut central_rect = egui::Rect::NOTHING;
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui_colors::chrome())).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui_colors::chrome())).show(root_ui, |ui| {
             if self.close_prompt_open {
                 ui.disable();
             }
@@ -144,7 +145,7 @@ impl StrataAppState {
 
     fn render_status_right_cluster(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let compact = ctx.screen_rect().width() < 1100.0;
+        let compact = ctx.content_rect().width() < 1100.0;
         // target/cpp-ref/src/app/KaStatusBar.cpp:58-64,121-160; owner-requested narrow-screen overflow menu.
         if compact {
             crate::gui_shell::native_menu_button(ui, "⋯", |ui| {
@@ -189,7 +190,7 @@ impl StrataAppState {
         }
         if self.scale_menu_open {
             let popup_pos = egui::Pos2::new(scale_btn.rect.left(), (scale_btn.rect.top() - 165.0).max(40.0));
-            let area_resp = egui::Area::new(ui.id().with("ka_status_scale_popup")).fixed_pos(popup_pos).order(egui::Order::Foreground).show(ctx, |ui| {
+            let area_resp = egui::Area::new(ui.scope_id().with("ka_status_scale_popup")).fixed_pos(popup_pos).order(egui::Order::Foreground).show(ctx, |ui| {
                 ui_colors::active_window_frame(ui.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_CTRL).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
                         let edit = ui.add(egui::TextEdit::singleline(&mut self.scale_input_buf).hint_text("예: 1000").desired_width(96.0));
                         if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && self.apply_scale_input() {

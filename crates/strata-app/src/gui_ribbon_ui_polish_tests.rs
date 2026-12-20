@@ -46,12 +46,12 @@ fn draw_sub_toolbar_buttons_are_uniform_text_buttons() {
     };
     let mut out = egui::FullOutput::default();
     for _ in 0..2 {
-        out = ctx.run(input.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        out = ctx.run_pass(input.clone(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     app.paint_draw_sub_toolbar(ctx, ui);
                 });
-            });
+            }));
         });
     }
 
@@ -129,14 +129,14 @@ fn ribbon_chip_is_borderless_when_idle_and_framed_on_hover() {
             if let Some(p) = pos {
                 input.events.push(egui::Event::PointerMoved(p));
             }
-            out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
+            out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
+                    .show(root_ui, |ui| {
                         ui.scope_builder(egui::UiBuilder::new().max_rect(chip_rect), |ui| {
                             let _ = app.draw_ribbon_chip(ui, "열기", false, false, false, false);
                         });
-                    });
+                    }));
             });
         }
         count_frame_rects(&out.shapes, chip_rect)
@@ -167,13 +167,13 @@ fn undo_pill_is_borderless_when_idle_and_framed_on_hover() {
             if let Some(p) = pos {
                 input.events.push(egui::Event::PointerMoved(p));
             }
-            out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
+            out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
+                    .show(root_ui, |ui| {
                         let painter = ui.painter().clone();
                         app.paint_undo_redo_pill(ui, &painter, undo_min);
-                    });
+                    }));
             });
         }
         count_frame_rects(&out.shapes, undo_area)

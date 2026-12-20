@@ -69,8 +69,8 @@ fn a_row_is_not_dropped_into_another_group() {
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, time: &mut f64, event: Event) {
     *time += 0.3;
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(*time), events: vec![event], ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 

@@ -9,7 +9,7 @@ fn popup_escape_snap_target_dropdown_keeps_pending_polygon() {
     h.press(at, PointerButton::Primary);
     h.point_at("현재 레이어");
     h.close_popup_without_losing_capture("snap-target-popup");
-    assert!(!h.ctx.memory(|memory| memory.any_popup_open()), "actual target dropdown stayed open");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "actual target dropdown stayed open");
     h.escape();
     assert!(h.app.draw_sketch.points.is_empty(), "canvas Escape blocked after dropdown close");
 }
@@ -46,7 +46,7 @@ fn popup_escape_snap_target_batched_click_does_not_discard_capture() {
         Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() },
     ]);
     assert_eq!(h.app.draw_sketch.points, points, "batched target dropdown click/Escape discarded capture");
-    assert!(!h.ctx.memory(|memory| memory.any_popup_open()), "batched Escape left target dropdown open");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "batched Escape left target dropdown open");
     h.frame(vec![Event::Key { key: Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() }]);
     h.escape();
     assert!(h.app.draw_sketch.points.is_empty());

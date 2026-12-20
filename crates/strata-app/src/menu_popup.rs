@@ -10,7 +10,7 @@ const ROW_H: f32 = 24.0;
 const SEP_H: f32 = 9.0;
 
 fn popup_frame(ctx: &egui::Context) -> egui::Frame {
-    ui_colors::active_window_frame(&ctx.style())
+    ui_colors::active_window_frame(&ctx.global_style())
         .fill(ui_colors::surface())
         .corner_radius(ui_colors::RADIUS_CTRL)
         .inner_margin(egui::Margin::same(4))
@@ -27,10 +27,10 @@ fn width_of(ctx: &egui::Context, entries: &[MenuEntry]) -> f32 {
     let widest = entries
         .iter()
         .filter_map(|e| if let MenuEntry::Row(r) = e { Some(r) } else { None })
-        .map(|r| ctx.fonts(|f| f.layout_no_wrap(r.text.clone(), FontId::proportional(12.0), ui_colors::ink()).size().x))
+        .map(|r| ctx.fonts_mut(|f| f.layout_no_wrap(r.text.clone(), FontId::proportional(12.0), ui_colors::ink()).size().x))
         .fold(0.0_f32, f32::max);
     // target/cpp-ref/src/app/MainWindowContextMenus.cpp:192 QMenu; the owner's monitor refinement bounds the same commands.
-    let available = ctx.screen_rect().width() - popup_frame(ctx).total_margin().sum().x - 8.0;
+    let available = ctx.content_rect().width() - popup_frame(ctx).total_margin().sum().x - 8.0;
     (widest + 28.0 + 30.0).max(160.0).min(available.max(1.0))
 }
 
@@ -99,7 +99,7 @@ fn row_ui(ui: &mut egui::Ui, r: &MenuRow, width: f32, open: bool) -> egui::Respo
         resp
     } else {
         resp.on_hover_ui(|ui| {
-            let width = (ui.ctx().screen_rect().width() - 32.0).max(1.0).min(ui.spacing().tooltip_width);
+            let width = (ui.ctx().content_rect().width() - 32.0).max(1.0).min(ui.spacing().tooltip_width);
             ui.set_max_width(width);
             ui.add(egui::Label::new(&tooltip).wrap());
         })
@@ -110,7 +110,7 @@ fn row_ui(ui: &mut egui::Ui, r: &MenuRow, width: f32, open: bool) -> egui::Respo
 pub(crate) fn show_menu(ctx: &egui::Context, id: egui::Id, entries: &[MenuEntry], pos: Pos2, path: &mut Vec<usize>, level: usize) -> (Option<MenuPick>, Vec<Rect>) {
     let width = width_of(ctx, entries);
     let frame = popup_frame(ctx);
-    let height = (ctx.screen_rect().height() - frame.total_margin().sum().y - 8.0).max(1.0);
+    let height = (ctx.content_rect().height() - frame.total_margin().sum().y - 8.0).max(1.0);
     let mut pick = None;
     let mut submenu_at: Option<(usize, Rect)> = None;
     // target/cpp-ref/src/app/MainWindowContextMenus.cpp:192 QMenu: crossing parent rows towards its child keeps that child open.
@@ -124,11 +124,12 @@ pub(crate) fn show_menu(ctx: &egui::Context, id: egui::Id, entries: &[MenuEntry]
     if towards_child {
         ctx.request_repaint();
     }
-    let area = egui::Area::new(id.with(level)).order(egui::Order::Foreground).fixed_pos(pos).constrain_to(ctx.screen_rect().shrink(4.0)).show(ctx, |ui| {
+    let area = egui::Area::new(id.with(level)).order(egui::Order::Foreground).fixed_pos(pos).constrain_to(ctx.content_rect().shrink(4.0)).show(ctx, |ui| {
         frame.show(ui, |ui| {
             ui.set_width(width);
             ui.set_max_height(height);
-            egui::ScrollArea::vertical().id_salt("context_menu_rows").drag_to_scroll(false).max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+            let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
+            egui::ScrollArea::vertical().id_salt("context_menu_rows").scroll_source(no_drag).max_height(height).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let width = ui.available_width();
                 for (i, e) in entries.iter().enumerate() {
@@ -166,7 +167,7 @@ pub(crate) fn show_menu(ctx: &egui::Context, id: egui::Id, entries: &[MenuEntry]
         if let Some(MenuEntry::Row(MenuRow { submenu: Some(items), .. })) = entries.get(i) {
             let child_width = width_of(ctx, items) + popup_frame(ctx).total_margin().sum().x;
             let right = area.response.rect.right() - 2.0;
-            let x = if right + child_width <= ctx.screen_rect().right() - 4.0 { right } else { area.response.rect.left() - child_width + 2.0 };
+            let x = if right + child_width <= ctx.content_rect().right() - 4.0 { right } else { area.response.rect.left() - child_width + 2.0 };
             let (sub_pick, sub_rects) = show_menu(ctx, id.with(i), items, Pos2::new(x, row.top() - 4.0), path, level + 1);
             pick = pick.or(sub_pick);
             rects.extend(sub_rects);

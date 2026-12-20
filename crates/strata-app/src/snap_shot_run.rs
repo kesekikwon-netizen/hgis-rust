@@ -52,14 +52,9 @@ impl StrataAppState {
         let settle = snap.settle;
         let next = snap.steps.first().cloned();
 
-        // 1) 캡처를 기다리는 중 — Screenshot 이벤트가 왔으면 저장한다.
+        // 1) 캡처를 기다리는 중 — Screenshot 콜백이 이미지를 채웠으면 저장한다.
         if waiting {
-            let taken = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                    _ => None,
-                })
-            });
+            let taken = snap.received.take();
             if let Some(img) = taken {
                 if let Some(snap) = self.snap.as_ref() {
                     let name = snap.steps.first().map_or_else(|| "snap".to_owned(), |s| s.name.clone());
@@ -117,10 +112,17 @@ impl StrataAppState {
             ctx.request_repaint();
             return;
         }
-        if let Some(snap) = self.snap.as_mut() {
+        let slot = self.snap.as_mut().map(|snap| {
             snap.waiting = true;
+            snap.received.handle()
+        });
+        if let Some(slot) = slot {
+            let wake = ctx.clone();
+            ctx.request_screenshot(move |img| {
+                if let Ok(mut guard) = slot.lock() { *guard = Some(img); }
+                wake.request_repaint();
+            });
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
         ctx.request_repaint();
     }
 

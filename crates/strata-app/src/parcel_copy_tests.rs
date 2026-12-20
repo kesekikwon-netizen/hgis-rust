@@ -81,16 +81,17 @@ impl ParcelHarness {
 
     fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) -> egui::FullOutput {
         self.time += 0.05;
+        let mut evs = vec![Event::ModifiersChanged(modifiers)];
+        evs.extend(events);
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: evs,
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        self.ctx.run_ui(raw, |ui| {
+            let _ = app.render_workspace_egui(ui);
         })
     }
 
@@ -267,7 +268,7 @@ fn holding_ctrl_v_pastes_once_and_non_select_or_focus_blocks_keys() {
     // Text input focused (search bar via Ctrl+F): Ctrl+V blocked
     h.press_ctrl(Key::F);
     h.frame(vec![], Modifiers::default());
-    assert!(h.ctx.wants_keyboard_input(), "search field must hold keyboard focus");
+    assert!(h.ctx.egui_wants_keyboard_input(), "search field must hold keyboard focus");
     h.press_ctrl(Key::V);
     assert_eq!(h.copy_count(), 1, "focused text field must block parcel paste");
 }

@@ -147,7 +147,7 @@ impl SheetScene {
         app.ref_vectors.swap_pictures(&mut self.pictures);
         app.pictures.swap_caches(&mut self.user_pictures);
         let (px_per_mm, backdrop_only) = (self.px_per_mm, self.backdrop_only);
-        let out = self.ctx.run(raw, |ctx| {
+        let out = self.ctx.run_pass(raw, |ctx| {
             if backdrop_only {
                 app.paint_sheet_backdrop_for_pdf(ctx, paper, px_per_mm);
             } else {

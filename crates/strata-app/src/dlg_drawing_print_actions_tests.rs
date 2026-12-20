@@ -17,8 +17,8 @@ type Paint = fn(&mut StrataAppState, &mut egui::Ui);
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, paint: Paint, events: Vec<Event>) -> Vec<(String, bool, Option<Rect>)> {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900.0, 1400.0))), events, ..RawInput::default() };
-    let out = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| paint(app, ui));
+    let out = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| paint(app, ui)));
     });
     out.platform_output.accesskit_update.map_or_else(Vec::new, |update| {
         update
@@ -148,7 +148,7 @@ fn print_options_displays_edge_clip_warning_for_same_size_single_sheet() {
     app.printing.paper = SheetPaperSize::A4;
     let ctx = egui::Context::default();
     let rendered = crate::test_mods::ui_snapshot_support::render([360, 720], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui)));
     });
     let texts = rendered.texts();
     assert!(
@@ -158,7 +158,7 @@ fn print_options_displays_edge_clip_warning_for_same_size_single_sheet() {
     let _ = ctx;
     app.printing.paper = SheetPaperSize::A3;
     let rendered_a3 = crate::test_mods::ui_snapshot_support::render([360, 720], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| super::super::dlg_drawing_print_options::render_print_options(&mut app, ui)));
     });
     assert!(
         !rendered_a3.texts().iter().any(|t| t.contains("종이 가장자리")),

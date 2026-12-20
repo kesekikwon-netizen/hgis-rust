@@ -38,9 +38,9 @@ Rust 래퍼·빌드 크레이트(`crates/strata-engine/Cargo.toml`):
 
 | 크레이트 | 판 | 라이선스 | 공식 근거 |
 | --- | --- | --- | --- |
-| `proj` · `proj-sys` | 0.31.0 · 0.27.0 | MIT 또는 Apache-2.0 | https://github.com/georust/proj |
+| `proj` · `proj-sys` | `=0.31.0` · 0.27.0 (`gdal-src` 0.3.0+3.12.1 이 `proj-sys ^0.27.0` (`links = "proj"`) 을 고정하므로 `proj` 0.32.0/`proj-sys` 0.28.0 으로 올리지 않음, U4-2) | MIT 또는 Apache-2.0 | https://github.com/georust/proj |
 | `geos` · `geos-sys` · `geos-src` | 11.3.1 · 2.0.10 · 0.2.5 | 크레이트 MIT (컴파일되는 GEOS C++ 소스는 위 표의 LGPL-2.1) | https://github.com/georust/geos |
-| `libsqlite3-sys` | 0.30.1 | 크레이트 MIT (컴파일되는 SQLite C 소스는 Public domain) | https://github.com/rusqlite/rusqlite |
+| `libsqlite3-sys` | `=0.30.1` (`gdal-src` 0.3.0+3.12.1 · `proj-sys` 0.27.0 이 `<0.36` 만 허용; `RUSTSEC-2026-0459` 해소는 `gdal-src`/`proj-sys` 가 `>=0.39` 지원 후 전환 예정, U4-2) | 크레이트 MIT (컴파일되는 SQLite C 소스는 Public domain) | https://github.com/rusqlite/rusqlite |
 | `link-cplusplus` | 1.0.12 | MIT 또는 Apache-2.0 | https://github.com/dtolnay/link-cplusplus |
 | `gdal` · `gdal-sys` (기능 `gdal`) | 0.19.0 · 0.12.0 | MIT | https://github.com/georust/gdal |
 | `gdal-src` (기능 `gdal`) | 0.3.0+3.12.1 | 빌드 스크립트 MIT, 동봉 GDAL 3.12.1 소스는 `source/LICENSE.TXT` (위 GDAL/OGR 행 참조) | https://github.com/georust/gdal |
@@ -106,12 +106,12 @@ VWorld, 국토정보플랫폼, 국가유산 공간정보, 흙토람, KIGAM 등�
 | 구성 | 판 | 라이선스 | 공식 근거 |
 | --- | --- | --- | --- |
 | RustGIS 크레이트 `rustgis-data` · `rustgis-geom` · `rustgis-map` · `rustgis-render` (그 안에서 `rustgis-tiles`) — crates.io 에 없어 git 커밋으로 고정 | v0.6.0 (`6db08fe7203a54d568deeefcc21f6a7dcc38f26a`, 2026-11-09) | **Apache-2.0** | https://github.com/opengeos/RustGIS · https://rustgis.app · 저장소의 `LICENSE` · `ATTRIBUTION.md` · `THIRD-PARTY-LICENSES.txt` |
-| `rusqlite` 0.41.1 의 **고친 사본** (`third-party/rusqlite-0.41.1`, 네 군데, `STRATA-CHANGES.md`) — RustGIS 가 요구하는 판을 GDAL 빌드 부품이 받는 SQLite 연결 부품(`libsqlite3-sys` 0.30)에 맞춘 것 | 0.41.1 | MIT (사본 폴더의 `LICENSE`) | https://github.com/rusqlite/rusqlite |
+| `rusqlite` `=0.41.1` 의 **고친 사본** (`third-party/rusqlite-0.41.1`, 네 군데, `STRATA-CHANGES.md`) — U4-2 에서 워크스페이스 전체(`strata-storage`·`strata-paleo`·`strata-app`·`strata-check-export`·`rustgis-data`)를 `0.32`/`0.41` 이중 링크 없이 단일 `=0.41.1` (`default-features = false`, `bundled`·`functions`) 로 통합하고 GDAL·PROJ 가 받는 `libsqlite3-sys` `=0.30.1` 에 맞춤 | `=0.41.1` (2026-10-28) | MIT (사본 폴더의 `LICENSE`) | https://github.com/rusqlite/rusqlite |
 | Natural Earth 1:110m 자료 5개 (`third-party/rustgis-data`, RustGIS 그리기 크레이트가 빌드할 때 넣는 견본; Strata 화면에는 쓰지 않음) | RustGIS v0.6.0 배포본 | Public domain | https://www.naturalearthdata.com/about/terms-of-use/ |
 | `geo` (0.29 → 0.33, RustGIS 와 같은 판) 과 그 하위 `i_overlay` · `i_float` · `i_shape` 등 | Cargo.lock 기록 판 | MIT 또는 Apache-2.0 · MIT | https://github.com/georust/geo |
 | RustGIS 가 끌어오는 그 밖의 크레이트 181개 (2026-11-15 `cargo metadata` 로 확인: `parquet` · `arrow-*` · `lyon` · `ab_glyph` · `proj4rs` · `flatgeobuf` · `calamine` · `rustls` · `aws-lc-rs` 등) | Cargo.lock 기록 판 | MIT · Apache-2.0 · BSD-2-Clause · BSD-3-Clause · ISC · Zlib · CC0-1.0 · Unlicense · Unicode-3.0 · CDLA-Permissive-2.0(인증서 목록) · `epaint_default_fonts` 0.37 의 글꼴(OFL-1.1, Ubuntu Font Licence 1.0). **GPL · AGPL · LGPL · MPL 없음** | 각 크레이트의 crates.io 기록 |
 
-RustGIS 의 자료 크레이트에는 웹 주소에서 읽는 기능이 들어 있지만, Strata 는 조사 폴더의 파일을 읽는 함수와 그리는 함수만 부른다(외부 접속 없음). 컴파일러는 이 부품들 때문에 1.91.1 에서 1.99.1 로 올렸다(`epaint_default_fonts` 0.37 · `sysinfo` 0.40 이 1.95 이상을 요구).
+RustGIS 의 자료 크레이트에는 웹 주소에서 읽는 기능이 들어 있지만, Strata 는 조사 폴더의 파일을 읽는 함수와 그리는 함수만 부른다(외부 접속 없음). 컴파일러는 1.91.1 → 1.99.1 → 1.100.1(Edition 2024, U4-1)로 올렸으며, Windows 파일 대화상자 크레이트 `rfd` 는 `=0.18.0` (`default-features = false`, **MIT**, 2026-11-07 배포, https://github.com/PolyMeilex/rfd, Windows 하위 의존 `windows-sys` 0.61 `MIT OR Apache-2.0`)으로 올리고 미사용 `wgpu` 24.0.5 선언을 제거했다.
 
 ## Rust 앱(hgis-rust) 숨은 웹 엔진 — `crates/strata-webview`
 
@@ -147,3 +147,17 @@ OFL 글꼴(있으면 Noto Sans KR, 아니면 `data/fonts/IBMPlexSansKR-Regular.t
 | 크레이트 | 판 | 라이선스 | 하는 일 |
 | --- | --- | --- | --- |
 | `ttf-parser` | `=0.25.1` (2025-01-10) | MIT 또는 Apache-2.0 | TrueType 표(cmap, glyf, loca, hmtx)를 읽어 부분집합을 만든다. 네이티브 코드 없음 | https://github.com/harfbuzz/ttf-parser |
+
+## Rust 앱(hgis-rust) 화면 UI·글자 렌더러 — `crates/strata-app` (U4-3)
+
+`eframe`·`egui`·`epaint` 를 `0.31.1` → `=0.37.0` (2026-10-15 배포, `default-features = false` 로 `wgpu`·`system_fonts` 제외, `glow`·`accesskit`·`clipboard`·`default_fonts`·`links` 만 사용)으로 올려 RustGIS 와 `epaint_default_fonts 0.37.0` 을 공유한다.
+
+| 구성 | 판 | 라이선스 | 공식 근거 |
+| --- | --- | --- | --- |
+| `eframe` · `egui` · `epaint` · `emath` · `ecolor` · `egui-winit` · `egui_glow` | `=0.37.0` (2026-10-15) | MIT 또는 Apache-2.0 | https://github.com/emilk/egui |
+| `epaint_default_fonts` (RustGIS 와 단일 판 공유) | 0.37.0 (2026-10-15) | `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0` | https://github.com/emilk/egui |
+| `glow` | 0.17.0 (2026-03-07) | MIT 또는 Apache-2.0 또는 Zlib | https://github.com/grovesNL/glow |
+| `skrifa` 0.44.0 · `read-fonts` 0.41.0 · `font-types` 0.12.7 · `harfrust` 0.12.0 (`MIT`) · `vello_cpu` 0.2.0 · `vello_common` 0.2.0 · `glifo` 0.3.0 · `guillotiere` 0.7.0 · `kurbo` 0.13.1 · `peniko` 0.6.1 · `color` 0.3.3 · `fearless_simd` 0.4.1 · `linebender_resource_handle` 0.1.1 · `polycool` 0.4.0 · `unicode-general-category` 1.1.0 (`Apache-2.0`) · `itertools` 0.15.0 · `send_wrapper` 0.6.0 · `arrayvec` 0.7.9 | Cargo.lock 기록 판 (모두 2026-12-06 이전 배포) | MIT 또는 Apache-2.0 (단독 표기 별도 기재) | https://github.com/linebender/vello · https://github.com/googlefonts/fontations |
+| `self_cell` | 1.3.0 (2026-07-16) | **Apache-2.0** (`Apache-2.0 OR GPL-2.0-only` 이중 라이선스 중 Apache-2.0 선택) | https://github.com/Voultapher/self_cell |
+| `accesskit` 0.25.2 · `accesskit_consumer` 0.39.3 · `accesskit_windows` 0.35.3 · `accesskit_winit` 0.34.3 (`Apache-2.0`) | Cargo.lock 기록 판 (2026-12-06 이전 배포) | MIT 또는 Apache-2.0 / Apache-2.0 | https://github.com/AccessKit/accesskit |
+| 비 Windows 타깃 전용 전이 의존(`Cargo.lock` 기록용, Windows 빌드 미포함): `accesskit_atspi_common` 0.21.2 · `accesskit_ios` 0.3.0 · `accesskit_macos` 0.27.3 · `accesskit_unix` 0.24.2 · `atspi` 0.29.0 · `atspi-common` 0.13.0 · `atspi-proxies` 0.13.0 · `phf` / `phf_*` 0.14.0 · `zbus` / `zbus_*` 5.19.0 / 4.3.5 / 5.2.1 · `zbus-lockstep*` 0.5.2 · `zcheapstr` 1.4.0 · `zvariant*` 5.15.1 / 4.2.0 | Cargo.lock 기록 판 (모두 2026-12-06 이전 배포) | MIT 또는 Apache-2.0 (GPL·AGPL·LGPL·MPL 없음) | 각 크레이트 crates.io 기록 |

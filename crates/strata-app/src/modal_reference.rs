@@ -53,7 +53,7 @@ fn get_or_collect(app: &StrataAppState, force: bool) -> Vec<ReferenceStatusEntry
 }
 
 pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     let (vis_w, vis_h) = (full.width(), full.height());
     let modal_w = 880.0_f32.min(vis_w - 40.0);
     let modal_h = 460.0_f32.min(vis_h - 40.0);
@@ -69,7 +69,7 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 24.0);
             ui.set_max_width(modal_w - 24.0);

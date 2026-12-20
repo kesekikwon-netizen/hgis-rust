@@ -250,10 +250,10 @@ impl StrataAppState {
                 self.home_map.terrain3d.status = NO_DEM_MSG.to_owned();
             }
         }
-        egui::SidePanel::left("ka_terrain3d_left_panel")
-            .resizable(true).default_width(230.0).width_range(200.0..=260.0)
+        egui::Panel::left("ka_terrain3d_left_panel")
+            .resizable(true).default_size(230.0).size_range(200.0..=260.0)
             .frame(egui::Frame::NONE.fill(ui_colors::chrome()).inner_margin(egui::Margin::same(10)))
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:91-100 — caption and empty hint.
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new("입체지형").size(ui_colors::TYPE_LEAD).strong().color(ui_colors::ink()));

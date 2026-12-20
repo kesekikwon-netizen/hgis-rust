@@ -49,8 +49,8 @@ fn counted() -> (Runner, Arc<AtomicUsize>) {
 /// One frame; returns where letters of this colour were written (the top-left corner of each text).
 fn frame(labels: &mut Labels, ctx: &egui::Context, vp: &ViewportTransform, sources: Vec<LabelSource>, runner: &Runner, colour: Color32) -> Vec<Pos2> {
     let (rect, _) = map();
-    let out = ctx.run(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0))), ..RawInput::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| labels.paint(ctx, &ui.painter_at(rect), rect, vp, 5187, sources.clone(), runner));
+    let out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0))), ..RawInput::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| labels.paint(ctx, &ui.painter_at(rect), rect, vp, 5187, sources.clone(), runner)));
     });
     let text = |clipped: &egui::epaint::ClippedShape| match &clipped.shape {
         Shape::Text(text) if text.override_text_color == Some(colour) => Some(text.pos),

@@ -12,18 +12,19 @@ impl StrataAppState {
         if self.right_inspector.left_panel_collapsed || self.right_inspector.map_focused {
             return;
         }
-        egui::SidePanel::left("ka_cpp_left_panel")
+        egui::Panel::left("ka_cpp_left_panel")
             .resizable(false)
-            .exact_width(UX_LEFT_PANEL_WIDTH)
+            .exact_size(UX_LEFT_PANEL_WIDTH)
             .frame(
                 egui::Frame::NONE
                     .fill(ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(6, 0)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 let height = ui.available_height();
                 // target/cpp-ref/src/app/KaDrawingStudio.cpp:795: desktop controls do not drag-scroll their containing pane.
-                egui::ScrollArea::vertical().id_salt("layer_pane_contents").drag_to_scroll(false).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+                let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
+                egui::ScrollArea::vertical().id_salt("layer_pane_contents").scroll_source(no_drag).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
                     ui.set_height(height.max(683.0));
                     self.paint_layer_pane_body(ui, show_set_btn);
                 });

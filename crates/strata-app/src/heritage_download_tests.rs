@@ -182,7 +182,7 @@ fn pending_hidden_work_requests_a_bounded_repaint_without_gauge_rendering() {
     let ctx = eframe::egui::Context::default();
     let mut delay = std::time::Duration::MAX;
     for _ in 0..3 {
-        let out = ctx.run(Default::default(), |ctx| app.drive_heritage_download(ctx));
+        let out = ctx.run_pass(Default::default(), |ctx| app.drive_heritage_download(ctx));
         delay = out.viewport_output[&eframe::egui::ViewportId::ROOT].repaint_delay;
     }
     assert!(delay <= std::time::Duration::from_millis(60), "{delay:?}");

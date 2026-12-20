@@ -17,7 +17,7 @@ fn boxed(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
         .corner_radius(ui_colors::RADIUS_MARK)
         .inner_margin(egui::Margin::symmetric(6, 3))
         .fill(ui_colors::surface())
-        .show(ui, |ui| ui.add(edit.frame(false)))
+        .show(ui, |ui| ui.add(edit.frame(egui::Frame::NONE)))
         .inner;
     crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
     resp
@@ -42,11 +42,11 @@ fn choice(ui: &mut egui::Ui, id: &str, text: &mut String, items: &[String], plac
         let ink = egui::Stroke::new(1.5, ui_colors::glyph_idle());
         ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
         ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
-        let popup = ui.id().with(("ka_form_choice", id));
+        let popup = ui.scope_id().with(("ka_form_choice", id));
         if button.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(popup));
+            egui::Popup::toggle_id(ui.ctx(), popup);
         }
-        egui::popup::popup_below_widget(ui, popup, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        egui::Popup::from_response(&button).id(popup).open_memory(None).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
             ui.set_min_width(240.0);
             egui::ScrollArea::vertical().max_height(14.0 * 22.0).show(ui, |ui| {
                 for item in items {
@@ -66,7 +66,7 @@ impl StrataAppState {
     pub(crate) fn render_feature_form(&mut self, ctx: &egui::Context) {
         let Some(mut form) = self.home_map.feature_form.clone() else { return };
         // 연 프레임의 키는 그리기의 것(Enter 로 마침), 목록(▾)이 열려 있으면 Esc 는 목록만 닫는다.
-        let list_open = ctx.memory(|m| m.any_popup_open());
+        let list_open = egui::Popup::is_any_open(ctx);
         let was_armed = form.keys_armed;
         form.keys_armed = true;
         let (mut save, mut skip) = (false, false);
@@ -75,7 +75,7 @@ impl StrataAppState {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(380.0)
-            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 24, top: 24, bottom: 16 }))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()).inner_margin(egui::Margin { left: 24, right: 24, top: 24, bottom: 16 }))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.label("이름과 번호는 나중에 넣어도 됩니다.\n건너뛰어도 그린 도형은 그대로 남습니다.");

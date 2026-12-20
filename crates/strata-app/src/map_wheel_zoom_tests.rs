@@ -30,8 +30,8 @@ pub(super) fn run_frame(app: &mut StrataAppState, ctx: &egui::Context, events: V
         events,
         ..Default::default()
     };
-    ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     }).shapes
 }
 
@@ -41,6 +41,8 @@ pub(super) fn windows_wheel_notch(notches: f32, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
         unit: MouseWheelUnit::Line,
         delta: Vec2::new(0.0, notches),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
         modifiers,
     }
 }
@@ -173,7 +175,7 @@ fn wheel_notch_split_across_frames_multiplies_to_exact_1_2() {
     // 2) Precision touchpad (`MouseWheelUnit::Point`): 8 frames of 5.0 pt = 40.0 pt (`options.line_scroll_speed = 40.0`).
     app.home_map.viewport.meters_per_pixel = 12.0;
     for _ in 0..8 {
-        let ev = Event::MouseWheel { unit: MouseWheelUnit::Point, delta: Vec2::new(0.0, 5.0), modifiers: Modifiers::NONE };
+        let ev = Event::MouseWheel { unit: MouseWheelUnit::Point, delta: Vec2::new(0.0, 5.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE };
         let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(hover), ev]);
     }
     for _ in 0..40 {

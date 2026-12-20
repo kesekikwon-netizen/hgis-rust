@@ -36,7 +36,7 @@ fn frame(
         events,
         ..RawInput::default()
     };
-    let out = ctx.run(raw, |ctx| {
+    let out = ctx.run_pass(raw, |ctx| {
         let mut open = app.modals.active == Some(ActiveModalDialog::SurveyContour);
         if open {
             super::render_survey_contour(app, ctx, &mut open);

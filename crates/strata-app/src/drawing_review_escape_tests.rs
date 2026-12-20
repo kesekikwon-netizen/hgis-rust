@@ -13,10 +13,9 @@ fn dispatch(
     render: impl FnOnce(&mut StrataAppState, &egui::Context),
 ) {
     let mut render = Some(render);
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         egui::RawInput {
-            modifiers,
-            events: vec![key_event(key, modifiers, true)],
+            events: vec![Event::ModifiersChanged(modifiers), key_event(key, modifiers, true)],
             ..Default::default()
         },
         |ctx| {
@@ -130,7 +129,7 @@ fn second_review_modal_escape_respects_consumption_popups_and_replaced_owners() 
     for transition in 0..5 {
         h.app.modals.active = (transition != 0).then_some(Modal::ExportSubmitPackage);
         if transition == 4 {
-            ctx.memory_mut(|m| m.open_popup(egui::Id::new("review2_window_combo")));
+            egui::Popup::open_id(&ctx, egui::Id::unique("review2_window_combo"));
         }
         dispatch(
             &mut h,
@@ -145,7 +144,7 @@ fn second_review_modal_escape_respects_consumption_popups_and_replaced_owners() 
                     ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
                 }
                 _ => {
-                    ctx.memory_mut(|m| m.close_popup());
+                    egui::Popup::close_all(ctx);
                 }
             },
         );

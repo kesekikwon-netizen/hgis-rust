@@ -40,7 +40,7 @@ impl StrataAppState {
                 });
                 if ui.button("설정").on_hover_text(row.setup_tip).clicked() {
                     self.modals.active = Some(crate::dialogs_modal::ActiveModalDialog::AccountSettings);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });

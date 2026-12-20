@@ -93,7 +93,7 @@ impl StrataAppState {
         self.drop_card_if_gone();
         let cur_list = self.right_inspector.selected_layer_key.clone();
         let cur_card = self.home_map.card.as_ref().map(|c| (c.table.clone(), c.fid));
-        let id = egui::Id::new("ka_ri_style_source");
+        let id = egui::Id::unique("ka_ri_style_source");
         let prefer_card = ctx.data_mut(|d| {
             let mut m = d.get_temp::<StyleSourceMemory>(id).unwrap_or_default();
             let list_changed = cur_list != m.last_list;

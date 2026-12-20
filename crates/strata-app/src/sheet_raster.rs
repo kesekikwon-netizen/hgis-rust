@@ -44,27 +44,26 @@ impl Textures {
         for id in self.pending_free.drain(..) {
             self.map.remove(&id);
         }
-        for (id, change) in &delta.set {
-            let (size, pixels): ([usize; 2], Vec<Color32>) = match &change.image {
-                ImageData::Color(image) => (image.size, image.pixels.clone()),
-                // The letters: how much of a pixel a letter covers, as the screen's renderer reads it.
-                ImageData::Font(letters) => (letters.size, letters.srgba_pixels(None).collect()),
-            };
-            let smooth = change.options.magnification == TextureFilter::Linear;
-            let repeat = change.options.wrap_mode == eframe::egui::TextureWrapMode::Repeat;
-            match (change.pos, self.map.get_mut(id)) {
-                (Some([left, top]), Some(whole)) => {
-                    for (row, line) in pixels.chunks_exact(size[0].max(1)).enumerate() {
-                        let first = (top + row) * whole.size[0] + left;
-                        if let Some(place) = whole.pixels.get_mut(first..first + size[0]) {
-                            place.copy_from_slice(line);
+        for (id, changes) in &delta.set {
+            for change in changes {
+                let ImageData::Color(image) = &change.image;
+                let (size, pixels) = (image.size, image.pixels.clone());
+                let smooth = change.options.magnification == TextureFilter::Linear;
+                let repeat = change.options.wrap_mode == eframe::egui::TextureWrapMode::Repeat;
+                match (change.pos, self.map.get_mut(id)) {
+                    (Some([left, top]), Some(whole)) => {
+                        for (row, line) in pixels.chunks_exact(size[0].max(1)).enumerate() {
+                            let first = (top + row) * whole.size[0] + left;
+                            if let Some(place) = whole.pixels.get_mut(first..first + size[0]) {
+                                place.copy_from_slice(line);
+                            }
                         }
                     }
+                    _ => drop(self.map.insert(*id, Texture { size, pixels, smooth, repeat })),
                 }
-                _ => drop(self.map.insert(*id, Texture { size, pixels, smooth, repeat })),
             }
         }
-        self.pending_free.extend_from_slice(&delta.free);
+        self.pending_free.extend(delta.free.iter().copied());
     }
 
     #[cfg(test)]

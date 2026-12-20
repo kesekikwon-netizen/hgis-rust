@@ -59,8 +59,8 @@ where
 {
     let mut make_job = Some(make_job);
     let raw = RawInput { screen_rect: Some(rect), predicted_dt: 1.0 / 60.0, events, ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+    let _ = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| {
             let (r, response) = ui.allocate_exact_size(rect.size(), Sense::click_and_drag());
             app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
             if response.hovered() {
@@ -69,7 +69,7 @@ where
             if let Some(mj) = make_job.take() {
                 app.paint_basemap_layer_with(ctx, &ui.painter_at(r), r, mj);
             }
-        });
+        }));
     });
 }
 
@@ -269,8 +269,8 @@ fn shift_plus_wheel_notch_zooms_by_1_2_around_cursor_like_plain_notch() {
 
     let shift = Modifiers { shift: true, ..Modifiers::NONE };
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(hover), windows_wheel_notch(1.0, shift)]);
-    let raw_scroll = ctx.input(|i| i.raw_scroll_delta);
-    assert_eq!(raw_scroll.y, 0.0, "egui turns Shift + wheel into horizontal raw_scroll_delta");
+    let raw_scroll = ctx.input(|i| i.smooth_scroll_delta);
+    assert_eq!(raw_scroll.y, 0.0, "egui turns Shift + wheel into horizontal smooth_scroll_delta");
     assert!(raw_scroll.x > 0.0);
 
     for _ in 0..40 {

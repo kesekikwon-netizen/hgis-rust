@@ -29,7 +29,7 @@ pub(crate) fn render_heritage_browser(
     // KaHeritageBrowser.cpp:203-295, KaHeritageSetupDialogs.cpp:81-200, HeritagePledge.cpp:41-73
     // 창 크기를 정할 때 이미 DPI를 반영한 논리 픽셀을 쓴다. 여기서 다시 나누면
     // 150% 화면에서 대화상자가 2/3 크기로 줄어 글자가 넘친다.
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     let (vis_w, vis_h) = (full.width(), full.height());
     let modal_w = 940.0_f32.min(vis_w - 32.0);
     let modal_h = 620.0_f32.min(vis_h - 32.0);
@@ -42,7 +42,7 @@ pub(crate) fn render_heritage_browser(
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 24.0);
             ui.set_max_width(modal_w - 24.0);

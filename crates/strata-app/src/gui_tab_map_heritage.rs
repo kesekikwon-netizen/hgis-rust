@@ -28,7 +28,7 @@ impl StrataAppState {
                 rs.layer_brightness
             } else {
                 ctx.data_mut(|d| {
-                    d.get_temp::<(f32, f32)>(egui::Id::new(("ka_layer_op_br", name)))
+                    d.get_temp::<(f32, f32)>(egui::Id::unique(("ka_layer_op_br", name)))
                         .map(|pair| pair.1)
                         .unwrap_or(rs.layer_brightness)
                 })

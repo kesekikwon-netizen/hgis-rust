@@ -29,7 +29,7 @@ fn answer(h: &mut Harness, label: &str) {
         .find_map(|s| match &s.shape {
             eframe::egui::Shape::Text(t) if t.galley.text() == label => {
                 let rect = t.galley.rect.translate(t.pos.to_vec2());
-                (h.ctx.screen_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect.center())
+                (h.ctx.content_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect.center())
             }
             _ => None,
         })
@@ -208,7 +208,7 @@ fn save_before_input_typing_survives_cancel_and_explicit_save() {
     let source = std::fs::read(&path).expect("read");
     let at = h.point_at("저장 전 기록");
     h.press(at, PointerButton::Primary);
-    assert!(h.ctx.wants_keyboard_input(), "actual memo click did not focus TextEdit");
+    assert!(h.ctx.egui_wants_keyboard_input(), "actual memo click did not focus TextEdit");
     key(&mut h, Key::A, Modifiers { ctrl: true, command: true, ..Modifiers::default() });
     h.frame(vec![Event::Text("draft typed before question".to_owned())]);
     assert_eq!(h.app.home_map.card_drafts.get("note").map(String::as_str), Some("draft typed before question"));

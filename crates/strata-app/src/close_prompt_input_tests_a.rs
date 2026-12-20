@@ -83,7 +83,7 @@ fn close_prompt_input_clean_survey_typing_survives_cancel_and_explicit_save() {
     h.frame(vec![]);
     let at = h.point_at("저장 전 기록");
     h.press(at, PointerButton::Primary);
-    assert!(h.ctx.wants_keyboard_input());
+    assert!(h.ctx.egui_wants_keyboard_input());
     key(&mut h, Key::A, Modifiers { ctrl: true, command: true, ..Modifiers::default() });
     h.frame(vec![Event::Text("draft retained across close".to_owned())]);
     assert_eq!(h.app.home_map.card_drafts.get("note").map(String::as_str), Some("draft retained across close"));

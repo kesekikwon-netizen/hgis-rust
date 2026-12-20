@@ -84,7 +84,7 @@ pub(super) fn paint_point_labels(ctx: &egui::Context, p: &Painter, rect: Rect, v
     let mut placed: Vec<Rect> = Vec::new();
     for (xy, text) in items {
         if xy[0] < min_x || xy[0] > max_x || xy[1] < min_y || xy[1] > max_y { continue; }
-        let galley = ctx.fonts(|fonts| fonts.layout_no_wrap(text.clone(), font_id.clone(), ink));
+        let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), font_id.clone(), ink));
         let origin = w2s(rect, vp, *xy) - galley.rect.size() * 0.5;
         let label_rect = Rect::from_min_size(origin, galley.rect.size());
         let padded = label_rect.expand(2.0);

@@ -145,15 +145,15 @@ fn buffer_excel_subtoolbar_button_is_enabled() {
     ctx.enable_accesskit();
     let mut disabled = None;
     for _ in 0..2 {
-        let out = ctx.run(
+        let out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 200.0))),
                 ..RawInput::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                     app.paint_ribbon_sub_toolbar(ctx, ui);
-                });
+                }));
             },
         );
         if let Some(update) = out.platform_output.accesskit_update {

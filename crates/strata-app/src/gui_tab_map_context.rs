@@ -126,7 +126,7 @@ impl StrataAppState {
     pub(crate) fn render_map_context_menu(&mut self, ctx: &egui::Context) {
         self.render_section_split_dialog(ctx);
         self.render_select_context_menu(ctx);
-        let shown_id = egui::Id::new("ka_map_menu_shown_at");
+        let shown_id = egui::Id::unique("ka_map_menu_shown_at");
         if !self.map_context_menu_open {
             ctx.data_mut(|d| d.remove::<[f32; 2]>(shown_id));
             self.map_menu_sub_open = false;
@@ -181,11 +181,11 @@ impl StrataAppState {
         let mut sub_row: Option<Rect> = None;
         let mut sub_items: &[MapMenuAction] = &[];
         let mut sub_open = self.map_menu_sub_open;
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let bounds = if screen.width() > 8.0 && screen.height() > 8.0 { screen.shrink(4.0) } else { screen };
         // 메뉴 본체·하위 메뉴 모두 줄 폭(ROW_W) 그대로의 팝업 틀 — 화살표가 메뉴 오른쪽 끝에,
         // 하위 메뉴는 메뉴 바로 옆에 붙는다(QMenu 처럼).
-        let main = egui::Area::new(egui::Id::new("ka_map_context_menu"))
+        let main = egui::Area::new(egui::Id::unique("ka_map_context_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .constrain_to(bounds)
@@ -227,7 +227,7 @@ impl StrataAppState {
             } else {
                 (main.response.rect.left() - sub_w + 2.0).max(bounds.left())
             };
-            let area = egui::Area::new(egui::Id::new("ka_map_context_submenu"))
+            let area = egui::Area::new(egui::Id::unique("ka_map_context_submenu"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(Pos2::new(sub_x, row.top() - frame_pad))
                 .constrain_to(bounds)

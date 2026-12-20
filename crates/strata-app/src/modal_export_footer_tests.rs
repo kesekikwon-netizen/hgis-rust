@@ -17,7 +17,7 @@ fn buttons(app: &mut StrataAppState) -> Vec<(String, bool)> {
     let mut last = Vec::new();
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..RawInput::default() };
-        let out = ctx.run(raw, |ctx| {
+        let out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
         });
@@ -33,7 +33,7 @@ fn button_center(app: &mut StrataAppState, ctx: &egui::Context, target_label: &s
     let mut found = None;
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..RawInput::default() };
-        let out = ctx.run(raw, |ctx| {
+        let out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
         });
@@ -67,7 +67,7 @@ fn click_button(app: &mut StrataAppState, target_label: &str) {
             ],
             ..RawInput::default()
         };
-        let _ = ctx.run(raw, |ctx| {
+        let _ = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
         });

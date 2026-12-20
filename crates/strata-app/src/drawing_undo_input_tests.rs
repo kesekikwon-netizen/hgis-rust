@@ -152,7 +152,7 @@ fn drawing_undo_text_focus_and_interrupted_tool_changes_preserve_history() {
     let moved = h.app.drawing.item_offsets_mm.clone();
     let at = h.point_at("범례 제목") + egui::vec2(20.0, 28.0);
     h.press(at, PointerButton::Primary);
-    assert!(h.ctx.wants_keyboard_input(), "real legend title text field");
+    assert!(h.ctx.egui_wants_keyboard_input(), "real legend title text field");
     key(&mut h, Key::Z, Modifiers::CTRL);
     assert_eq!(h.app.drawing.item_offsets_mm, moved);
     assert_eq!(map_history(&h), before);

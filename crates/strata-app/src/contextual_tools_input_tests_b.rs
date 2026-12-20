@@ -10,7 +10,7 @@ fn context_tools_draw_actions_fit_multiple_sizes_and_dpi() {
         let origin = open(&mut h, "그리기", "기록");
         connected(&mut h, origin);
         let rendered = crate::test_mods::ui_snapshot_support::render_at_dpi(size, dpi, |ctx| {
-            h.app.render_workspace_egui(ctx);
+            ctx.root_ui(|ui| h.app.render_workspace_egui(ui));
         });
         rendered.save_if_requested(&format!("context-draw-{}-{}-dpi{dpi}", size[0], size[1]));
         let clips = rendered.text_clips();
@@ -35,6 +35,8 @@ fn context_tools_short_window_scroll_reaches_close_without_zooming_map() {
     h.frame(vec![egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -500.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
         modifiers: Default::default(),
     }]);
     for _ in 0..20 {
@@ -64,7 +66,7 @@ fn context_tools_resize_reanchors_align_to_the_visible_group() {
         let origin = visible_texts(&output).into_iter().rev().find(|(s, r)| s == "정합" && r.top() < 100.0).expect("current initiating control").1;
         connected(&mut h, origin);
         let card = super::flows::card(&mut h, "맞추기 ›");
-        assert!(h.ctx.screen_rect().contains_rect(card));
+        assert!(h.ctx.content_rect().contains_rect(card));
         let buttons: Vec<_> = output
             .shapes
             .iter()

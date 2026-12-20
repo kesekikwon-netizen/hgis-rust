@@ -59,8 +59,8 @@ fn collect_card_texts(app: &mut StrataAppState, open: bool) -> Vec<String> {
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, open);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_layer_display_settings(ui));
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
     });
     assert_eq!(is_display_settings_open(&ctx), open);
     out.shapes.into_iter().filter_map(|s| match s.shape { Shape::Text(t) => Some(t.galley.text().to_owned()), _ => None }).collect()
@@ -230,8 +230,8 @@ fn ref_vector_drag_value_shows_live_draft_and_commits_only_on_release() {
     set_display_settings_open(&ctx, true);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
     let step = |app: &mut StrataAppState, events: Vec<Event>| {
-        ctx.run(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_layer_display_settings(ui));
+        ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
         })
     };
 
@@ -259,11 +259,11 @@ fn ref_vector_drag_value_shows_live_draft_and_commits_only_on_release() {
     // Release commits and clears draft; layer switch also clears any stale draft.
     let _ = step(&mut app, vec![Event::PointerButton { pos: drag_end, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
     assert!(app.ref_vectors.spec_of("ref_geology").unwrap().label.unwrap().size_pt > 8.5, "release must commit dragged pt");
-    assert!(ctx.data(|d| d.get_temp::<(String, f64)>(egui::Id::new("ka_layer_label_size_draft"))).is_none());
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("ka_layer_label_size_draft"), ("ref_geology".to_owned(), 25.0_f64)));
+    assert!(ctx.data(|d| d.get_temp::<(String, f64)>(egui::Id::unique("ka_layer_label_size_draft"))).is_none());
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ka_layer_label_size_draft"), ("ref_geology".to_owned(), 25.0_f64)));
     app.right_inspector.selected_layer_key = Some("유구_면".to_owned());
     let _ = step(&mut app, vec![]);
-    assert!(ctx.data(|d| d.get_temp::<(String, f64)>(egui::Id::new("ka_layer_label_size_draft"))).is_none());
+    assert!(ctx.data(|d| d.get_temp::<(String, f64)>(egui::Id::unique("ka_layer_label_size_draft"))).is_none());
 }
 
 #[test]
@@ -273,8 +273,8 @@ fn expanded_display_settings_stays_inside_layer_card_above_file_drawer() {
     let ctx = egui::Context::default();
     set_display_settings_open(&ctx, true);
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(351.0, 683.0));
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| app.paint_layer_pane_body(ui, false));
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| app.paint_layer_pane_body(ui, false)));
     });
     // Use the bottom file-drawer heading (not the top header toggle button also labeled "파일함").
     let file_top = out.shapes.iter().rev().find_map(|s| match &s.shape {

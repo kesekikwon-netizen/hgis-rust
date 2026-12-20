@@ -125,9 +125,9 @@ pub(crate) fn composite_labels_rgb888(
 
     let dx_world = (extent[2] - extent[0]).max(1e-9);
     let dy_world = (extent[3] - extent[1]).max(1e-9);
-    let out = ctx.run(raw, |ctx| {
+    let out = ctx.run_pass(raw, |ctx| {
         let bold = FontFamily::Name(LABEL_FONT_FAMILY.into());
-        let family = if ctx.fonts(|f| f.families().contains(&bold)) { bold } else { FontFamily::Proportional };
+        let family = if ctx.fonts_mut(|f| f.families().contains(&bold)) { bold } else { FontFamily::Proportional };
         let mut order: Vec<usize> = (0..labels.len()).collect();
         order.sort_by(|&a, &b| labels[b].area.total_cmp(&labels[a].area));
         let mut placed: Vec<Rect> = Vec::new();
@@ -149,7 +149,7 @@ pub(crate) fn composite_labels_rgb888(
             let ink = Color32::from_rgb(lbl.ink[0], lbl.ink[1], lbl.ink[2]);
             let mut job = LayoutJob::simple(lbl.text.clone(), font, ink, f32::INFINITY);
             job.halign = Align::Center;
-            let galley = ctx.fonts(|f| f.layout_job(job));
+            let galley = ctx.fonts_mut(|f| f.layout_job(job));
             let size = galley.rect.size();
             let origin = anchor - size * 0.5;
             let bounds = Rect::from_min_size(origin, size);
@@ -167,12 +167,13 @@ pub(crate) fn composite_labels_rgb888(
     });
 
     let mut atlases: HashMap<TextureId, AtlasTex> = HashMap::new();
-    for (id, delta) in &out.textures_delta.set {
-        let (sz, pixels): ([usize; 2], Vec<[u8; 4]>) = match &delta.image {
-            ImageData::Color(img) => (img.size, img.pixels.iter().map(Color32::to_array).collect()),
-            ImageData::Font(font) => (font.size, font.srgba_pixels(None).map(|c| c.to_array()).collect()),
-        };
-        atlases.insert(*id, AtlasTex { w: sz[0], h: sz[1], rgba: pixels });
+    for (id, deltas) in &out.textures_delta.set {
+        for delta in deltas {
+            let ImageData::Color(img) = &delta.image;
+            let sz = img.size;
+            let pixels: Vec<[u8; 4]> = img.pixels.iter().map(Color32::to_array).collect();
+            atlases.insert(*id, AtlasTex { w: sz[0], h: sz[1], rgba: pixels });
+        }
     }
     let primitives: Vec<ClippedPrimitive> = ctx.tessellate(out.shapes, scale);
     for clipped in &primitives {

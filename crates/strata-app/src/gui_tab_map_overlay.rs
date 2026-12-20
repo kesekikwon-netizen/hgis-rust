@@ -49,7 +49,7 @@ impl StrataAppState {
                 Vec2::new(32.0, 32.0),
             );
             let resp = ui
-                .interact(zr, ui.id().with(("map_zoom_btn", i)), egui::Sense::click())
+                .interact(zr, ui.scope_id().with(("map_zoom_btn", i)), egui::Sense::click())
                 .on_hover_text(tip);
             let pressed = resp.is_pointer_button_down_on();
             if pressed {

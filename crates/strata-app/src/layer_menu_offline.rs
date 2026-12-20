@@ -226,7 +226,7 @@ pub(crate) fn poll_and_render_offline(app: &mut StrataAppState, ctx: &egui::Cont
     if let Some(name) = running_name {
         let mut cancel_now = false;
         egui::Window::new("오프라인 지도 저장")
-            .id(egui::Id::new("ka_layer_offline_progress"))
+            .id(egui::Id::unique("ka_layer_offline_progress"))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
@@ -249,8 +249,8 @@ pub(crate) fn poll_and_render_offline(app: &mut StrataAppState, ctx: &egui::Cont
     let Some(ask) = with_ui_state(app, |st| st.offline_ask.clone()) else { return };
     let (mut yes, mut no) = (false, false);
     // target/cpp-ref/src/app/MainWindowOffline.cpp:239-297: modal question blocks underlying workspace.
-    egui::Modal::new(egui::Id::new("ka_layer_offline_ask")).show(ctx, |ui| {
-        ui.set_width((ctx.screen_rect().width() - 64.0).min(440.0));
+    egui::Modal::new(egui::Id::unique("ka_layer_offline_ask")).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.0).min(440.0));
         ui.label(RichText::new(&ask.title).size(14.0).strong());
         ui.add_space(4.0);
         ui.label(&ask.message);

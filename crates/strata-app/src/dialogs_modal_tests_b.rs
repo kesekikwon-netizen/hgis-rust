@@ -202,7 +202,7 @@ fn test_new_survey_dialog_keeps_buttons_visible_with_refusal_text() {
     let mut out = None;
     for _ in 0..3 {
         let mut open = true;
-        out = Some(ctx.run(raw.clone(), |ctx| {
+        out = Some(ctx.run_pass(raw.clone(), |ctx| {
             crate::dlg_new_survey::render_new_survey(&mut app, ctx, &mut open);
         }));
     }

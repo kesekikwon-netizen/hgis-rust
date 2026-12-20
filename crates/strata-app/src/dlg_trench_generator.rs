@@ -31,7 +31,7 @@ pub(crate) fn render_trench_generator(
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [60.0, 20.0])
         .default_width(380.0)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "시굴격자 속성 - Strata", open);
             ui.checkbox(

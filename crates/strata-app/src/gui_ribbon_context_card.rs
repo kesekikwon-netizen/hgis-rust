@@ -15,7 +15,7 @@ pub(super) fn context_card(ui: &mut egui::Ui, origin: Rect, desired_width: f32, 
     let edge = ui_colors::active_window_stroke();
     let fill = ui_colors::surface();
     let mut card = Rect::NOTHING;
-    let max_height = (ui.ctx().screen_rect().bottom() - ui.cursor().top() - 51.0 - 32.0 - 120.0 - 26.0).max(CONTROL_HEIGHT);
+    let max_height = (ui.ctx().content_rect().bottom() - ui.cursor().top() - 51.0 - 32.0 - 120.0 - 26.0).max(CONTROL_HEIGHT);
     ui.horizontal(|ui| {
         ui.add_space((left - ui.cursor().left()).max(0.0));
         ui.allocate_ui_with_layout(Vec2::new(width, max_height + 18.0), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -60,7 +60,7 @@ pub(super) fn tool_button(label: &str) -> egui::Button<'_> {
 }
 
 pub(crate) fn context_tool_id(icon: &str) -> egui::Id {
-    egui::Id::new(("ka-context-tool", icon))
+    egui::Id::unique(("ka-context-tool", icon))
 }
 
 /// Uniform-size text button for the draw sub-toolbar, keeping `context_tool_id` stable.
@@ -81,7 +81,7 @@ pub(super) fn draw_text_button(
         egui::Sense::hover()
     };
     let response = ui.interact(rect, context_tool_id(id_key), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let response = response.on_hover_text(tip);
     let hovered = enabled && response.hovered();
     let pressed = enabled && response.is_pointer_button_down_on();

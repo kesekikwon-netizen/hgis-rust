@@ -5,6 +5,23 @@
 //! C++ 대조 검증용이며 사용자 화면 동작에는 영향이 없다.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use eframe::egui::ColorImage;
+
+#[derive(Default, Clone)]
+pub(crate) struct SnapSlot(Arc<Mutex<Option<Arc<ColorImage>>>>);
+
+impl std::fmt::Debug for SnapSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SnapSlot").finish_non_exhaustive()
+    }
+}
+
+impl SnapSlot {
+    pub(crate) fn handle(&self) -> Arc<Mutex<Option<Arc<ColorImage>>>> { Arc::clone(&self.0) }
+    pub(crate) fn take(&self) -> Option<Arc<ColorImage>> { self.0.lock().ok().and_then(|mut g| g.take()) }
+}
 
 /// 스냅샷 요청 상태.
 #[derive(Debug, Default, Clone)]
@@ -17,6 +34,7 @@ pub struct SnapRequest {
     pub waiting: bool,
     /// 대기 프레임 수(레이아웃이 자리 잡을 때까지 몇 프레임 기다린다).
     pub settle: u8,
+    pub(crate) received: SnapSlot,
 }
 
 /// 한 단계: 액션 하나를 하고 그 결과를 저장.
@@ -57,6 +75,7 @@ impl SnapRequest {
             prefix: PathBuf::from(out_dir),
             waiting: false,
             settle: 12,
+            received: SnapSlot::default(),
         }
     }
 

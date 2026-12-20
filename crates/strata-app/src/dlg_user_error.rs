@@ -54,11 +54,11 @@ impl StrataAppState {
         let mut open = true;
         let title = spec.title.clone();
         egui::Window::new(title)
-            .id(egui::Id::new("kaUserError"))
+            .id(egui::Id::unique("kaUserError"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .frame(ui_colors::active_window_frame(&ctx.style()))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()))
             .open(&mut open)
             .show(ctx, |ui| {
                 let ink = ui_colors::ink();

@@ -103,10 +103,10 @@ fn viewport_bbox_culling_skips_offscreen_features_and_keeps_visible_ones() {
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
     let vp = ViewportTransform::new([200_010.0, 500_010.0], 0.5, [400.0, 300.0]);
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0);
-        });
+        }));
     });
     assert!(
         !out.shapes.iter().any(|s| matches!(&s.shape, Shape::Path(path) if path.closed)),
@@ -134,10 +134,10 @@ fn acute_survey_polygon_emits_open_beveled_outline_without_miter_spike() {
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
     let vp = ViewportTransform::new([200_000.0, 500_000.0], 1.0, [400.0, 300.0]);
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0);
-        });
+        }));
     });
     assert!(
         !out.shapes.iter().any(|s| matches!(&s.shape, Shape::Path(path) if path.closed)),
@@ -213,10 +213,10 @@ fn local_earcut_preserves_large_epsg5186_precision_and_shares_fill_and_hatch_mes
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
     let vp = ViewportTransform::new([200_005.125, 500_005.375], 0.05, [400.0, 300.0]);
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0);
-        });
+        }));
     });
     let meshes: Vec<_> = out
         .shapes
@@ -263,8 +263,8 @@ fn per_layer_label_view_color_and_halo_render_independently() {
     let vp = ViewportTransform::new([200_040.0, 500_010.0], 0.25, [600.0, 300.0]);
     let run = |app: &StrataAppState| -> Vec<(String, Option<Color32>, f32)> {
         let ctx = egui::Context::default();
-        let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0));
+        let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0)));
         });
         out.shapes.into_iter().filter_map(|s| match s.shape {
             Shape::Text(t) => Some((t.galley.text().to_owned(), t.override_text_color, t.galley.job.sections[0].format.font_id.size)),

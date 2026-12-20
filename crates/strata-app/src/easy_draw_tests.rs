@@ -122,11 +122,11 @@ fn easy_draw_dwell_commits_through_handle_polygon_capture_input() {
             events: vec![Event::PointerMoved(pos2(400.0, 300.0))],
             ..Default::default()
         };
-        let _ = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
                 let _ = app.handle_polygon_capture_input(ui, &resp, rect);
-            });
+            }));
         });
     };
     // Warm up one frame so egui registers the allocated canvas rect for response.hovered().

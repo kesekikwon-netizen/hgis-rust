@@ -113,7 +113,7 @@ fn a_cancelled_pdf_leaves_no_file_and_an_old_file_as_it_was() {
 fn the_screens_tiles_stay_the_screens() {
     let dir = tempfile::tempdir().unwrap();
     let screen = egui::Context::default();
-    let tile = screen.load_texture("screen tile", egui::ColorImage::new([1, 1], egui::Color32::RED), egui::TextureOptions::LINEAR);
+    let tile = screen.load_texture("screen tile", egui::ColorImage::filled([1, 1], egui::Color32::RED), egui::TextureOptions::LINEAR);
     let mut app = StrataAppState::new_startup();
     let key = (TileKind::Satellite, 16, 1, 1);
     app.basemap_textures.insert(key, tile.clone());
@@ -153,8 +153,8 @@ fn the_pdf_waits_for_the_tiles_to_be_asked_for() {
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<egui::Event>) {
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 
@@ -172,7 +172,7 @@ fn the_progress_window_holds_the_app_and_esc_cancels() {
     let ctx = egui::Context::default();
     frame(&mut app, &ctx, Vec::new());
     let behind = ctx.layer_id_at(egui::pos2(5.0, 5.0));
-    assert_eq!(behind, Some(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ka_modal_pdf_prep"))), "a click outside the window reaches nothing behind it");
+    assert_eq!(behind, Some(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("ka_modal_pdf_prep"))), "a click outside the window reaches nothing behind it");
     let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() };
     frame(&mut app, &ctx, vec![esc]);
     assert!(app.drawing.pdf.0.as_ref().expect("it stops at the next frame").cancel.load(Ordering::Acquire));

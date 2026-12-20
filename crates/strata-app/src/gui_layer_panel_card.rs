@@ -19,11 +19,11 @@ mod label_state;
 const DISPLAY_OPEN_ID: &str = "ka_layer_display_settings_open";
 
 pub(crate) fn is_display_settings_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(DISPLAY_OPEN_ID))).unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(DISPLAY_OPEN_ID))).unwrap_or(false)
 }
 
 pub(crate) fn set_display_settings_open(ctx: &egui::Context, open: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(DISPLAY_OPEN_ID), open));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(DISPLAY_OPEN_ID), open));
 }
 
 impl StrataAppState {
@@ -243,7 +243,7 @@ impl StrataAppState {
                     egui::FontId::proportional(11.0),
                     ui_colors::ink(),
                 );
-                let row = ui.interact(row_r, ui.id().with(("fb_entry", fi)), egui::Sense::click());
+                let row = ui.interact(row_r, ui.scope_id().with(("fb_entry", fi)), egui::Sense::click());
                 if *is_dir && row.clicked() {
                     self.home_map.real_survey.file_browser_dir = fpath.clone();
                     self.home_map.real_survey.refresh_file_browser();

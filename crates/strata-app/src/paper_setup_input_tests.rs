@@ -48,7 +48,7 @@ fn visible_text(output: &egui::FullOutput, text: &str, screen: Rect) -> Option<P
 
 fn open(h: &mut Harness) -> Pos2 {
     let output = h.frame(vec![]);
-    let source = if let Some(at) = visible_text(&output, "도면", h.ctx.screen_rect()) {
+    let source = if let Some(at) = visible_text(&output, "도면", h.ctx.content_rect()) {
         h.press(at, PointerButton::Primary);
         at
     } else {
@@ -63,7 +63,7 @@ fn open(h: &mut Harness) -> Pos2 {
     }
     assert_eq!(h.app.modals.active, Some(ActiveModalDialog::PaperSetup), "actual drawing action did not open paper setup");
     let output = h.frame(vec![]);
-    assert!(visible_text(&output, "용지 설정", h.ctx.screen_rect()).is_some(), "actual paper heading missing");
+    assert!(visible_text(&output, "용지 설정", h.ctx.content_rect()).is_some(), "actual paper heading missing");
     source
 }
 
@@ -90,7 +90,7 @@ fn click(h: &mut Harness, label: &str) {
     h.press(at, PointerButton::Primary);
 }
 
-fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         super::vertex_crs_input_tests::records(h),
         format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables),
@@ -98,7 +98,7 @@ fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
-fn work(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn work(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         data(h),
         h.app.is_dirty,
@@ -133,7 +133,7 @@ fn paper_setup_narrow_controls_are_inside_the_actual_client() {
         // One logical point covers edge/stroke rounding; no millimetre or map-CRS tolerance is inferred.
         for label in ["A4", "A3", "직접 입력", "세로", "가로", "용지 만들기", "취소"] {
             let rect = control(&mut h, label);
-            assert!(h.ctx.screen_rect().expand(1.0).contains_rect(rect), "paper control is outside the client: {label} {rect:?}");
+            assert!(h.ctx.content_rect().expand(1.0).contains_rect(rect), "paper control is outside the client: {label} {rect:?}");
         }
     }
 }
@@ -145,7 +145,7 @@ fn paper_setup_short_client_keeps_create_and_cancel_reachable() {
     h.save("paper-short");
     for label in ["용지 만들기", "취소"] {
         let rect = control(&mut h, label);
-        assert!(h.ctx.screen_rect().expand(1.0).contains_rect(rect), "paper footer action is outside the short client: {label} {rect:?}");
+        assert!(h.ctx.content_rect().expand(1.0).contains_rect(rect), "paper footer action is outside the short client: {label} {rect:?}");
     }
     let before = work(&h);
     click(&mut h, "취소");
