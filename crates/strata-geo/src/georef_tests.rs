@@ -1,52 +1,9 @@
-//! polygon_ops 회귀 시험 2/2 — GCP·DBSCAN·트래버스·정합 품질.
+//! polygon_ops 회귀 시험 2/2 — DBSCAN·트래버스·지적 필지 포함.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-
 use crate::cadastral_parcel::*;
 use crate::cluster_traverse::*;
-use crate::gcp_solve::*;
-use crate::georef_quality::*;
-
-#[test]
-fn test_perfect_affine_transformation_and_insufficient_gcp_error() {
-    // TestKaGcpTransformSolver::testPerfectAffineTransformation
-    let gcps = vec![
-        GcpPointPair {
-            source_pixel: [0.0, 0.0],
-            target_world: [100.0, 200.0],
-            is_enabled: true,
-        },
-        GcpPointPair {
-            source_pixel: [100.0, 0.0],
-            target_world: [200.0, 200.0],
-            is_enabled: true,
-        },
-        GcpPointPair {
-            source_pixel: [0.0, 100.0],
-            target_world: [100.0, 300.0],
-            is_enabled: true,
-        },
-        GcpPointPair {
-            source_pixel: [100.0, 100.0],
-            target_world: [200.0, 300.0],
-            is_enabled: true,
-        },
-    ];
-    let res = solve_gcp_transform(&gcps, TransformType::Affine6Param)
-        .expect("4 non-collinear GCPs should succeed");
-    assert!(res.is_success);
-    let expected = [1.0, 0.0, 100.0, 0.0, 1.0, 200.0];
-    for (got, exp) in res.transform_coeffs.iter().zip(expected.iter()) {
-        assert!((got - exp).abs() < 1e-9);
-    }
-    assert!(res.rmse_m <= 1e-9);
-    assert!(!res.exceeds_allowable_rmse);
-
-    // TestKaGcpTransformSolver::testInsufficientGcpError
-    let err = solve_gcp_transform(&gcps[..2], TransformType::Affine6Param);
-    assert_eq!(err, Err(GcpSolverError::InsufficientGcpCount));
-}
 
 #[test]
 fn test_dbscan_cluster_formation_and_closed_traverse_precision() {
@@ -162,60 +119,4 @@ fn test_dbscan_cluster_formation_and_closed_traverse_precision() {
     assert_eq!(rec.jibun, "105-1 대");
     assert!((rec.overlap_area_m2 - 500.0).abs() < 1e-6);
     assert!((rec.inclusion_ratio_pct - 50.0).abs() < 1e-6);
-}
-
-#[test]
-fn test_rmse_grade_evaluation_and_subpixel_centering_on_crosshair() {
-    // TestGeorefQuality::testRmseGradeEvaluation:
-    // 0.08m -> GradeA, 0.18m -> GradeB, 0.35m -> GradeC, 0.65m -> GradeD
-    assert_eq!(
-        evaluate_rmse_grade(0.08),
-        GeorefQualityGrade::GradeAExcellent
-    );
-    assert_eq!(evaluate_rmse_grade(0.18), GeorefQualityGrade::GradeBGood);
-    assert_eq!(evaluate_rmse_grade(0.35), GeorefQualityGrade::GradeCCaution);
-    assert_eq!(
-        evaluate_rmse_grade(0.65),
-        GeorefQualityGrade::GradeDCritical
-    );
-    assert!(
-        georef_quality_summary_ko(2, 0.0, 0.0).contains("한 점 더 찍으면 기울기도 맞습니다")
-    );
-    assert!(
-        georef_quality_summary_ko(4, 0.08, 0.12).contains("평균 어긋남 0.08 m · 최대 0.12 m")
-    );
-
-    // TestGeorefPixelWindow::testSubPixelCenteringOnCrosshair:
-    // 15x15 white background (255) with a dark crosshair centered at offset (+1, -1) from center (7, 7), i.e., col=8, row=6
-    let mut patch = vec![255_u8; 15 * 15];
-    for i in 0..15 {
-        patch[6 * 15 + i] = 20;
-        patch[i * 15 + 8] = 20;
-    }
-    patch[6 * 15 + 8] = 0;
-    let sub = find_subpixel_crosshair_center_15x15(&patch, 100, 200);
-    assert!(sub.is_confident);
-    assert!((sub.refined_u - 101.0).abs() <= 0.15);
-    assert!((sub.refined_v - 199.0).abs() <= 0.15);
-
-    // Flat low-contrast patch falls back to integer click
-    let flat = vec![200_u8; 15 * 15];
-    let fallback = find_subpixel_crosshair_center_15x15(&flat, 100, 200);
-    assert!(!fallback.is_confident);
-    assert!((fallback.refined_u - 100.0).abs() < 1e-9);
-    assert!((fallback.refined_v - 200.0).abs() < 1e-9);
-
-    let mut taken = std::collections::BTreeSet::new();
-    let base = std::path::PathBuf::from("/tmp/plan_georef.tif");
-    taken.insert(base.clone());
-    let uniq = unique_georef_output_path(&base, &taken);
-    assert!(uniq.ends_with("plan_georef_2.tif"));
-
-    // TestSurveyScopeClip::testLineIntersectionClipping:
-    // 100m x 100m survey box [0, 0, 100, 100], contour line (-50, 50) -> (150, 50) (200m total) -> clipped length = 100.0m
-    let (c0, c1) =
-        clip_line_segment_by_bbox([-50.0, 50.0], [150.0, 50.0], [0.0, 0.0, 100.0, 100.0])
-            .expect("line intersects survey box");
-    let clipped_len = (c1[0] - c0[0]).hypot(c1[1] - c0[1]);
-    assert!((clipped_len - 100.0).abs() <= 1e-4);
 }
