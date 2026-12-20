@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::app_state::user_files::{dxf, Refused};
 use crate::app_state::StrataAppState;
 use crate::cad_crs_stated::{crs_label, stated_auth_ids, CANDIDATE_AUTH_IDS};
 use crate::dialogs_modal::ActiveModalDialog;
@@ -58,9 +59,8 @@ pub(crate) fn notice_choice_status(file_name: &str, kind: &CadNoticeKind) -> Str
     match kind {
         // `KaCadImportNotice.cpp:64-65` — the drawing group is gone, so align cannot start.
         CadNoticeKind::Align => "이 도면이 지도에 없습니다. 도면을 다시 불러와 주세요.".to_owned(),
-        CadNoticeKind::OtherCrs { .. } | CadNoticeKind::NoCoordinates => {
-            format!("CAD 도면(DXF·DWG)은 아직 지도에 올리지 못합니다: {file_name}")
-        }
+        CadNoticeKind::OtherCrs { auth_id } => format!("도면 좌표계 적용: {file_name} ({auth_id})"),
+        CadNoticeKind::NoCoordinates => format!("좌표 없는 도면으로 보기: {file_name}"),
     }
 }
 
@@ -71,21 +71,48 @@ impl StrataAppState {
     }
 
     pub(crate) fn apply_cad_notice(&mut self, kind: &CadNoticeKind) {
-        let name = Path::new(&self.modals.cad_import_path)
-            .file_name()
-            .map(|file_name| file_name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.show_status_message(notice_choice_status(&name, kind));
+        let path = Path::new(&self.modals.cad_import_path).to_path_buf();
+        let name = path.file_name().map(|file_name| file_name.to_string_lossy().into_owned()).unwrap_or_default();
+        let words = match kind {
+            CadNoticeKind::OtherCrs { auth_id } => match dxf::parse_epsg_auth(auth_id) {
+                Some(code) => match self.add_user_dxf(&path, dxf::DxfCrsChoice::Epsg(code)) {
+                    Ok(added) => added.words,
+                    Err(Refused::NotYet(msg)) => msg,
+                    Err(Refused::Unreadable) => format!("파일을 열지 못했습니다: {name}"),
+                },
+                None => format!("지원하지 않는 좌표계입니다: {auth_id}"),
+            },
+            CadNoticeKind::NoCoordinates => match self.add_user_dxf(&path, dxf::DxfCrsChoice::NoCoordinates) {
+                Ok(added) => added.words,
+                Err(Refused::NotYet(msg)) => msg,
+                Err(Refused::Unreadable) => format!("파일을 열지 못했습니다: {name}"),
+            },
+            CadNoticeKind::Align => {
+                if self.has_dxf_layer_for(&path) {
+                    "도면이 지도에 올라와 있습니다. 기준점으로 직접 맞추세요.".to_owned()
+                } else {
+                    match self.add_user_dxf(&path, dxf::DxfCrsChoice::NoCoordinates) {
+                        Ok(added) => added.words,
+                        Err(_) => notice_choice_status(&name, kind),
+                    }
+                }
+            }
+        };
+        self.show_status_message(words);
         self.modals.active = None;
     }
 }
 
 fn header_text(path: &Path) -> Vec<String> {
-    let Ok(bytes) = std::fs::read(path) else {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
         return Vec::new();
     };
-    let end = bytes.len().min(65_536);
-    vec![String::from_utf8_lossy(&bytes[..end]).into_owned()]
+    let mut bytes = Vec::new();
+    if file.take(65_536).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    vec![strata_storage::csv_control_points::decode_korean_text(&bytes)]
 }
 
 fn crs_rank(id: &str, stated: &[String], recent: &[String]) -> i32 {

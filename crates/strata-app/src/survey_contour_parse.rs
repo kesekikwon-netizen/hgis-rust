@@ -34,17 +34,28 @@ pub(super) fn read_table(bytes: &[u8]) -> Result<Vec<Elev>, &'static str> {
         ','
     };
     let rows: Vec<Vec<String>> = raw.iter().map(|line| split_row(line, sep)).collect();
-    let headerless = rows[0].iter().all(|cell| is_numeric_header(cell));
+    read_rows(&rows)
+}
+
+pub(super) fn read_rows(rows: &[Vec<String>]) -> Result<Vec<Elev>, &'static str> {
+    let non_empty: Vec<&Vec<String>> = rows
+        .iter()
+        .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()))
+        .collect();
+    let Some(first) = non_empty.first() else {
+        return Err(NO_SHEET);
+    };
+    let headerless = first.iter().all(|cell| is_numeric_header(cell));
     let names: Vec<String> = if headerless {
-        (1..=rows[0].len()).map(|i| format!("field_{i}")).collect()
+        (1..=first.len()).map(|i| format!("field_{i}")).collect()
     } else {
-        rows[0].clone()
+        (*first).clone()
     };
     let cols = guess_columns(&names);
     if cols.x < 0 || cols.y < 0 || cols.z < 0 {
         return Err(NO_COLUMNS);
     }
-    let data: &[Vec<String>] = if headerless { &rows } else { &rows[1..] };
+    let data: &[&Vec<String>] = if headerless { &non_empty } else { &non_empty[1..] };
     Ok(average_duplicates(data, cols))
 }
 
@@ -56,7 +67,7 @@ struct Bucket {
     suspicious: bool,
 }
 
-fn average_duplicates(rows: &[Vec<String>], cols: Columns) -> Vec<Elev> {
+fn average_duplicates(rows: &[&Vec<String>], cols: Columns) -> Vec<Elev> {
     let mut buckets: HashMap<(i64, i64), Bucket> = HashMap::new();
     for row in rows {
         let xs = field(row, cols.x);

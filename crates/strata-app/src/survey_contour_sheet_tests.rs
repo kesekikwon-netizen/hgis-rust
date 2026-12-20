@@ -101,13 +101,18 @@ fn missing_file_and_missing_columns_use_the_cpp_lines() {
 #[test]
 fn excel_and_dxf_are_not_pretended() {
     let dir = tempfile::tempdir().unwrap();
-    for name in ["book.xlsx", "book.xls"] {
-        let path = dir.path().join(name);
-        std::fs::write(&path, b"not a table").unwrap();
-        let text = contour_preview(&path.display().to_string(), 0.5, true);
-        assert_eq!(text, "엑셀은 아직 읽지 않습니다 (지시 W-29).");
-        assert!(!text.contains("248"));
-    }
+    let xlsx = dir.path().join("book.xlsx");
+    std::fs::write(&xlsx, b"not a table").unwrap();
+    let text = contour_preview(&xlsx.display().to_string(), 0.5, true);
+    assert!(!text.contains("W-29"), "must not defer xlsx: {text}");
+    assert!(!text.contains("248"));
+
+    let xls = dir.path().join("book.xls");
+    std::fs::write(&xls, b"not a table").unwrap();
+    let text = contour_preview(&xls.display().to_string(), 0.5, true);
+    assert!(text.contains(".xlsx") && text.contains(".csv"), "{text}");
+    assert!(!text.contains("248"));
+
     let dxf = dir.path().join("points.dxf");
     std::fs::write(&dxf, b"not a drawing").unwrap();
     let text = contour_preview(&dxf.display().to_string(), 0.5, true);
