@@ -18,7 +18,6 @@ use crate::ribbon::KaBeginnerRibbon;
 use crate::right_inspector::RightInspectorState;
 use crate::tab_drawing::DrawingTabState;
 use crate::tabs_home_map::HomeMapTabState;
-use crate::tabs_paleo_3d::PaleoTerrain3dTabState;
 
 #[path = "app_state_lifecycle.rs"]
 mod app_state_lifecycle;
@@ -199,7 +198,8 @@ pub struct StrataAppState {
     pub left_layers: LeftLayerPanel,
     pub right_inspector: RightInspectorState,
     pub home_map: HomeMapTabState,
-    pub paleo_3d: PaleoTerrain3dTabState,
+    /// Height exaggeration factor for Terrain 3D (`KaTerrain3dStudio.cpp:111-119`, default `2.0`).
+    pub terrain3d_z_exaggeration: f32,
     pub drawing: DrawingTabState,
     pub accounts: AccountDialogState,
     pub modals: ModalDialogController,

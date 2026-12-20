@@ -153,7 +153,6 @@ impl StrataAppState {
             }
             "@tab_map" => self.active_tab = crate::app_state::MainTab::Map,
             "@tab_drawing" => self.open_studio_tab(crate::app_state::MainTab::Drawing),
-            "@tab_paleo" => self.open_studio_tab(crate::app_state::MainTab::Paleo),
             "@tab_terrain3d" => self.open_studio_tab(crate::app_state::MainTab::Terrain3d),
             // 뒤에서 받는 지적 타일이 올 때까지 한 단계 더 기다린다.
             "@wait" => {}

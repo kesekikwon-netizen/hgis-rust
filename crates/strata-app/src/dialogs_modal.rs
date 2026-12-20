@@ -21,7 +21,6 @@ pub enum ActiveModalDialog {
     NgiiTopoDownload,
     CadastralDownload,
     CadastralStyle,
-    PaleoSourceDownload,
     PdfPreparing,
     ControlPoint,
     SurveyArea,
@@ -51,7 +50,6 @@ impl ActiveModalDialog {
             | Self::ExportSubmitPackage
             | Self::PaperSetup
             | Self::HeritageRegionSelect
-            | Self::PaleoSourceDownload
             | Self::PdfPreparing
             | Self::ControlPoint
             | Self::SurveyArea
@@ -109,8 +107,6 @@ mod dlg_geotiff_export;
 pub(crate) mod dlg_dem_hillshade;
 
 pub(crate) use crate::modal_control::render_control_point;
-pub(crate) use crate::modal_downloads::render_dem_download;
-pub(crate) use crate::modal_downloads::render_paleo_source_download;
 pub(crate) use crate::modal_export::render_export_submit_package;
 pub(crate) use crate::modal_paper_account::render_account_settings;
 pub(crate) use crate::modal_paper_account::render_paper_setup;
@@ -155,10 +151,9 @@ pub fn render_active_modal_dialogs(app: &mut StrataAppState, ctx: &egui::Context
     let mut open = true;
     match kind {
         ActiveModalDialog::PaperSetup => render_paper_setup(app, ctx, &mut open),
-        ActiveModalDialog::DemDownload => render_dem_download(app, ctx, &mut open),
+        ActiveModalDialog::DemDownload => crate::dem_download_ui::render_dem_download(app, ctx, &mut open),
         ActiveModalDialog::AccountSettings => render_account_settings(app, ctx, &mut open),
         ActiveModalDialog::About => dlg_about::render_about(ctx, &mut open),
-        ActiveModalDialog::PaleoSourceDownload => render_paleo_source_download(app, ctx, &mut open),
         ActiveModalDialog::ExportSubmitPackage => render_export_submit_package(app, ctx, &mut open),
         ActiveModalDialog::ControlPoint => render_control_point(app, ctx, &mut open),
         ActiveModalDialog::SurveyArea => render_survey_area(app, ctx, &mut open),

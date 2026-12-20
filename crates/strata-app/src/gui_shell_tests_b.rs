@@ -202,7 +202,6 @@ fn test_d15_scale_bar_quarters_and_opacity_rail_vector_brightness() {
         "지표모델(DSM) 30m",
         "위성사진",
         "항공사진",
-        "고지형 분류",
     ] {
         assert!(is_raster_image_layer(raster), "{raster}");
     }

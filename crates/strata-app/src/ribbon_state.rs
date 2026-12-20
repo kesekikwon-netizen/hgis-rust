@@ -12,9 +12,7 @@ pub struct KaBeginnerRibbon {
     pub active_category: RibbonCategory,
     pub sub_toolbar_visible: bool,
     pub(crate) sub_toolbar_origin: Option<eframe::egui::Rect>,
-    // KaPaleoMenu::install — 리본 우클릭/클릭 팝업 메뉴 상태
-    pub paleo_menu_open: bool,
-    pub geology_menu_open: bool,
+    // 리본 우클릭/클릭 팝업 메뉴 상태
     pub dem_menu_open: bool,
     pub soil_menu_open: bool,
     pub cadastral_menu_open: bool,
@@ -37,8 +35,6 @@ impl Default for KaBeginnerRibbon {
             active_category: RibbonCategory::Survey,
             sub_toolbar_visible: false,
             sub_toolbar_origin: None,
-            paleo_menu_open: false,
-            geology_menu_open: false,
             dem_menu_open: false,
             soil_menu_open: false,
             cadastral_menu_open: false,

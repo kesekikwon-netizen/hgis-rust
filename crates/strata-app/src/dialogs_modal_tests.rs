@@ -8,7 +8,7 @@ use strata_layout::sheet_composer::SheetPaperSize;
 
 // D8 KaNewSurveyDialog / KaLongitudeRuler / KaLayerInformationPanel
 // D16 KaLineColorDialog / KaSurveyAreaDialog / KaSubmitDialog
-// D18 최신 kyi/main 정본 — 고지형 자료 창 반경 3항목·버튼 순서
+// D18 DEM ribbon menu items
 // D19 KaTrenchDialog 하단 버튼·개별편집 + KaDrawingStudio SpinBox 범위
 #[test]
 fn test_r10_print_paper_defaults_follow_printer_a3_support() {
@@ -69,47 +69,8 @@ fn test_d19_trench_dialog_actions_and_drawing_studio_spinboxes() {
 }
 
 #[test]
-fn test_d18_latest_kyi_main_paleo_source_dialog_and_ribbon_menus() {
-    // MainWindowPaleo.cpp:124-129 — ComboBox 3항목, 기본 index 1 (5 km)
-    const RADIUS_LABELS: [&str; 3] = [
-        "반경 2 km (2,000 m)",
-        "반경 5 km (5,000 m · 권장)",
-        "반경 10 km (10,000 m)",
-    ];
-    const RADIUS_KM: [f64; 3] = [2.0, 5.0, 10.0];
-    assert_eq!(RADIUS_LABELS.len(), 3);
-    assert_eq!(RADIUS_KM[1], 5.0);
-    assert!(RADIUS_LABELS[1].contains("권장"));
-
-    // MainWindowPaleo.cpp:158-171 — 하단 3버튼 순서 (지질도 → 시추 → KIGAM)
-    let order = [
-        "수치지질도(1:5만)만 받기",
-        "시추주상도·퇴적층만 받기",
-        "KIGAM 단층·수문만 받기",
-    ];
-    assert_eq!(order.len(), 3);
-    assert!(order[0].starts_with("수치지질도"));
-    assert!(order[1].starts_with("시추주상도"));
-    assert!(order[2].starts_with("KIGAM"));
-
-    // KaPaleoMenu::install (67a3f33) — 고지형 7 / 지질 6 / DEM 5 항목
-    const PALEO_MENU: [&str; 7] = [
-        "「고지형분석」 전용 탭 열기",
-        "수치지질도 · 시추주상도(지반) · KIGAM 별도 내려받기 창…",
-        "수치지질도(KIGAM 1:5만) 별도 받기 (반경 5km · 도면 범례)",
-        "국토지반정보 시추주상도·퇴적층두께 별도 받기 (반경 5km · 도면 범례)",
-        "KIGAM 단층·지하수위·단구연대 별도 받기 (반경 10km)",
-        "국토지반정보 포털 열기 (geoinfo.or.kr)…",
-        "KIGAM 지오빅데이터 포털 열기 (data.kigam.re.kr)…",
-    ];
-    const GEO_MENU: [&str; 6] = [
-        "조사구역 반경 5km 수치지질도 받기 (1:5만 · 권장)",
-        "조사구역 반경 2km 수치지질도 받기",
-        "조사구역 반경 10km 수치지질도 받기",
-        "국토지반정보 시추주상도·퇴적층두께 별도 받기 (반경 5km)",
-        "KIGAM 단층·선구조·수문 별도 받기 (반경 10km)",
-        "수치지질도 · 시추주상도 별도 내려받기 창…",
-    ];
+fn test_d18_dem_ribbon_menu_items() {
+    // MainWindowChrome.cpp:215-223 — DEM 5 항목
     const DEM_MENU: [&str; 5] = [
         "국토지리정보원 계정 설정·자동 다운로드…",
         "국토지리원 DEM 불러오기(.img)…",
@@ -117,25 +78,8 @@ fn test_d18_latest_kyi_main_paleo_source_dialog_and_ribbon_menus() {
         "DEM 표현…",
         "측량점으로 등고선…",
     ];
-    assert_eq!(PALEO_MENU.len(), 7);
-    assert_eq!(GEO_MENU.len(), 6);
     assert_eq!(DEM_MENU.len(), 5);
-    assert!(PALEO_MENU[0].contains("전용 탭"));
-    assert!(GEO_MENU[0].contains("5km"));
     assert!(DEM_MENU[4].contains("등고선"));
-
-    // 6대 입력 자료 배지 — 준비 초록 ●, 미비 빨강 ○
-    const SOURCES: [&str; 6] = [
-        "국토지리원DEM",
-        "토양도",
-        "지질도",
-        "수계도",
-        "KIGAM수문",
-        "시추",
-    ];
-    assert_eq!(SOURCES.len(), 6);
-    assert_eq!(SOURCES[0], "국토지리원DEM");
-    assert_eq!(SOURCES[5], "시추");
 }
 
 #[test]

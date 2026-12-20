@@ -16,10 +16,10 @@ use strata_types::crs::WorkCrs;
 use verify_harness_gates_v1_v9::push_v1_to_v9_gates;
 use verify_harness_gates_v10_v14::push_v10_to_v14_gates;
 
-/// Runs verification gates V1..V14 and PERF1 in order.
+/// Runs verification gates V1..V5, V7..V14, and PERF1 in order (V6 retired in S3-1).
 #[must_use]
 pub fn run_v1_to_v10_verification_harness() -> Vec<GateResult> {
-    let mut gates = Vec::with_capacity(15);
+    let mut gates = Vec::with_capacity(14);
 
     push_v1_to_v9_gates(&mut gates);
     push_v10_to_v14_gates(&mut gates);

@@ -5,7 +5,7 @@ use geo::BoundingRect;
 use strata_geo::trench_plan::ElevSample;
 #[cfg(test)]
 use strata_geo::trench_plan::{upslope_aspect, SlopeAspect, DEFAULT_MIN_SLOPE_PCT};
-use strata_paleo::terrain_edt_tpi::HGIS_NODATA_FLOAT;
+use strata_geo::grid_transform::HGIS_NODATA_FLOAT;
 
 use crate::app_state::StrataAppState;
 

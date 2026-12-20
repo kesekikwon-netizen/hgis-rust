@@ -122,10 +122,10 @@ fn test_tab_switch_changes_active_tab() {
         app.open_studio_tabs.contains(&MainTab::Drawing),
         "도면 탭이 열리지 않았다"
     );
-    app.open_studio_tab(MainTab::Paleo);
+    app.open_studio_tab(MainTab::Terrain3d);
     assert!(
-        app.open_studio_tabs.contains(&MainTab::Paleo),
-        "고지형 탭이 열리지 않았다"
+        app.open_studio_tabs.contains(&MainTab::Terrain3d),
+        "입체지형 탭이 열리지 않았다"
     );
 }
 

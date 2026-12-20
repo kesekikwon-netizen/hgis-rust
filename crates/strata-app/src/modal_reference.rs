@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::{render_strata_modal_header, ActiveModalDialog};
+use crate::dialogs_modal::render_strata_modal_header;
 use crate::modal_reference_data::{
-    collect_reference_status_rows, ReferenceAvailability, ReferenceStatusEntry,
+    collect_reference_status_rows, ReferenceAvailability, ReferenceDownloadAction,
+    ReferenceStatusEntry,
 };
 
 struct CachedRows {
@@ -115,7 +116,7 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                         });
                 });
 
-            let mut next_modal: Option<ActiveModalDialog> = None;
+            let mut next_action: Option<ReferenceDownloadAction> = None;
             egui::ScrollArea::vertical()
                 .max_height(245.0)
                 .auto_shrink([false, false])
@@ -144,8 +145,8 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                                         };
                                         ui.add_sized([150.0, 22.0], egui::Label::new(egui::RichText::new(format!("{prefix}{}", row.offline_text)).size(11.0).strong().color(col)).truncate());
                                         ui.horizontal(|ui| {
-                                            if ui.small_button("받기").clicked() { next_modal = Some(row.download_modal); }
-                                            if ui.small_button("설정").clicked() { next_modal = Some(row.config_modal); }
+                                            if ui.small_button("받기").clicked() { next_action = Some(row.download_action); }
+                                            if ui.small_button("설정").clicked() { next_action = Some(ReferenceDownloadAction::Modal(row.config_modal)); }
                                         });
                                         ui.end_row();
                                     });
@@ -153,8 +154,21 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                     }
                 });
 
-            if let Some(target_modal) = next_modal {
-                app.modals.active = Some(target_modal);
+            if *open {
+                match next_action {
+                    Some(ReferenceDownloadAction::Modal(target_modal)) => {
+                        CACHE.with(|c| *c.borrow_mut() = None);
+                        app.modals.active = Some(target_modal);
+                    }
+                    Some(ReferenceDownloadAction::RefMap(kind)) => {
+                        // Close ReferenceStatus and drop cached rows before download, keeping *open = true
+                        // so dialogs_modal.rs does not clear an AccountSettings redirect (e.g. RIVER without VWorld key).
+                        app.modals.active = None;
+                        CACHE.with(|c| *c.borrow_mut() = None);
+                        app.request_reference_map_download(kind);
+                    }
+                    None => {}
+                }
             }
 
             ui.add_space(6.0);

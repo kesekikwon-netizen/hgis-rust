@@ -70,7 +70,7 @@ pub trait BridgeTransport: Send + Sync {
     fn launch(&self, exe: &Path, args: &[String]) -> Result<Box<dyn LaunchedProcess>, TransportError>;
 }
 
-/// UI bridge state stored in `ModalDialogController` (avoids editing `tabs_paleo_3d.rs` / `app_state.rs`).
+/// UI bridge state stored in `ModalDialogController` (avoids editing `app_state.rs`).
 pub struct Strata3dUiState {
     pub busy: bool,
     pub status: String,

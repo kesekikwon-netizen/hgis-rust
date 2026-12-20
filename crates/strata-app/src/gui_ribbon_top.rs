@@ -10,7 +10,10 @@ use strata_canvas2d::map_tools::MapToolKind;
 use crate::app_state::{MainTab, StrataAppState};
 use crate::ribbon::SubToolsMode;
 
-use super::gui_ribbon_consts::{ribbon_chip_base_width, ribbon_group_layout, UX_RIBBON_GROUPS, UX_RIBBON_HEIGHT};
+use super::gui_ribbon_consts::{
+    ribbon_chip_base_width, ribbon_group_layout, ux_ribbon_design_width, UX_RIBBON_GROUPS,
+    UX_RIBBON_HEIGHT,
+};
 
 /// 상단 띠가 쓰는 값 묶음 — 원래 `render_cpp_top_bars` 의 지역변수들이었다.
 #[derive(Clone)]
@@ -30,7 +33,7 @@ impl StrataAppState {
         self.ribbon.sub_toolbar_origin = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         let avail_for_ribbon = (ui.available_width() - 266.0).max(640.0);
-        let h_scale = (avail_for_ribbon / 1328.0).clamp(0.72, 1.38);
+        let h_scale = (avail_for_ribbon / ux_ribbon_design_width()).clamp(0.72, 1.38);
         // target/cpp-ref/src/app/KaBeginnerRibbon.cpp:255-282 measures captions before choosing a look.
         let captions_fit = UX_RIBBON_GROUPS.iter().enumerate().all(|(g, (_, items))| {
             items.iter().all(|label| {
@@ -161,7 +164,7 @@ impl StrataAppState {
                         self.handle_ribbon_click(label);
                     }
                 }
-                // KaPaleoMenu::install 등 우클릭 팝업
+                // 리본 우클릭 팝업
                 if chip_secondary {
                     self.open_ribbon_context_menu(label, btn_rect);
                 }

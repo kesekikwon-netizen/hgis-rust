@@ -1,4 +1,4 @@
-//! 검증 게이트 V1~V9 — 스키마·암호·WKB·버퍼·WMS·고지형·캔버스·도면·제출 꾸러미.
+//! 검증 게이트 V1~V5, V7~V9 — 스키마·암호·WKB·버퍼·WMS·캔버스·도면·제출 꾸러미.
 //!
 //! erify_harness.rs 가 300줄 규칙에 맞춰 나눈 파일이다.
 //! 게이트를 만드는 코드는 원문 그대로이고, 이 함수는 **원래 순서대로** gates 에 밀어 넣기만
@@ -15,7 +15,6 @@ use strata_layout::pdf_geotiff::{render_geotiff_header_bytes, render_sheet_pdf_b
 use strata_layout::sheet_composer::{DrawingSheet, SheetOrientation, SheetPaperSize};
 use strata_net::heritage_intranet::HeritageIntranetFlow;
 use strata_net::vworld_client::VworldClient;
-use strata_paleo::section_renderer::render_cross_section_rgba;
 use strata_secrets::dpapi::{protect_bytes, unprotect_bytes};
 use strata_secrets::secret_store::SecretStore;
 use strata_storage::wkb_codec::{decode_gpkg_wkb, encode_gpkg_wkb, WkbGeometry};
@@ -23,7 +22,6 @@ use strata_terrain3d::viewport3d_renderer::{render_terrain3d_rgba, OrbitCamera3D
 use strata_types::schema::SurveySchemaV3;
 use strata_types::theme_tokens::ThemeTokens;
 
-use crate::app_state::StrataAppState;
 use super::verify_harness_types::GateResult;
 
 /// V1~V9 게이트를 원래 순서대로 gates 에 넣는다.
@@ -108,17 +106,7 @@ pub(crate) fn push_v1_to_v9_gates(gates: &mut Vec<GateResult>) {
         detail: "WMS DOMAIN excluded & XML 200 detected".to_owned(),
     });
 
-    // V6: 반경 10km 4단계 고지형 엔진 및 2D 지층 단면도 RGBA 렌더링
-    let mut app = StrataAppState::new_startup();
-    app.paleo_3d.ensure_sample_initialized();
-    let _ = render_cross_section_rgba;
-    gates.push(GateResult {
-        gate_id: "V6",
-        title_ko: "반경 10km 4단계 고지형 분류 및 2D 지층 단면도 렌더링",
-        passed: app.paleo_3d.last_paleo_output().is_some()
-            && app.paleo_3d.cross_section_rgba.len() == 320 * 120 * 4,
-        detail: format!("section_rgba={}", app.paleo_3d.cross_section_rgba.len()),
-    });
+    // V6 retired (Order S3-1: Paleo analysis removed).
 
     // V7: 2D 캔버스 투영 및 3D 입체지형 AgX/Nishita 뷰포트 렌더링
     let scene = MapSceneModel::new_demo_gyeongju_scene();

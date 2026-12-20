@@ -180,11 +180,6 @@ pub fn paint_ribbon_icon(painter: &egui::Painter, rect: Rect, label: &str, strok
                 painter.add(egui::Shape::closed_line(pts, s_thin));
             }
         }
-        "고지형" => {
-            painter.circle_stroke(c, 7.2, s);
-            painter.line_segment([c, Pos2::new(c.x, c.y - 4.2)], s);
-            painter.line_segment([c, Pos2::new(c.x + 3.5, c.y + 1.5)], s);
-        }
         "지질" => {
             for (dy, w) in [(-4.0, 5.5), (0.5, 8.0), (5.0, 6.5)] {
                 painter.line_segment(

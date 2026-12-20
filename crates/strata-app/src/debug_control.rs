@@ -48,10 +48,6 @@ impl StrataAppState {
                     self.ribbon.sub_toolbar_visible = false;
                     self.active_tool = MapToolKind::Pan;
                 }
-                "tab:paleo" => {
-                    self.active_tab = MainTab::Paleo;
-                    self.modals.active = None;
-                }
                 "tab:terrain3d" => {
                     self.active_tab = MainTab::Terrain3d;
                     self.modals.active = None;

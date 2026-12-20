@@ -56,7 +56,6 @@ impl Default for ProjectTemplateConfig {
 pub enum MainTab {
     Home,
     Map,
-    Paleo,
     Drawing,
     Print,
     Terrain3d,
@@ -65,7 +64,7 @@ pub enum MainTab {
 impl MainTab {
     #[must_use]
     pub const fn all() -> &'static [Self] {
-        &[Self::Home, Self::Map, Self::Paleo, Self::Drawing, Self::Print, Self::Terrain3d]
+        &[Self::Home, Self::Map, Self::Drawing, Self::Print, Self::Terrain3d]
     }
 
     #[must_use]
@@ -73,7 +72,6 @@ impl MainTab {
         match self {
             Self::Home => "홈",
             Self::Map => "지도",
-            Self::Paleo => "고지형분석",
             Self::Drawing => "도면",
             Self::Print => "인쇄",
             Self::Terrain3d => "입체지형",

@@ -3,7 +3,7 @@
 //! C++ `KaIconsMockupMap.cpp` 의 버튼 라벨 → 아이콘 id, `MainWindowRibbon.cpp` 의 툴팁 원문 1:1.
 //! `ribbon_icons.rs` 가 300줄 규칙에 맞춰 나눈 파일이다. 옮긴 항목은 그대로다.
 
-/// C++ `KaIcons.cpp` 23개 리본 벡터 라인 아이콘 1:1 드로잉
+/// C++ `KaIcons.cpp` 리본 벡터 라인 아이콘 1:1 드로잉
 /// C++ `MainWindowRibbon.cpp` 의 버튼 라벨 → `KaIconsMockupMap.cpp` 아이콘 id.
 /// 리본 칩은 이 id 로 Lucide 원문 SVG 를 그린다.
 #[must_use]
@@ -25,7 +25,6 @@ pub fn cpp_icon_id(label: &str) -> Option<&'static str> {
         "DEM" => "dem",
         "등고선" => "survey_contour",
         "토양" => "soil",
-        "고지형" => "paleo",
         "지질" => "geology",
         "수계" => "river",
         "옛 지도" => "old_map",
@@ -38,7 +37,7 @@ pub fn cpp_icon_id(label: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// C++ `MainWindowRibbon.cpp` 25개 리본 단추 툴팁 및 단축키 안내 1:1
+/// C++ `MainWindowRibbon.cpp` 24개 리본 단추 툴팁 및 단축키 안내 1:1
 pub fn cpp_ribbon_tooltip(label: &str) -> &'static str {
     // C++ MainWindowRibbon.cpp setToolTip 원문
     match label {
@@ -60,7 +59,6 @@ pub fn cpp_ribbon_tooltip(label: &str) -> &'static str {
         "DEM" => "고도를 색으로 보여 줍니다. 조사구역에서 반경 5km 안의 국토지리정보원 공개 DEM(90m 격자)을 받아 지도에 올립니다.\n다시 누르면 숨깁니다. 우클릭: 상세 메뉴",
         "등고선" => "측량 DXF·엑셀 좌표로 등고선과 해발 색 구간을 만듭니다",
         "토양" => "흙토람 토양도를 겹칩니다. 다시 누르면 숨깁니다. 우클릭: 상세 메뉴",
-        "고지형" => "흙토람 입지 후보를 강조하고 구하도·자연제방 등 가설을 그립니다. 확정이 아닙니다",
         "지질" => "KIGAM 1:5만 지질 색 위에 지형 음영을 겹칩니다",
         "수계" => "하천망을 겹칩니다. 다시 누르면 숨깁니다",
         "옛 지도" => "대동여지도와 1919년 조선지형도를 참조 지도로 올립니다",

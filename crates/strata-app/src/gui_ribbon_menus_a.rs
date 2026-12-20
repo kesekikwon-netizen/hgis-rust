@@ -1,4 +1,4 @@
-//! 리본 우클릭 팝업 메뉴(앞부분) — 고지형·지질·DEM·토양·지적도·지형도.
+//! 리본 우클릭 팝업 메뉴(앞부분) — DEM·토양·지적도·지형도·옛 지도.
 
 use eframe::egui::{ self, Color32, Stroke };
 
@@ -10,86 +10,6 @@ impl StrataAppState {
     pub(crate) fn render_ribbon_context_menus(&mut self, ctx: &egui::Context) {
         let anchor = self.ribbon.context_menu_anchor;
         let mut old_map_rect = None;
-        // ── 고지형 (7항목, KaPaleoMenu::install)
-        if self.ribbon.paleo_menu_open {
-            let mut open = true;
-            let mut picked: Option<&'static str> = None;
-            egui::Window::new("ka_paleo_menu")
-                .title_bar(false)
-                .resizable(false)
-                .fixed_pos(anchor)
-                .show(ctx, |ui| {
-                    const ITEMS: [&str; 7] = [
-                        "「고지형분석」 전용 탭 열기",
-                        "수치지질도 · 시추주상도(지반) · KIGAM 별도 내려받기 창…",
-                        "수치지질도(KIGAM 1:5만) 별도 받기 (반경 5km · 도면 범례)",
-                        "국토지반정보 시추주상도·퇴적층두께 별도 받기 (반경 5km · 도면 범례)",
-                        "KIGAM 단층·지하수위·단구연대 별도 받기 (반경 10km)",
-                        "국토지반정보 포털 열기 (geoinfo.or.kr)…",
-                        "KIGAM 지오빅데이터 포털 열기 (data.kigam.re.kr)…",
-                    ];
-                    for (i, item) in ITEMS.iter().enumerate() {
-                        if i == 2 || i == 5 {
-                            ui.separator();
-                        }
-                        if ui
-                            .add_sized(
-                                [420.0, 24.0],
-                                egui::Button::new(egui::RichText::new(*item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
-                            picked = Some(item);
-                        }
-                    }
-                });
-            if let Some(item) = picked {
-                self.ribbon.paleo_menu_open = false;
-                self.run_paleo_menu_action(item);
-                open = false;
-            }
-            let _ = open;
-        }
-        // ── 지질 (6항목, MainWindowRibbon.cpp geoMenu)
-        if self.ribbon.geology_menu_open {
-            let mut picked: Option<&'static str> = None;
-            egui::Window::new("ka_geology_menu")
-                .title_bar(false)
-                .resizable(false)
-                .fixed_pos(anchor)
-                .show(ctx, |ui| {
-                    const ITEMS: [&str; 6] = [
-                        "조사구역 반경 5km 수치지질도 받기 (1:5만 · 권장)",
-                        "조사구역 반경 2km 수치지질도 받기",
-                        "조사구역 반경 10km 수치지질도 받기",
-                        "국토지반정보 시추주상도·퇴적층두께 별도 받기 (반경 5km)",
-                        "KIGAM 단층·선구조·수문 별도 받기 (반경 10km)",
-                        "수치지질도 · 시추주상도 별도 내려받기 창…",
-                    ];
-                    for (i, item) in ITEMS.iter().enumerate() {
-                        if i == 3 {
-                            ui.separator();
-                        }
-                        if ui
-                            .add_sized(
-                                [400.0, 24.0],
-                                egui::Button::new(egui::RichText::new(*item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
-                            picked = Some(item);
-                        }
-                    }
-                });
-            if let Some(item) = picked {
-                self.ribbon.geology_menu_open = false;
-                self.run_geology_menu_action(item);
-            }
-        }
         // ── DEM (5항목, MainWindowChrome.cpp:215-223)
         if self.ribbon.dem_menu_open {
             let mut picked: Option<&'static str> = None;

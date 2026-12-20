@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Pos2, RawInput, Rect, Vec2};
 use strata_geo::trench_grid::{TrenchShapeKind, TrenchStandardLength};
-use strata_paleo::terrain_edt_tpi::GridTransform;
+use strata_geo::grid_transform::GridTransform;
 use strata_storage::edit_buffer::FeatureRecord;
 use strata_storage::gpkg::GpkgRepository;
 use strata_storage::wkb_codec::WkbGeometry;

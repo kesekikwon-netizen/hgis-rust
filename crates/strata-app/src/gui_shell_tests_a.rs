@@ -166,15 +166,16 @@ fn test_u1_ux_layout_spec_1600x900_skeleton_ribbon_and_3_column_split() {
     // Group widths are computed from the chip width table and fit in the one-row ribbon.
     let (xs, widths) = (ux_ribbon_group_xs(), ux_ribbon_group_widths());
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "group x must ascend");
+    let design_w = crate::gui_ribbon_bar::ux_ribbon_design_width();
     assert!(
-        xs.iter().zip(widths.iter()).all(|(x, w)| x + w <= 1328.0),
-        "every ribbon group must fit inside the 1328 px one-row ribbon"
+        xs.iter().zip(widths.iter()).all(|(x, w)| x + w <= design_w),
+        "every ribbon group must fit inside the {design_w} px one-row ribbon"
     );
     assert_eq!(UX_RIBBON_GROUPS.len(), 7);
     assert_eq!(UX_RIBBON_GROUPS[2].0, "자료 받기");
     assert_eq!(UX_RIBBON_GROUPS[2].1, &["지적", "수치지형", "DEM", "유산"][..]);
     assert_eq!(UX_RIBBON_GROUPS[3].0, "배경 지도");
-    assert_eq!(UX_RIBBON_GROUPS[3].1, &["지형", "등고선", "토양", "고지형", "지질", "수계", "옛 지도"][..]);
+    assert_eq!(UX_RIBBON_GROUPS[3].1, &["지형", "등고선", "토양", "지질", "수계", "옛 지도"][..]);
     assert_eq!(UX_STATUS_BAR_Y, 839.0);
     assert_eq!(UX_STATUS_BAR_HEIGHT, 32.0);
     assert_eq!(UX_LEFT_PANEL_WIDTH, 351.0);
@@ -243,7 +244,7 @@ fn ribbon_groups_hold_cpp_buttons_in_cpp_order() {
     assert_eq!(UX_RIBBON_GROUPS[1], ("기록", &["선택", "측거", "그리기", "시굴격자", "버퍼"][..]));
     // DEM is the one chip that does not stand where the C++ has it (owner 2026-11-15).
     assert_eq!(UX_RIBBON_GROUPS[2], ("자료 받기", &["지적", "수치지형", "DEM", "유산"][..]));
-    assert_eq!(UX_RIBBON_GROUPS[3], ("배경 지도", &["지형", "등고선", "토양", "고지형", "지질", "수계", "옛 지도"][..]));
+    assert_eq!(UX_RIBBON_GROUPS[3], ("배경 지도", &["지형", "등고선", "토양", "지질", "수계", "옛 지도"][..]));
     assert_eq!(UX_RIBBON_GROUPS[4], ("정합", &["정합"][..]));
     assert_eq!(UX_RIBBON_GROUPS[5], ("내보내기", &["도면", "인쇄", "GeoTIFF", "검수·제출"][..]));
     assert_eq!(UX_RIBBON_GROUPS[6], ("기타", &["더보기"][..]));
@@ -252,10 +253,10 @@ fn ribbon_groups_hold_cpp_buttons_in_cpp_order() {
 }
 
 // Order RB1a — group widths use unreduced base chip widths (target/cpp-ref/src/app/KaTheme.h:97-98)
-// and fit within the 1328 px one-row ribbon at 1600 px window width.
+// and fit within ux_ribbon_design_width() (1281 px) at 1600 px window width.
 #[test]
 fn ribbon_group_layout_uses_unreduced_chip_base_widths() {
-    assert_eq!(ribbon_chip_base_width(3, "DEM"), 47.0);
+    assert_eq!(ribbon_chip_base_width(2, "DEM"), 47.0);
     let (xs, widths) = ribbon_group_layout();
     let mut expected_x = 9.0_f32;
     for (g_idx, (_title, items)) in UX_RIBBON_GROUPS.iter().enumerate() {
@@ -264,8 +265,11 @@ fn ribbon_group_layout_uses_unreduced_chip_base_widths() {
         assert_eq!(widths[g_idx], base_sum + 2.0);
         expected_x += widths[g_idx];
     }
-    assert_eq!(expected_x, 1321.0);
-    assert!(expected_x <= 1328.0);
+    assert_eq!(expected_x, 1274.0);
+    let design_w = crate::gui_ribbon_bar::ux_ribbon_design_width();
+    assert_eq!(design_w, 1281.0);
+    assert_eq!(crate::gui_ribbon_bar::ux_ribbon_appbar_start_x(), 1287.0);
+    assert!(expected_x <= design_w);
 }
 
 /// A `--snap` run works on temporary copies and ends by itself: closing it never waits on the save prompt.

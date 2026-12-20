@@ -101,7 +101,7 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
         detail: "GPKG + DXF + CSV file actions verified".to_owned(),
     });
 
-    // V14: 11대 실무 모달 대화상자(용지·DEM·유산·수치지형·지적·시굴격자·고지형자료·PDF준비·도면인쇄·계정·제출) Headless egui 렌더링
+    // V14: 9대 실무 모달 대화상자(계정·시굴격자·제출·용지·DEM·유산·수치지형·지적·PDF준비) Headless egui 렌더링
     let mut modal_ok = true;
     for modal in [
         ActiveModalDialog::AccountSettings,
@@ -112,7 +112,6 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
         ActiveModalDialog::HeritageRegionSelect,
         ActiveModalDialog::NgiiTopoDownload,
         ActiveModalDialog::CadastralDownload,
-        ActiveModalDialog::PaleoSourceDownload,
         ActiveModalDialog::PdfPreparing,
     ] {
         gui_state.modals.active = Some(modal);
@@ -127,8 +126,8 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
     gates.push(GateResult {
         gate_id: "V14",
         // 지시 3-2: 시작할 때 경주시 GeoPackage 를 읽지 않는다(C++ 은 홈만 띄운다) — 그 검사는 뺐다.
-        title_ko: "10대 실무 모달 대화상자 및 실제 C++ 계정(DPAPI) 검증",
+        title_ko: "9대 실무 모달 대화상자 및 실제 C++ 계정(DPAPI) 검증",
         passed: modal_ok,
-        detail: format!("10 modals OK, accounts_ready={}", gui_state.accounts.status_summary_ko),
+        detail: format!("9 modals OK, accounts_ready={}", gui_state.accounts.status_summary_ko),
     });
 }

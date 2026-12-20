@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, Event, Key, Modifiers, Pos2, RawInput, Rect, Vec2};
 use strata_engine::{write_new_table, Cell as EngineCell, ColumnKind, Row, ShapeKind, Shapes, TableLayout, Transformer};
 use strata_geo::trench_grid::TrenchShapeKind;
-use strata_paleo::terrain_edt_tpi::GridTransform;
+use strata_geo::grid_transform::GridTransform;
 use strata_storage::edit_buffer::FeatureRecord;
 use strata_storage::gpkg::GpkgRepository;
 use strata_types::crs::WorkCrs;

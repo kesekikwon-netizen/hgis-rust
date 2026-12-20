@@ -21,7 +21,6 @@ pub mod gui_tab_drawing;
 pub mod gui_tab_home;
 pub mod gui_tab_map;
 mod gui_tab_map_basemap;
-pub mod gui_tab_paleo;
 pub mod gui_tab_terrain3d;
 pub mod gui_theme_fonts;
 pub mod left_layer_panel;
@@ -41,8 +40,6 @@ pub mod svg_path_paint;
 pub mod svg_path_tokenize;
 pub mod tab_drawing;
 pub mod tabs_home_map;
-pub mod tabs_paleo_3d;
-pub mod tabs_paleo_3d_views;
 pub mod verify_harness;
 
 pub(crate) fn main_window_viewport(icon_data: std::sync::Arc<eframe::egui::IconData>, start_maximized: bool) -> eframe::egui::ViewportBuilder {
@@ -144,9 +141,6 @@ fn main() {
     }
 }
 #[cfg(test)]
-#[path = "tabs_paleo_3d_tests.rs"]
-mod tabs_paleo_3d_tests;
-#[cfg(test)]
 #[path = "svg_path_paint_tests.rs"]
 mod svg_path_paint_tests;
 
@@ -226,7 +220,6 @@ mod trench_place;
 #[path = "dialogs_download_print_tests.rs"]
 mod dialogs_download_print_tests;
 mod modal_control;
-mod modal_downloads;
 mod modal_export;
 mod modal_export_footer;
 mod modal_export_table;

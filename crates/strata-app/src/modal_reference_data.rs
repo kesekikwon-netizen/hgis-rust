@@ -18,6 +18,34 @@ pub(crate) enum ReferenceAvailability {
     Missing,
 }
 
+/// Download action triggered by the 「받기」 button on a `ReferenceStatus` row.
+#[derive(Clone, Copy)]
+pub(crate) enum ReferenceDownloadAction {
+    Modal(ActiveModalDialog),
+    RefMap(&'static crate::ref_vector::map::RefMapKind),
+}
+
+impl std::fmt::Debug for ReferenceDownloadAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Modal(m) => f.debug_tuple("Modal").field(m).finish(),
+            Self::RefMap(k) => f.debug_tuple("RefMap").field(&k.key).finish(),
+        }
+    }
+}
+
+impl PartialEq for ReferenceDownloadAction {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Modal(a), Self::Modal(b)) => a == b,
+            (Self::RefMap(a), Self::RefMap(b)) => a.key == b.key,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ReferenceDownloadAction {}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ReferenceStatusEntry {
     pub(crate) name: String,
@@ -27,7 +55,7 @@ pub(crate) struct ReferenceStatusEntry {
     pub(crate) size_text: String,
     pub(crate) offline_text: String,
     pub(crate) availability: ReferenceAvailability,
-    pub(crate) download_modal: ActiveModalDialog,
+    pub(crate) download_action: ReferenceDownloadAction,
     pub(crate) config_modal: ActiveModalDialog,
 }
 
@@ -51,7 +79,7 @@ struct RowSpec<'a> {
     in_memory_count: usize,
     has_online_layer: bool,
     online_note: &'static str,
-    download_modal: ActiveModalDialog,
+    download_action: ReferenceDownloadAction,
     config_modal: ActiveModalDialog,
 }
 
@@ -67,7 +95,7 @@ fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
             size_text: bytes.map_or_else(|| "—".to_owned(), format_bytes),
             offline_text: "현장 사용 가능".to_owned(),
             availability: ReferenceAvailability::Offline,
-            download_modal: spec.download_modal,
+            download_action: spec.download_action,
             config_modal: spec.config_modal,
         };
     }
@@ -80,7 +108,7 @@ fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
             size_text: "—".to_owned(),
             offline_text: "현장 사용 가능".to_owned(),
             availability: ReferenceAvailability::Offline,
-            download_modal: spec.download_modal,
+            download_action: spec.download_action,
             config_modal: spec.config_modal,
         };
     }
@@ -93,7 +121,7 @@ fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
             size_text: "—".to_owned(),
             offline_text: format!("인터넷 필요 · {}", spec.online_note),
             availability: ReferenceAvailability::Online,
-            download_modal: spec.download_modal,
+            download_action: spec.download_action,
             config_modal: spec.config_modal,
         };
     }
@@ -105,7 +133,7 @@ fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
         size_text: "—".to_owned(),
         offline_text: "파일 없음".to_owned(),
         availability: ReferenceAvailability::Missing,
-        download_modal: spec.download_modal,
+        download_action: spec.download_action,
         config_modal: spec.config_modal,
     }
 }
@@ -199,44 +227,44 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
             extent: ref_extent("cadastral_near").or_else(|| ring_extent(&cad_rings)),
             in_memory_count: cad_rings.len(), has_online_layer: has_layer_key(&["vworld_cadastral_wms"]),
             online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::CadastralDownload, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::CadastralDownload), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
             name: "국토지리정보원 수치지형도 1:5,000", kind: "수치지형도", file: topo_file,
             extent: ref_extent("ref_topo"), in_memory_count: app.modals.topo_records.len(),
             has_online_layer: false, online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::TopographicImport, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::TopographicImport), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
             name: "지표모델(DSM) 30m · DEM", kind: "DEM", file: dem_file,
             extent: ref_extent("ref_dem").or_else(|| ref_extent("ref_dem_relief")),
             in_memory_count: usize::from(app.home_map.dem_grid.is_some()),
             has_online_layer: false, online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::DemDownload, config_modal: ActiveModalDialog::DemClass,
+            download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::DemDownload), config_modal: ActiveModalDialog::DemClass,
         }),
         build_entry(RowSpec {
             name: "국가유산청 지정·비지정 주변유적", kind: "주변유적", file: her_file,
             extent: her_ref_ext.or_else(|| ring_extent(&her_rings)),
             in_memory_count: her_rings.len(), has_online_layer: false, online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::HeritageRegionSelect, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::HeritageRegionSelect), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
             name: "한국지질자원연구원 1:50,000 지질도 (KIGAM)", kind: "지질도", file: geo_file,
             extent: ref_extent("ref_geology"), in_memory_count: 0,
             has_online_layer: has_layer_key(&["ref_geology"]), online_note: "오프라인 저장 가능",
-            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::RefMap(&crate::ref_vector::map::GEOLOGY), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
             name: "농촌진흥청 흙토람 정밀토양도 (RDA)", kind: "토양도", file: soil_file,
             extent: ref_extent("ref_soil"), in_memory_count: 0,
             has_online_layer: has_layer_key(&["ref_soil"]), online_note: "오프라인 저장 전 제공처 조건 확인",
-            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::RefMap(&crate::ref_vector::map::SOIL), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
             name: "수계도 · 하천망 (VWorld)", kind: "수계도", file: hydro_file,
             extent: ref_extent("ref_river"), in_memory_count: 0,
             has_online_layer: has_layer_key(&["ref_river"]), online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
+            download_action: ReferenceDownloadAction::RefMap(&crate::ref_vector::map::RIVER), config_modal: ActiveModalDialog::AccountSettings,
         }),
     ]
 }

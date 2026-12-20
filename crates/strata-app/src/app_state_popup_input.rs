@@ -4,9 +4,7 @@ use crate::app_state::StrataAppState;
 impl StrataAppState {
     /// App-owned map menus; address forms and native egui popup IDs are outside this predicate (KaRegionLocator.cpp:176).
     pub(crate) fn app_popup_menu_open(&self) -> bool {
-        self.ribbon.paleo_menu_open
-            || self.ribbon.geology_menu_open
-            || self.ribbon.dem_menu_open
+        self.ribbon.dem_menu_open
             || self.ribbon.soil_menu_open
             || self.ribbon.cadastral_menu_open
             || self.ribbon.topo_menu_open

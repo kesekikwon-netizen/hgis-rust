@@ -125,7 +125,6 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
         ("ExportSubmitPackage", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::ExportSubmitPackage)),
         ("PaperSetup", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::PaperSetup)),
         ("HeritageRegionSelect", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::HeritageRegionSelect)),
-        ("PaleoSourceDownload", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::PaleoSourceDownload)),
         ("PdfPreparing", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::PdfPreparing)),
         ("ControlPoint", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::ControlPoint)),
         ("SurveyArea", Want::Ignore, |a| a.modals.active = Some(ActiveModalDialog::SurveyArea)),
@@ -148,9 +147,7 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
         ("위치 검색 (search_error_modal)", Want::Ignore, |a| {
             a.ribbon.app_bar.search_error_modal = Some("결과 없음".to_owned());
         }),
-        // 14 popup menus
-        ("ka_paleo_menu", Want::Ignore, |a| a.ribbon.paleo_menu_open = true),
-        ("ka_geology_menu", Want::Ignore, |a| a.ribbon.geology_menu_open = true),
+        // 12 popup menus
         ("ka_dem_menu", Want::Ignore, |a| a.ribbon.dem_menu_open = true),
         ("ka_soil_menu", Want::Ignore, |a| a.ribbon.soil_menu_open = true),
         ("ka_cadastral_menu", Want::Ignore, |a| a.ribbon.cadastral_menu_open = true),

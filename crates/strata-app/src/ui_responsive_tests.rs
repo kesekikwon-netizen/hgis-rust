@@ -54,7 +54,7 @@ fn all_open_studio_tabs_and_long_survey_name_do_not_overlap() {
     std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demo_survey/demo.gpkg"), &survey).expect("actual survey copy");
     let mut app = StrataAppState::new_startup();
     app.survey_path = Some(survey);
-    app.open_studio_tabs = vec![MainTab::Drawing, MainTab::Print, MainTab::Paleo, MainTab::Terrain3d];
+    app.open_studio_tabs = vec![MainTab::Drawing, MainTab::Print, MainTab::Terrain3d];
     let rendered = render([640, 90], |ctx| {
         eframe::egui::CentralPanel::default().show(ctx, |ui| app.paint_ribbon_tab_bar(ctx, ui));
     });

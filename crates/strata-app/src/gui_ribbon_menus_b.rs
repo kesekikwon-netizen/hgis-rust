@@ -143,8 +143,6 @@ impl StrataAppState {
                 })
         });
         if outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.ribbon.paleo_menu_open = false;
-            self.ribbon.geology_menu_open = false;
             self.ribbon.dem_menu_open = false;
             self.ribbon.soil_menu_open = false;
             self.ribbon.cadastral_menu_open = false;

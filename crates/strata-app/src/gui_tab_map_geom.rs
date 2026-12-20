@@ -68,7 +68,6 @@ pub fn is_raster_image_layer(title: &str) -> bool {
         || title.contains("DSM")
         || title.contains("위성")
         || title.contains("항공")
-        || title.contains("고지형")
 }
 
 /// `KaLayerOpacityRail.cpp:167-169` — 그림 레이어는 `-255..=255`, 벡터는 `"그림만"`과 안내말.

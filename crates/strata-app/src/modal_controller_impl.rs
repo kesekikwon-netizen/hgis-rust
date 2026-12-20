@@ -13,12 +13,11 @@ impl ModalDialogController {
     /// C++ `KaLineColorDialog.cpp:48-51` — 면·래스터·음영 레이어는 선 색을 바꾸지 않는다.
     #[must_use]
     pub fn is_line_map_layer(layer_name: &str) -> bool {
-        const NON_LINE: [&str; 7] = [
+        const NON_LINE: [&str; 6] = [
             "지형 음영",
             "지표모델(DSM) 30m · Coperni...",
             "토양도",
             "지질도",
-            "고지형",
             "위성",
             "항공",
         ];

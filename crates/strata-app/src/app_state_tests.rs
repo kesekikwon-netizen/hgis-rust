@@ -120,7 +120,7 @@ fn test_status_bar_scale_1000_from_0264583333m_and_dirty_label_and_studio_tab_cl
 
     let mut app = StrataAppState::new_startup();
     app.open_studio_tab(MainTab::Drawing);
-    app.open_studio_tab(MainTab::Paleo);
+    app.open_studio_tab(MainTab::Terrain3d);
     app.active_tab = MainTab::Drawing;
     assert_eq!(app.open_studio_tabs.len(), 2);
     app.close_studio_tab(MainTab::Drawing);
@@ -163,4 +163,25 @@ fn save_as_target_refuses_existing_survey_files_but_allows_the_open_one() {
         resolve_save_as_target(&d.join("새이름.qgz"), None),
         Ok(d.join("새이름.gpkg"))
     );
+}
+
+/// Order S3-1: Paleo analysis is removed from MainTab, UX_RIBBON_GROUPS, and ribbon icons.
+#[test]
+fn paleo_removed_from_main_tabs_and_ribbon() {
+    assert_eq!(MainTab::all().len(), 5, "MainTab::all() must have 5 tabs (no Paleo)");
+    assert!(
+        MainTab::all().iter().all(|t| !t.label_ko().contains("고지형")),
+        "MainTab::all() must not contain 고지형: {:?}",
+        MainTab::all()
+    );
+    assert!(
+        crate::gui_ribbon_bar::UX_RIBBON_GROUPS
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .all(|label| *label != "고지형"),
+        "UX_RIBBON_GROUPS must not contain 고지형"
+    );
+    assert_eq!(crate::ribbon_icons::cpp_icon_id("고지형"), None);
+    assert_eq!(crate::ribbon_icons::cpp_ribbon_tooltip("고지형"), "");
+    assert!(crate::ribbon_icon_svg::svg_parts("paleo").is_none());
 }

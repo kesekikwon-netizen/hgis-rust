@@ -17,7 +17,6 @@ use crate::ribbon::{KaBeginnerRibbon, RibbonCategory};
 use crate::right_inspector::RightInspectorState;
 use crate::tab_drawing::DrawingTabState;
 use crate::tabs_home_map::HomeMapTabState;
-use crate::tabs_paleo_3d::PaleoTerrain3dTabState;
 
 impl StrataAppState {
     #[must_use]
@@ -95,7 +94,7 @@ impl StrataAppState {
             left_layers: LeftLayerPanel::new_empty(),
             right_inspector: RightInspectorState::new_default(),
             home_map: HomeMapTabState::default(),
-            paleo_3d: PaleoTerrain3dTabState::default(),
+            terrain3d_z_exaggeration: 2.0,
             drawing: DrawingTabState::default(),
             accounts,
             modals: ModalDialogController::default(),
@@ -134,10 +133,8 @@ impl StrataAppState {
         if tab == MainTab::Print {
             self.printing.ensure_catalog();
             self.prepare_print_tab_open();
-        } else if tab == MainTab::Paleo {
-            self.paleo_3d.ensure_sample_initialized();
         }
-        if matches!(tab, MainTab::Drawing | MainTab::Print | MainTab::Paleo | MainTab::Terrain3d) && !self.open_studio_tabs.contains(&tab) {
+        if matches!(tab, MainTab::Drawing | MainTab::Print | MainTab::Terrain3d) && !self.open_studio_tabs.contains(&tab) {
             self.open_studio_tabs.push(tab);
         }
         self.active_tab = tab;
@@ -192,9 +189,5 @@ impl StrataAppState {
             self.work_crs.auth_id(),
             self.paper_look
         )
-    }
-
-    pub fn run_event_loop_step(&mut self) {
-        self.paleo_3d.run_sample_10km_analysis();
     }
 }

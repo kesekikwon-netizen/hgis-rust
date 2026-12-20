@@ -89,7 +89,7 @@ impl StrataAppState {
                 );
                 ui.add_sized(
                     [ui.available_width(), 24.0],
-                    egui::DragValue::new(&mut self.paleo_3d.z_exaggeration)
+                    egui::DragValue::new(&mut self.terrain3d_z_exaggeration)
                         .range(0.2..=12.0)
                         .speed(0.1)
                         .fixed_decimals(1)

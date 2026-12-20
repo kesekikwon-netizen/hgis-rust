@@ -21,7 +21,6 @@ fn review_every_app_modal_owns_history_in_open_and_closing_frames() {
         Modal::NgiiTopoDownload,
         Modal::CadastralDownload,
         Modal::CadastralStyle,
-        Modal::PaleoSourceDownload,
         Modal::PdfPreparing,
         Modal::ControlPoint,
         Modal::SurveyArea,
