@@ -7,8 +7,10 @@ use std::path::Path;
 use chrono::{DateTime, Local};
 use strata_types::schema::LegendGroup;
 
+use crate::app_state::picture_layers::PICTURE_PREFIX;
 use crate::app_state::StrataAppState;
 use crate::basemap_tiles::TileKind;
+use crate::ref_tile_layers::{history::MAP_1919, DAEDONGYEOJIDO, TERRAIN_MAP};
 
 /// App line written to `README_submit.txt` (`SubmitReadme.cpp:118-119`); never emits `(unknown)`.
 pub(super) fn submit_app_line() -> String {
@@ -24,39 +26,84 @@ pub(super) fn submit_app_line() -> String {
 
 fn file_modified_date(path: &Path) -> String {
     std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
+        .ok()
+        .filter(|meta| meta.is_file())
+        .and_then(|meta| meta.modified().ok())
         .map(|time| DateTime::<Local>::from(time).format("%Y-%m-%d").to_string())
-        .unwrap_or_else(|_| "모름".to_owned())
+        .unwrap_or_else(|| "모름".to_owned())
 }
 
+/// Verbatim host terms from `target/cpp-ref/src/core/SubmitReadme.cpp:33-40`.
 fn terms_for_host(host: &str) -> &'static str {
     let h = host.to_ascii_lowercase();
     if h.contains("vworld") {
         "VWorld 공간정보 오픈플랫폼(국토교통부) 이용 조건"
     } else if h.contains("ngii") || h.contains("nsdi") {
         "국토지리정보원 국토정보플랫폼 이용 조건"
-    } else if h.contains("openstreetmap") || h.contains("opentopomap") {
+    } else if h.contains("openstreetmap") {
         "© OpenStreetMap 기여자, ODbL"
+    } else if h.contains("google") {
+        "Google 지도 이용 약관"
     } else {
         "제공처 이용 조건"
     }
 }
 
-fn online_source(key: &str) -> Option<(&'static str, &'static str)> {
-    // Only the host is recorded — API keys live in URL path/query (`SubmitReadme.cpp:54`).
-    match key {
-        "vworld_satellite" | "vworld_base" => Some(("api.vworld.kr", "wmts")),
-        "vworld_cadastral_wms" => Some(("api.vworld.kr", "wms")),
-        "ref_daedongyeojido" => Some(("map.ngii.go.kr", "wms")),
-        "ref_terrain_map" => Some(("tile.opentopomap.org", "xyz")),
-        "ref_history_1919" => Some(("hgis.history.go.kr", "wmts")),
-        _ => None,
-    }
+enum OnlineStatus {
+    Source(&'static str, &'static str),
+    /// Keyed-only online layer whose required API key is missing, so it is never drawn.
+    SkippedUnkeyed,
+    NotOnline,
 }
 
-/// Lists visible reference, cadastral, aligned raster, and active basemap layers for
-/// `README_submit.txt` (`SubmitReadme.cpp:66-90`).
-pub(super) fn submit_reference_lines(app: &StrataAppState) -> Vec<String> {
+fn online_source(key: &str, vworld_key: &str, history_key: &str) -> OnlineStatus {
+    // Only the host is recorded — API keys live in URL path/query (`SubmitReadme.cpp:54`).
+    let has_vworld = !vworld_key.trim().is_empty();
+    let has_history = !history_key.trim().is_empty();
+    if key == "vworld_satellite" || key == "vworld_base" {
+        // `basemap_tiles.rs:101, 108` — falls back to public xdworld XYZ when VWorld key is empty.
+        return if has_vworld {
+            OnlineStatus::Source("api.vworld.kr", "wmts")
+        } else {
+            OnlineStatus::Source("xdworld.vworld.kr", "xyz")
+        };
+    }
+    if key == "vworld_cadastral_wms" {
+        return if has_vworld {
+            OnlineStatus::Source("api.vworld.kr", "wms")
+        } else {
+            OnlineStatus::SkippedUnkeyed
+        };
+    }
+    if key == DAEDONGYEOJIDO.key {
+        return OnlineStatus::Source("map.ngii.go.kr", "wms");
+    }
+    if key == TERRAIN_MAP.key {
+        return OnlineStatus::Source("tile.opentopomap.org", "xyz");
+    }
+    if key == MAP_1919.key {
+        return if has_history {
+            OnlineStatus::Source("hgis.history.go.kr", "wmts")
+        } else {
+            OnlineStatus::SkippedUnkeyed
+        };
+    }
+    OnlineStatus::NotOnline
+}
+
+/// Lists visible reference, cadastral, and active basemap layers actually drawn onto the sheet
+/// for `README_submit.txt` (`SubmitReadme.cpp:66-90`).
+pub(super) fn submit_reference_lines(app: &mut StrataAppState) -> Vec<String> {
+    let vworld_key = app.vworld_api_key.get_with_change().0.to_owned();
+    let history_key = app.history_gis_key.clone();
+    submit_reference_lines_with(app, &vworld_key, &history_key)
+}
+
+pub(crate) fn submit_reference_lines_with(
+    app: &StrataAppState,
+    vworld_key: &str,
+    history_key: &str,
+) -> Vec<String> {
     let today = Local::now().format("%Y-%m-%d").to_string();
     let active_basemap = app.basemap_kind_to_paint();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -70,6 +117,10 @@ pub(super) fn submit_reference_lines(app: &StrataAppState) -> Vec<String> {
             continue;
         }
         if !app.home_map.real_survey.is_layer_visible(&entry.label_ko) {
+            continue;
+        }
+        // Omit picture layers until Drawing Studio actually renders pictures onto sheets.
+        if entry.layer_key.starts_with(PICTURE_PREFIX) {
             continue;
         }
         if entry.layer_key == "vworld_satellite" && active_basemap != Some(TileKind::Satellite) {
@@ -96,37 +147,18 @@ pub(super) fn submit_reference_lines(app: &StrataAppState) -> Vec<String> {
             continue;
         }
 
-        if let Some((host, provider)) = online_source(&entry.layer_key) {
-            // Verbatim from `SubmitReadme.cpp:55-56`.
-            lines.push(format!(
-                "- 「{}」 · 온라인 지도 {host} ({provider}) · 도면에 그린 날 {today} · {}",
-                entry.label_ko,
-                terms_for_host(host)
-            ));
-            continue;
-        }
-
-        let picture = app
-            .pictures
-            .layers
-            .iter()
-            .find(|layer| layer.key == entry.layer_key);
-        if let Some(pic) = picture {
-            if pic.align_pending {
+        match online_source(&entry.layer_key, vworld_key, history_key) {
+            OnlineStatus::Source(host, provider) => {
+                // Verbatim from `SubmitReadme.cpp:55-56`.
+                lines.push(format!(
+                    "- 「{}」 · 온라인 지도 {host} ({provider}) · 도면에 그린 날 {today} · {}",
+                    entry.label_ko,
+                    terms_for_host(host)
+                ));
                 continue;
             }
-            let file_name = pic
-                .file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| entry.label_ko.clone());
-            let date = file_modified_date(&pic.file);
-            // Verbatim from `SubmitReadme.cpp:59-60`.
-            lines.push(format!(
-                "- 「{}」 · 파일 {file_name} · 파일 날짜 {date}",
-                entry.label_ko
-            ));
-            continue;
+            OnlineStatus::SkippedUnkeyed => continue,
+            OnlineStatus::NotOnline => {}
         }
 
         if let Some(file) = app.ref_vectors.file_of(&entry.layer_key) {

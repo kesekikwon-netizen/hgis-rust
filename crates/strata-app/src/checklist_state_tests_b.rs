@@ -148,3 +148,86 @@ fn composed_sheet_updates_layout_exists_coverage_and_elements() {
     let miss_note = missing["notes"]["sheet_has_elements"].as_str().unwrap_or("");
     assert!(miss_note.contains("방위"), "{miss_note}");
 }
+
+/// P0-3 + P1-2: `cached_checklist_snapshot` must invalidate when `ref_heritage:*`, `sheet_center`,
+/// `legend_visible`, `removed_items`, or survey layer visibility change; scale element passes while
+/// either `ScaleBar` or `ScaleText` remains on (`ChecklistStateSheets.cpp:99`); 1D axis-aligned
+/// lines entering the map frame with an outside midpoint still intersect.
+#[test]
+fn cached_checklist_invalidates_on_heritage_pan_items_and_1d_line_intersects() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened_demo(dir.path());
+    app.pick_sheet_scale(5_000);
+    app.is_dirty = false;
+
+    let s1 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 1);
+    assert!(s1.results.iter().find(|r| r.id == "HERITAGE_PLEDGE_SCOPE").unwrap().passed);
+
+    // Adding a ref_heritage:* row without flipping is_dirty must invalidate cache.
+    app.left_layers.entries.push(crate::left_layer_panel::LayerTreeEntry {
+        layer_key: format!("{}designated_heritage:국가지정유산", crate::heritage_run::KEY_PREFIX),
+        label_ko: "국가지정유산".to_owned(),
+        group: strata_types::schema::LegendGroup::ReferenceMap,
+        visible: true,
+        opacity: 1.0,
+        brightness: 0.0,
+        read_only: true,
+        snap_enabled: false,
+        feature_count: 1,
+    });
+    let s2 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 2, "ref_heritage:* must invalidate cache");
+    assert!(!s2.results.iter().find(|r| r.id == "HERITAGE_PLEDGE_SCOPE").unwrap().passed);
+
+    // Removing ScaleBar alone still satisfies scale element while ScaleText stays on.
+    app.remove_sheet_item(SheetItem::ScaleBar);
+    let s3 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 3, "removed_items must invalidate cache");
+    assert!(s3.results.iter().find(|r| r.id == "SHEET_ELEMENTS").unwrap().passed);
+
+    // Removing ScaleText as well now fails SHEET_ELEMENTS.
+    app.remove_sheet_item(SheetItem::ScaleText);
+    let s4 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 4);
+    assert!(!s4.results.iter().find(|r| r.id == "SHEET_ELEMENTS").unwrap().passed);
+
+    // Panning sheet_center must invalidate cache and flip REQ_DRAWING_SITE_LOCATION.
+    let center = app.sheet_map_center();
+    app.drawing.sheet_center = Some([center[0] + 50_000.0, center[1] + 50_000.0]);
+    let s5 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 5, "sheet_center pan must invalidate cache");
+    assert!(!s5.results.iter().find(|r| r.id == "REQ_DRAWING_SITE_LOCATION").unwrap().passed);
+
+    // Toggling legend_visible must invalidate cache.
+    app.drawing.sheet.legend_visible = false;
+    let _s6 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(app.modals.checklist_eval_count(), 6, "legend_visible must invalidate cache");
+
+    // 1D vertical feature_line in work CRS (EPSG:5187) whose midpoint (+2,600 m) is outside the
+    // 1:5,000 frame (±622.5 m) while its south end (+100 m) enters the frame.
+    app.left_layers.ensure_domain_layer(strata_types::schema::DomainLayerKey::FeatureLine);
+    let line_x = center[0] + 50_000.0;
+    let line_y = center[1] + 50_000.0;
+    if let Some(tbl) = app.survey_tables.iter_mut().find(|t| t.table == "feature_line") {
+        tbl.srs_id = 5187;
+        tbl.layer.features.clear();
+        tbl.layer.add_unsaved_feature(
+            format!("LINESTRING ({line_x} {}, {line_x} {})", line_y + 100.0, line_y + 5_100.0),
+            std::collections::BTreeMap::new(),
+        );
+    }
+    // Remove feature_poly so only the 1D vertical feature_line determines features_ext.
+    app.left_layers.remove_by_key("feature_poly");
+    let line_state = app.checklist_state();
+    assert_eq!(
+        line_state["layout_exists:feature_plan"],
+        serde_json::json!(true),
+        "1D axis-aligned line entering frame must intersect even when its midpoint is outside"
+    );
+    assert_eq!(
+        line_state["sheet_covers_targets"],
+        serde_json::json!(false),
+        "1D line extending 5 km beyond frame must not count as covered"
+    );
+}

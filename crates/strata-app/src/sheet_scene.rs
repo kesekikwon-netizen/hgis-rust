@@ -59,6 +59,7 @@ pub(crate) struct SheetScene {
     requests: usize,
     started: Instant,
     shapes: Vec<ClippedShape>,
+    backdrop_only: bool,
 }
 
 pub(crate) struct RasterInput {
@@ -90,6 +91,16 @@ impl RasterInput {
 
 impl SheetScene {
     pub(crate) fn new(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32) -> Self {
+        Self::with_mode(paper_mm, px_per_mm, dpi, false)
+    }
+
+    /// Isolated scene rendering only the map backdrop (tiles, reference vectors, heritage badges)
+    /// without survey vectors or chrome, for embedding beneath `VectorSheetPdf`.
+    pub(crate) fn new_backdrop(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32) -> Self {
+        Self::with_mode(paper_mm, px_per_mm, dpi, true)
+    }
+
+    fn with_mode(paper_mm: [f64; 2], px_per_mm: f32, dpi: f32, backdrop_only: bool) -> Self {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::gui_theme_fonts::font_definitions());
         Self {
@@ -106,11 +117,23 @@ impl SheetScene {
             requests: 0,
             started: Instant::now(),
             shapes: Vec::new(),
+            backdrop_only,
         }
     }
 
     pub(crate) fn ready(&self) -> bool {
         ready(self.passes, self.quiet, self.started.elapsed())
+    }
+
+    /// True once local/offline passes have run at least 3 frames with 2 consecutive quiet frames
+    /// (preventing two-stage `pending_badges` -> `pending_placed` heritage badge races).
+    pub(crate) fn settled_local(&self) -> bool {
+        self.passes >= 3 && self.quiet >= 2
+    }
+
+    /// True when the latest pass finished without pending tile, picture, vector, or badge work.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.quiet > 0
     }
 
     pub(crate) fn pass(&mut self, app: &mut StrataAppState) {
@@ -119,8 +142,14 @@ impl SheetScene {
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.pixels_per_point);
         self.tiles.swap(app);
         app.ref_vectors.swap_pictures(&mut self.pictures);
-        let px_per_mm = self.px_per_mm;
-        let out = self.ctx.run(raw, |ctx| app.paint_sheet_for_print(ctx, paper, px_per_mm));
+        let (px_per_mm, backdrop_only) = (self.px_per_mm, self.backdrop_only);
+        let out = self.ctx.run(raw, |ctx| {
+            if backdrop_only {
+                app.paint_sheet_backdrop_for_pdf(ctx, paper, px_per_mm);
+            } else {
+                app.paint_sheet_for_print(ctx, paper, px_per_mm);
+            }
+        });
         app.ref_vectors.swap_pictures(&mut self.pictures);
         self.tiles.swap(app);
         self.textures.apply(&out.textures_delta);
@@ -128,7 +157,11 @@ impl SheetScene {
         self.passes += 1;
         app.sheet_numbers.poll_pending();
         let requests = self.tiles.requests();
-        let quiet = requests == self.requests && self.tiles.settled() && !self.pictures.still_drawing() && !app.sheet_numbers.is_busy();
+        let quiet = requests == self.requests
+            && self.tiles.settled()
+            && !self.pictures.still_drawing()
+            && !app.ref_vectors.is_busy()
+            && !app.sheet_numbers.is_busy();
         self.quiet = if quiet { self.quiet + 1 } else { 0 };
         self.requests = requests;
     }

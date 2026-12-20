@@ -42,12 +42,19 @@ fn make_heritage_gpkg(dir: &Path, center_5187: [f64; 2]) -> Loaded {
     }
 }
 
-/// P0-1: composing a working sheet, closing the Drawing tab `×`, or saving and reopening the
-/// survey must STILL emit `조사도면.pdf` (`LayoutService.cpp:1168-1232`).
+fn hide_online_basemaps(app: &mut StrataAppState) {
+    app.home_map.real_survey.layer_visible.insert("위성지도 (VWorld)".to_owned(), false);
+    app.home_map.real_survey.layer_visible.insert("연속지적도 (VWorld WMS)".to_owned(), false);
+}
+
+/// P0-1 + P0-4: composing a working sheet, closing the Drawing tab `×`, or saving and reopening
+/// the survey must STILL emit `조사도면.pdf` (`LayoutService.cpp:1168-1232`). Hermetic: online
+/// basemap rows are hidden so this test never touches host API keys or tile caches.
 #[test]
 fn composed_sheet_emits_pdf_when_drawing_tab_is_closed_and_after_reopen() {
     let dir = tempfile::tempdir().expect("temp");
     let mut app = opened(dir.path());
+    hide_online_basemaps(&mut app);
     let survey_path = app.survey_path.clone().expect("survey");
 
     app.open_studio_tab(MainTab::Drawing);
@@ -67,13 +74,12 @@ fn composed_sheet_emits_pdf_when_drawing_tab_is_closed_and_after_reopen() {
     let readme_closed =
         String::from_utf8(std::fs::read(out_closed.join("README_submit.txt")).expect("readme")).expect("utf-8");
     assert!(!readme_closed.contains("(unknown)"), "{readme_closed}");
-    assert!(readme_closed.contains("위성지도 (VWorld)") && readme_closed.contains("api.vworld.kr"), "{readme_closed}");
-    assert!(readme_closed.contains("연속지적도 (VWorld WMS)"), "{readme_closed}");
 
     // Save `.strata-sheets.json` and reopen in a clean app without opening Drawing tab.
     assert!(app.save_survey_project(), "save survey + sheet sidecar");
     let mut reopened = StrataAppState::new_startup();
     assert!(reopened.open_survey_gpkg(&survey_path));
+    hide_online_basemaps(&mut reopened);
     assert!(!reopened.open_studio_tabs.contains(&MainTab::Drawing));
     assert!(reopened.drawing.user_composed, "sidecar must restore user_composed");
 
@@ -141,4 +147,80 @@ fn submit_pdf_includes_reference_backdrop_and_readme_lists_real_refs_without_unk
         !readme.contains("- 없음"),
         "README must not say - 없음 when reference layers are visible:\n{readme}"
     );
+}
+
+/// P1-1: when no sheet PDF is emitted (`!working_sheet`), `README_submit.txt` must report
+/// `reference_data: - 없음` even if default basemaps are visible.
+#[test]
+fn readme_reference_data_is_empty_when_no_sheet_pdf_is_emitted() {
+    let dir = tempfile::tempdir().expect("temp");
+    let mut app = opened(dir.path());
+    assert!(!app.drawing.user_composed);
+    let parent = dir.path().join("out");
+    std::fs::create_dir(&parent).expect("parent");
+    let out = run_package(&mut app, &parent);
+    assert!(!out.join("조사도면.pdf").exists());
+    let readme =
+        String::from_utf8(std::fs::read(out.join("README_submit.txt")).expect("readme")).expect("utf-8");
+    assert!(
+        readme.contains("reference_data (도면에 그린 참조 지도):\r\n- 없음")
+            || readme.contains("reference_data (도면에 그린 참조 지도):\n- 없음"),
+        "reference_data must be - 없음 when no PDF is emitted:\n{readme}"
+    );
+}
+
+/// P0-4 + P1-1: unit-test `submit_reference_lines_with` directly without invoking tile fetchers
+/// or host key stores — unkeyed VWorld uses `xdworld.vworld.kr` XYZ, keyed-only layers skip when
+/// unkeyed, `picture:*` layers are omitted until rendered onto sheets, and host terms match C++.
+#[test]
+fn submit_reference_lines_reflects_unkeyed_keyed_hosts_and_omits_pictures() {
+    use crate::left_layer_panel::LayerTreeEntry;
+    use crate::ref_tile_layers::{history::MAP_1919, DAEDONGYEOJIDO, TERRAIN_MAP};
+    use strata_types::schema::LegendGroup;
+
+    let mut app = StrataAppState::new_startup();
+    app.left_layers.apply_default_basemaps();
+    for (key, label) in [
+        (DAEDONGYEOJIDO.key, DAEDONGYEOJIDO.title),
+        (TERRAIN_MAP.key, TERRAIN_MAP.title),
+        (MAP_1919.key, MAP_1919.title),
+        ("picture:scan", "스캔도면"),
+    ] {
+        app.left_layers.entries.push(LayerTreeEntry {
+            layer_key: key.to_owned(),
+            label_ko: label.to_owned(),
+            group: LegendGroup::ReferenceMap,
+            visible: true,
+            opacity: 1.0,
+            brightness: 0.0,
+            read_only: true,
+            snap_enabled: false,
+            feature_count: 0,
+        });
+    }
+
+    // Empty keys: satellite falls back to xdworld.vworld.kr (xyz); cadastral WMS & 1919 skipped; picture omitted.
+    let unkeyed = crate::submit_package_run::write::submit_reference_lines_with(&app, "", "");
+    let joined_unkeyed = unkeyed.join("\n");
+    assert!(joined_unkeyed.contains("xdworld.vworld.kr (xyz)"), "{joined_unkeyed}");
+    assert!(!joined_unkeyed.contains("연속지적도 (VWorld WMS)"), "{joined_unkeyed}");
+    assert!(!joined_unkeyed.contains("1919 조선지형도"), "{joined_unkeyed}");
+    assert!(!joined_unkeyed.contains("스캔도면"), "pictures must be omitted:\n{joined_unkeyed}");
+    assert!(
+        joined_unkeyed.contains("map.ngii.go.kr (wms)") && joined_unkeyed.contains("국토지리정보원 국토정보플랫폼 이용 조건"),
+        "{joined_unkeyed}"
+    );
+    assert!(
+        joined_unkeyed.contains("tile.opentopomap.org (xyz)") && joined_unkeyed.contains("제공처 이용 조건"),
+        "{joined_unkeyed}"
+    );
+
+    // Fake keys: api.vworld.kr wmts/wms and hgis.history.go.kr wmts appear with no key leaked.
+    let keyed =
+        crate::submit_package_run::write::submit_reference_lines_with(&app, "FAKE-VW-KEY", "FAKE-HG-KEY");
+    let joined_keyed = keyed.join("\n");
+    assert!(joined_keyed.contains("api.vworld.kr (wmts)"), "{joined_keyed}");
+    assert!(joined_keyed.contains("api.vworld.kr (wms)"), "{joined_keyed}");
+    assert!(joined_keyed.contains("hgis.history.go.kr (wmts)"), "{joined_keyed}");
+    assert!(!joined_keyed.contains("FAKE-VW-KEY") && !joined_keyed.contains("FAKE-HG-KEY"));
 }

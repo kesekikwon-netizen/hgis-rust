@@ -28,16 +28,16 @@ use crate::survey_paint_layers::{build_paint_layers_styled, PaintPart};
 mod backdrop;
 
 /// Converts a paper-mm marker diameter into a work-CRS half-size in metres
-/// (`LayerStyleDefaults.cpp:62-66`, `DrawingSheet::world_to_sheet_mm`), clamped cleanly so point
-/// markers stay readable and consistent in paper mm across all map scales.
+/// (`LayerStyleDefaults.cpp:62-66`, `DrawingSheet::world_to_sheet_mm`), keeping paper size
+/// invariant across all UI map scales (`1:10..=1:5,000,000`).
 pub(crate) fn point_marker_half_m(marker_size_mm: f32, scale_denominator: u32) -> f64 {
-    let size_mm = if marker_size_mm.is_finite() {
+    let size_mm = if marker_size_mm.is_finite() && marker_size_mm > 0.0 {
         f64::from(marker_size_mm).clamp(1.0, 20.0)
     } else {
         3.5
     };
     let scale = f64::from(scale_denominator.max(1));
-    (size_mm * 0.5 * scale / 1000.0).clamp(0.01, 5_000.0)
+    size_mm * 0.5 * scale / 1000.0
 }
 
 pub(crate) struct SheetPdfInputs {

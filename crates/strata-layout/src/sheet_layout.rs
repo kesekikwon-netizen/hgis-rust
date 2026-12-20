@@ -21,7 +21,10 @@ pub fn default_map_rect_mm(paper_w_mm: f64, paper_h_mm: f64) -> SheetRectMm {
 /// (`target/cpp-ref/src/core/LayoutService.cpp:895-966`) 1:1 이식
 #[must_use]
 pub fn standard_sheet_chrome(page: SheetRectMm, requested_map: SheetRectMm) -> SheetChromeRects {
-    const K_CHROME_H: f64 = 33.0;
+    // K_CHROME_H (30.0) + K_MARGIN (8.0) == K_FIELD_BOTTOM_CHROME_MM (38.0) so `default_map_rect_mm`
+    // is never shrunk by 3 mm, keeping `DrawingSheet::map_frame`, screen preview, raster backdrop
+    // crop, checklist extent, and `VectorSheetPdf` aligned to 0.00 mm (gap 7 + bar 12 + label 9.5 = 28.5 <= 30.0).
+    const K_CHROME_H: f64 = 30.0;
     const K_GAP: f64 = 7.0;
     const K_MARGIN: f64 = 8.0;
     const K_MIN_MAP_H: f64 = 40.0;
@@ -278,4 +281,19 @@ pub fn compute_north_arrow_rotation_with_declination(
         0.0
     };
     c + d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_map_rect_matches_standard_chrome_map() {
+        for [w, h] in [[210.0, 297.0], [297.0, 210.0], [297.0, 420.0], [420.0, 297.0], [594.0, 841.0]] {
+            let page = SheetRectMm { x_mm: 0.0, y_mm: 0.0, width_mm: w, height_mm: h };
+            let default_map = default_map_rect_mm(w, h);
+            let chrome = standard_sheet_chrome(page, default_map);
+            assert_eq!(chrome.map, default_map);
+        }
+    }
 }

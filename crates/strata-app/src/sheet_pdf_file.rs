@@ -69,15 +69,24 @@ pub(crate) fn put_pdf(target: &Path, pdf: &[u8], cancel: &AtomicBool) -> Result<
     put_pdf_with_hook(target, pdf, cancel, || {})
 }
 
-/// Surfaces Windows sharing/lock errors (`ERROR_ACCESS_DENIED` = 5, `ERROR_SHARING_VIOLATION` = 32,
-/// `ERROR_LOCK_VIOLATION` = 33) clearly when overwriting a PDF open in an external viewer.
+/// Surfaces Windows open-file lock errors (`ERROR_SHARING_VIOLATION` = 32,
+/// `ERROR_LOCK_VIOLATION` = 33, `ERROR_USER_MAPPED_FILE` = 1224) and access-denied
+/// (`ERROR_ACCESS_DENIED` = 5) clearly when overwriting a PDF.
 fn commit_error_message(err: &std::io::Error) -> String {
-    if cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32 | 33)) {
-        "PDF 파일을 덮어쓸 수 없습니다. 파일이 다른 프로그램에서 열려 있는지 확인한 뒤 다시 저장하세요."
-            .to_owned()
-    } else {
-        "PDF 파일을 확정하지 못했습니다.".to_owned()
+    if cfg!(windows) {
+        match err.raw_os_error() {
+            Some(32 | 33 | 1224) => {
+                return "PDF 파일을 덮어쓸 수 없습니다. 파일이 다른 프로그램에서 열려 있는지 확인한 뒤 다시 저장하세요."
+                    .to_owned();
+            }
+            Some(5) => {
+                return "PDF 파일을 덮어쓸 수 없습니다. 파일이 다른 프로그램에서 열려 있거나 읽기 전용·폴더 쓰기 권한이 제한되어 있는지 확인하세요."
+                    .to_owned();
+            }
+            _ => {}
+        }
     }
+    "PDF 파일을 확정하지 못했습니다.".to_owned()
 }
 
 pub(crate) fn put_pdf_with_hook(target: &Path, pdf: &[u8], cancel: &AtomicBool, before_commit: impl FnOnce()) -> Result<(), String> {
@@ -117,10 +126,15 @@ mod lock_tests {
     #[cfg(windows)]
     #[test]
     fn commit_error_message_classifies_windows_lock_codes() {
-        for code in [5, 32, 33] {
+        for code in [32, 33, 1224] {
             let msg = commit_error_message(&std::io::Error::from_raw_os_error(code));
             assert!(msg.contains("다른 프로그램") && msg.contains("열려"), "code {code}: {msg}");
         }
+        let denied = commit_error_message(&std::io::Error::from_raw_os_error(5));
+        assert!(
+            denied.contains("다른 프로그램") && denied.contains("읽기 전용") && denied.contains("권한"),
+            "code 5: {denied}"
+        );
         let other = commit_error_message(&std::io::Error::from_raw_os_error(2));
         assert_eq!(other, "PDF 파일을 확정하지 못했습니다.");
     }
