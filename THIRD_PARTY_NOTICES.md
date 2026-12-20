@@ -111,7 +111,7 @@ VWorld, 국토정보플랫폼, 국가유산 공간정보, 흙토람, KIGAM 등�
 | `geo` (0.29 → 0.33, RustGIS 와 같은 판) 과 그 하위 `i_overlay` · `i_float` · `i_shape` 등 | Cargo.lock 기록 판 | MIT 또는 Apache-2.0 · MIT | https://github.com/georust/geo |
 | RustGIS 가 끌어오는 그 밖의 크레이트 181개 (2026-11-15 `cargo metadata` 로 확인: `parquet` · `arrow-*` · `lyon` · `ab_glyph` · `proj4rs` · `flatgeobuf` · `calamine` · `rustls` · `aws-lc-rs` 등) | Cargo.lock 기록 판 | MIT · Apache-2.0 · BSD-2-Clause · BSD-3-Clause · ISC · Zlib · CC0-1.0 · Unlicense · Unicode-3.0 · CDLA-Permissive-2.0(인증서 목록) · `epaint_default_fonts` 0.37 의 글꼴(OFL-1.1, Ubuntu Font Licence 1.0). **GPL · AGPL · LGPL · MPL 없음** | 각 크레이트의 crates.io 기록 |
 
-RustGIS 의 자료 크레이트에는 웹 주소에서 읽는 기능이 들어 있지만, Strata 는 조사 폴더의 파일을 읽는 함수와 그리는 함수만 부른다(외부 접속 없음). 컴파일러는 이 부품들 때문에 1.91.1 에서 1.99.1 로 올렸다(`epaint_default_fonts` 0.37 · `sysinfo` 0.40 이 1.95 이상을 요구).
+RustGIS 의 자료 크레이트에는 웹 주소에서 읽는 기능이 들어 있지만, Strata 는 조사 폴더의 파일을 읽는 함수와 그리는 함수만 부른다(외부 접속 없음). 컴파일러는 1.91.1 → 1.99.1 → 1.100.1(Edition 2024, U4-1)로 올렸으며, Windows 파일 대화상자 크레이트 `rfd` 는 `=0.18.0` (`default-features = false`, **MIT**, 2026-11-07 배포, https://github.com/PolyMeilex/rfd, Windows 하위 의존 `windows-sys` 0.61 `MIT OR Apache-2.0`)으로 올리고 미사용 `wgpu` 24.0.5 선언을 제거했다.
 
 ## Rust 앱(hgis-rust) 숨은 웹 엔진 — `crates/strata-webview`
 

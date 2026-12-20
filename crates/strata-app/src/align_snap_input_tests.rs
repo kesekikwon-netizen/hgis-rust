@@ -104,7 +104,7 @@ fn work_eq(actual: [f64; 2], expected: [f64; 2]) {
     }
 }
 
-fn original(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn original(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         super::vertex_crs_input_tests::records(h),
         format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables),

@@ -90,7 +90,7 @@ fn click(h: &mut Harness, label: &str) {
     h.press(at, PointerButton::Primary);
 }
 
-fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         super::vertex_crs_input_tests::records(h),
         format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables),
@@ -98,7 +98,7 @@ fn data(h: &Harness) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
-fn work(h: &Harness) -> impl PartialEq + std::fmt::Debug {
+fn work(h: &Harness) -> impl PartialEq + std::fmt::Debug + use<> {
     (
         data(h),
         h.app.is_dirty,

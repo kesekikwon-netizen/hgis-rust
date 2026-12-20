@@ -79,7 +79,7 @@ fn rounded_geometry(ctx: &egui::Context, output: &egui::FullOutput) {
     }
 }
 
-fn snapshot(h: &Harness) -> impl PartialEq {
+fn snapshot(h: &Harness) -> impl PartialEq + use<> {
     (
         super::vertex_crs_input_tests::records(h),
         format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables),

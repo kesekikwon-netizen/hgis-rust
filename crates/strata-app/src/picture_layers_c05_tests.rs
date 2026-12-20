@@ -54,7 +54,7 @@ impl PictureLayer {
         let _ = tx.send(Ok(Some(payload)));
         self.cache.slots[SLOT_MAP].reading = Some(Reading {
             want,
-            gen: stale_gen,
+            read_gen: stale_gen,
             brightness,
             cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             receive: rx,
