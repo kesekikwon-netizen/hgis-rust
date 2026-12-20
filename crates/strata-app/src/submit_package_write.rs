@@ -9,6 +9,9 @@ use strata_engine::{SubmitEncoding, SubmitSource, SUBMIT_KEYS};
 use super::package_folder_name;
 use crate::app_state::StrataAppState;
 
+#[path = "submit_package_refs.rs"]
+mod refs;
+
 const NO_SURVEY: &str = "먼저 조사 파일을 열어 주세요.";
 const MADE_WITH_PDF: &str = "제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요.";
 const MADE_WITHOUT_PDF: &str =
@@ -100,8 +103,14 @@ impl StrataAppState {
         // that Rust cannot load yet (`PORT_PARITY_CHECKLIST.md:225-229`, `SHEET0.md:692-693`).
         let composed = disk_user_sheet || working_sheet;
         let sheet_pdf = if working_sheet {
-            // WU-12a vector sheet PDF rendered from the exact active working sheet.
-            match self.vector_sheet_pdf(None, [0, 0]) {
+            // WU-12a vector sheet PDF rendered from the exact active working sheet with offscreen
+            // basemap/reference backdrop JPEG (`KaDrawingStudio.cpp:3758-3855`, `PdfExportSettings.cpp:25`).
+            let backdrop = self.sheet_pdf_map_jpeg();
+            let (jpeg_bytes, jpeg_px) = match backdrop.as_ref() {
+                Some((bytes, px)) => (Some(bytes.as_slice()), *px),
+                None => (None, [0, 0]),
+            };
+            match self.vector_sheet_pdf(jpeg_bytes, jpeg_px) {
                 Ok(bytes) => Some(bytes),
                 Err(reason) => {
                     let err = if reason.is_empty() {
@@ -123,7 +132,8 @@ impl StrataAppState {
             .unwrap_or_default();
         let folder = package_folder_name(&survey_name, &stamp, |name| parent.join(name).exists());
         let out = parent.join(folder);
-        let app_line = format!("Strata {} (unknown)", env!("CARGO_PKG_VERSION"));
+        let app_line = refs::submit_app_line();
+        let reference_lines = refs::submit_reference_lines(self);
         let inputs = SubmitPackageInputs {
             sources: &sources,
             encoding,
@@ -132,7 +142,7 @@ impl StrataAppState {
             unsaved_edits_included: unsaved,
             checklist_summary: summary,
             checklist_errors_remain: errors_remain,
-            reference_lines: &[],
+            reference_lines: &reference_lines,
             app_line: &app_line,
             block_on_checklist_errors: false,
             composed_user_sheet: composed,
@@ -173,13 +183,9 @@ impl StrataAppState {
     /// True when the active working drawing sheet (`self.drawing`) is user-composed and valid to
     /// render via `vector_sheet_pdf` (`LayoutService::isComposedStudioSheet`,
     /// `LayoutService.cpp:1168-1232`, `docs/research/sheet/SHEET0.md:692-693`).
-    /// Stored sheets (`stored_sheets`) are never exported directly.
-    fn has_composed_working_sheet(&self) -> bool {
-        if !self
-            .open_studio_tabs
-            .contains(&crate::app_state::MainTab::Drawing)
-            || !self.drawing.user_composed
-        {
+    /// Does not require the Drawing tab to remain open; stored sheets are never exported directly.
+    pub(crate) fn has_composed_working_sheet(&self) -> bool {
+        if !self.drawing.user_composed {
             return false;
         }
         let s = &self.drawing.sheet;

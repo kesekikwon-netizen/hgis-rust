@@ -256,6 +256,9 @@ fn unedited_drawing_tab_and_stored_sheets_omit_sheet_pdf() {
 fn package_includes_vector_pdf_when_drawing_sheet_is_composed() {
     let dir = tempfile::tempdir().expect("temp");
     let mut app = opened(dir.path());
+    // Hide default online basemaps so this pure-vector test does not depend on host tile cache.
+    app.home_map.real_survey.layer_visible.insert("위성지도 (VWorld)".to_owned(), false);
+    app.home_map.real_survey.layer_visible.insert("연속지적도 (VWorld WMS)".to_owned(), false);
     app.open_studio_tab(crate::app_state::MainTab::Drawing);
     app.drawing.title_ko = "유구배치도".to_owned();
     app.pick_sheet_scale(5_000);
@@ -279,3 +282,6 @@ fn package_includes_vector_pdf_when_drawing_sheet_is_composed() {
     let msg = app.home_map.draw_guide_message.clone().unwrap_or_default();
     assert!(msg.contains("제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요."), "{msg}");
 }
+
+#[path = "submit_package_run_tests_b.rs"]
+mod s3_15a_tests;

@@ -1,9 +1,8 @@
-//! 검수 상태 — C++ `ProjectStateBuilder::empty`·`fromProject`(core/ProjectStateBuilder.cpp)와 `Offenders`
-//! (ChecklistStateGeometry.cpp:61-90). 규칙 판정은 같은 규칙 파일을 읽는 `ChecklistEngine` 이 한다.
+//! Checklist project state builder (`target/cpp-ref/src/core/ProjectStateBuilder.cpp:17-141`,
+//! `ChecklistStateGeometry.cpp:61-90`, `ChecklistStateSheets.cpp:52-108`, `HeritagePledge.cpp:89-109`).
 //!
-//! 「프로젝트의 조사 레이어」는 범례에 있는 조사 표(그 표 이름 = layer_key)이고, 도형·속성은 열어 둔 표의 편집 버퍼
-//! (저장 안 한 것 포함 — QGIS 도 편집 버퍼를 읽는다)다. 도면 판정은 조판한 용지(user_sheet 등)를 보는데, Rust 에는
-//! 아직 조판 용지가 없어 C++ 에서 용지가 없을 때와 같다(유적위치도·유구배치도·개별유구실측도 없음, 용지 검사 통과).
+//! Domain layers are the survey tables listed in the legend (`layer_key`), read from the live edit
+//! buffers (including unsaved edits). Layout checks evaluate the active user-composed working sheet.
 
 use std::collections::HashMap;
 
@@ -11,12 +10,15 @@ use serde_json::{json, Map, Value};
 use strata_storage::survey_gpkg_read::SurveyFileTable;
 
 use crate::app_state::StrataAppState;
+use crate::tab_drawing::SheetItem;
 
 /// `LayerOps::domainLayerKeys` 차례.
 pub(crate) const DOMAIN_KEYS: [&str; 7] =
     ["survey_area", "feature_poly", "feature_line", "section_line", "control_points", "artifact_point", "trial_trench"];
 /// `kMaxOffendersPerKey`.
 const MAX_OFFENDERS: usize = 200;
+/// `ProjectStateBuilder.cpp:13` — largest scale denominator that qualifies as 개별유구실측도.
+const FEATURE_DETAIL_MAX_SCALE: f64 = 200.0;
 
 /// 범례에 있는 조사 표 하나(C++ 프로젝트 레이어).
 pub(crate) struct DomainLayer<'a> {
@@ -95,8 +97,114 @@ fn empty() -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
 
-/// `ProjectStateBuilder::fromProject` — 조사 표(범례에 있는 것), 작업 좌표계, 국가유산 인트라넷 자료 여부로.
-pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, heritage_ok: bool) -> Value {
+/// Active composed working sheet snapshot evaluated against target extents
+/// (`ProjectStateBuilder.cpp:89-139`, `ChecklistStateSheets.cpp:52-108`).
+struct ComposedSheetSnapshot {
+    /// Ground map extent `[min_x, min_y, max_x, max_y]` in work CRS metres (EPSG:5186 or EPSG:5187).
+    map_ext: [f64; 4],
+    scale_denom: f64,
+    missing_elements: Vec<&'static str>,
+}
+
+fn union_extent(extents: impl Iterator<Item = [f64; 4]>) -> Option<[f64; 4]> {
+    let mut acc: Option<[f64; 4]> = None;
+    for b in extents {
+        if !b.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        acc = Some(match acc {
+            None => b,
+            Some(c) => [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])],
+        });
+    }
+    acc
+}
+
+/// Evaluates whether `sheet_ext` shows and/or covers `target` (`ChecklistStateSheets.cpp:74-82`).
+/// Both boxes are in work CRS metres (EPSG:5186 or EPSG:5187).
+fn sheet_view(sheet_ext: [f64; 4], target: Option<[f64; 4]>) -> (bool, bool) {
+    let Some(t) = target else {
+        return (false, false);
+    };
+    let point_like = t[2] <= t[0] || t[3] <= t[1];
+    let overlaps = if point_like {
+        let cx = 0.5 * (t[0] + t[2]);
+        let cy = 0.5 * (t[1] + t[3]);
+        cx >= sheet_ext[0] && cx <= sheet_ext[2] && cy >= sheet_ext[1] && cy <= sheet_ext[3]
+    } else {
+        sheet_ext[0] <= t[2] && sheet_ext[2] >= t[0] && sheet_ext[1] <= t[3] && sheet_ext[3] >= t[1]
+    };
+    if !overlaps {
+        return (false, false);
+    }
+    // `ChecklistStateSheets.cpp:79-81` — half a percent of the frame absorbs rounding.
+    let pad = 0.005 * (sheet_ext[2] - sheet_ext[0]).max(sheet_ext[3] - sheet_ext[1]);
+    let covers = t[0] >= sheet_ext[0] - pad
+        && t[2] <= sheet_ext[2] + pad
+        && t[1] >= sheet_ext[1] - pad
+        && t[3] <= sheet_ext[3] + pad;
+    (true, covers)
+}
+
+fn apply_sheet_checks(
+    sheet: &ComposedSheetSnapshot,
+    layers: &[DomainLayer<'_>],
+    work_crs: strata_types::crs::WorkCrs,
+    sa_count: usize,
+    has_features: bool,
+    st: &mut Map<String, Value>,
+    off: &mut Offenders,
+) {
+    let survey_ext = union_extent(
+        layers_for(layers, "survey_area")
+            .filter_map(|l| crate::survey_paint_layers::table_extent_in(l.table, work_crs)),
+    );
+    let features_ext = union_extent(
+        layers_for(layers, "feature_poly")
+            .chain(layers_for(layers, "feature_line"))
+            .filter_map(|l| crate::survey_paint_layers::table_extent_in(l.table, work_crs)),
+    );
+    let (survey_shows, survey_covers) = sheet_view(sheet.map_ext, survey_ext);
+    let (features_shows, features_covers) = sheet_view(sheet.map_ext, features_ext);
+
+    // ProjectStateBuilder.cpp:105-117
+    st.insert("layout_exists:site_location".to_owned(), json!(sa_count > 0 && survey_shows));
+    st.insert("layout_exists:feature_plan".to_owned(), json!(has_features && features_shows));
+    st.insert("layout_exists:survey_area_map".to_owned(), json!(sa_count > 0 && survey_shows));
+    st.insert(
+        "layout_exists:feature_detail".to_owned(),
+        json!(has_features && features_shows && sheet.scale_denom <= FEATURE_DETAIL_MAX_SCALE),
+    );
+
+    // ProjectStateBuilder.cpp:120-137
+    let mut cut: Vec<&'static str> = Vec::new();
+    if survey_ext.is_some() && !survey_covers {
+        cut.push("조사구역");
+    }
+    if features_ext.is_some() && !features_covers {
+        cut.push("유구");
+    }
+    let covers = cut.is_empty();
+    st.insert("sheet_covers_targets".to_owned(), json!(covers));
+    if !covers {
+        off.note("sheet_covers_targets", format!("잘린 것: {}", cut.join("·")));
+    }
+    let has_elements = sheet.missing_elements.is_empty();
+    st.insert("sheet_has_elements".to_owned(), json!(has_elements));
+    if !has_elements {
+        off.note("sheet_has_elements", format!("빠진 것: {}", sheet.missing_elements.join("·")));
+    }
+}
+
+/// Builds checklist state from legend survey tables, work CRS, heritage intranet status, and
+/// active composed working sheet (`target/cpp-ref/src/core/ProjectStateBuilder.cpp:53-141`).
+fn build_checklist_state(
+    layers: &[DomainLayer<'_>],
+    work_crs: strata_types::crs::WorkCrs,
+    heritage_ok: bool,
+    composed_sheet: Option<&ComposedSheetSnapshot>,
+) -> Value {
+    let work_epsg = strata_types::crs::CrsCode::from(work_crs).epsg_number();
     let mut st = empty();
     let mut off = Offenders::default();
     st.insert("HERITAGE_PLEDGE_SCOPE".to_owned(), json!(heritage_ok));
@@ -104,9 +212,13 @@ pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, 
     st.insert("project_crs_authid".to_owned(), json!(format!("EPSG:{work_epsg}")));
     off.note("project_crs_authid", format!("지금 EPSG:{work_epsg}"));
     let total = |key: &str| layers_for(layers, key).map(|l| l.table.layer.features.len()).sum::<usize>();
-    for key in ["survey_area", "feature_poly", "feature_line", "control_points"] {
-        st.insert(format!("{key}_count"), json!(total(key)));
-    }
+    let sa_count = total("survey_area");
+    let fp_count = total("feature_poly");
+    let fl_count = total("feature_line");
+    st.insert("survey_area_count".to_owned(), json!(sa_count));
+    st.insert("feature_poly_count".to_owned(), json!(fp_count));
+    st.insert("feature_line_count".to_owned(), json!(fl_count));
+    st.insert("control_points_count".to_owned(), json!(total("control_points")));
     crate::checklist_state_geometry::scan_geometry(layers, work_epsg, &mut st, &mut off);
     crate::checklist_state_fields::scan_fields(layers, &mut st, &mut off);
     let mut unique_numbers = true;
@@ -117,12 +229,45 @@ pub(crate) fn build_checklist_state(layers: &[DomainLayer<'_>], work_epsg: u32, 
         }
     }
     st.insert("feature_poly_feature_no_unique".to_owned(), json!(unique_numbers));
-    // 도면 판정(layout_exists:*·sheet_*)은 조판한 용지가 있을 때만 바뀐다 — 아직 없으므로 empty() 값 그대로.
+    if let Some(sheet) = composed_sheet {
+        apply_sheet_checks(sheet, layers, work_crs, sa_count, fp_count > 0 || fl_count > 0, &mut st, &mut off);
+    }
     off.write_to(&mut st);
     Value::Object(st)
 }
 
 impl StrataAppState {
+    fn composed_sheet_snapshot(&self) -> Option<ComposedSheetSnapshot> {
+        if !self.has_composed_working_sheet() {
+            return None;
+        }
+        let s = &self.drawing.sheet;
+        let scale_denom = f64::from(s.scale_denominator);
+        let center = self
+            .drawing
+            .sheet_center
+            .or_else(|| self.reference_circle_centre())
+            .unwrap_or(self.home_map.viewport.center_xy);
+        if !center[0].is_finite() || !center[1].is_finite() {
+            return None;
+        }
+        let half_w = scale_denom * (s.map_frame.width_mm / 1000.0) * 0.5;
+        let half_h = scale_denom * (s.map_frame.height_mm / 1000.0) * 0.5;
+        let map_ext = [center[0] - half_w, center[1] - half_h, center[0] + half_w, center[1] + half_h];
+        // ChecklistStateSheets.cpp:87-108 (`missingSheetElements`).
+        let mut missing_elements = Vec::new();
+        if !self.sheet_item_on(SheetItem::NorthArrow) {
+            missing_elements.push("방위");
+        }
+        if !self.sheet_item_on(SheetItem::ScaleBar) {
+            missing_elements.push("축척");
+        }
+        if !self.sheet_item_on(SheetItem::Legend) {
+            missing_elements.push("범례");
+        }
+        Some(ComposedSheetSnapshot { map_ext, scale_denom, missing_elements })
+    }
+
     /// 「검수·제출」이 판정할 상태(C++ ProjectStateBuilder::fromProject(QgsProject::instance())).
     pub(crate) fn checklist_state(&self) -> Value {
         let layers: Vec<DomainLayer<'_>> = DOMAIN_KEYS
@@ -134,8 +279,16 @@ impl StrataAppState {
                 })
             })
             .collect();
-        let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
-        build_checklist_state(&layers, work, self.home_map.real_survey.heritage_polys.is_empty())
+        // HeritagePledge.cpp:89-109 — fail warning when either legacy fixture polygons or downloaded
+        // intranet `ref_heritage:*` layers are present in the project.
+        let has_heritage = !self.home_map.real_survey.heritage_polys.is_empty()
+            || self
+                .left_layers
+                .entries
+                .iter()
+                .any(|e| e.layer_key.starts_with(crate::heritage_run::KEY_PREFIX));
+        let composed = self.composed_sheet_snapshot();
+        build_checklist_state(&layers, self.work_crs, !has_heritage, composed.as_ref())
     }
 }
 
