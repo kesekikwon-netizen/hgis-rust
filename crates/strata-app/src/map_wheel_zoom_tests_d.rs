@@ -199,33 +199,42 @@ fn d4_popups_close_on_outside_click_and_escape() {
     );
     assert!((12.0 / app.home_map.viewport.meters_per_pixel - 1.2).abs() < 1e-9);
 
-    // 2) ka_theme_menu_popup: button toggles; click inside keeps open; outside click closes; Escape closes.
+    // 2) ka_theme_menu_popup: 「테마 ▼」 is removed; open via 「더보기」 -> 「화면·소리 설정 (큰 글씨·효과음)…」。
+    let open_display_sound_popup = |app: &mut crate::app_state::StrataAppState, ctx: &egui::Context| {
+        let shapes = run_frame(app, ctx, vec![]);
+        assert!(find_text_center(&shapes, "테마 ▼").is_none(), "「테마 ▼」 button must be removed");
+        let more_btn = find_text_center(&shapes, "더보기").expect("more ribbon chip");
+        let _ = click_at(app, ctx, more_btn, PointerButton::Primary);
+        assert!(app.ribbon.more_menu_open, "clicking 더보기 must open ka_more_menu");
+        let shapes = run_frame(app, ctx, vec![]);
+        let row = find_text_center(&shapes, "화면·소리 설정 (큰 글씨·효과음)…")
+            .unwrap_or_else(|| panic!("display/sound row missing; texts={:?}", collect_texts(&shapes)));
+        let _ = click_at(app, ctx, row, PointerButton::Primary);
+        assert!(app.theme_menu_open, "clicking display/sound row must open popup");
+        let _ = run_frame(app, ctx, vec![]);
+        run_frame(app, ctx, vec![])
+    };
     let (mut app, ctx) = new_map_app();
-    let shapes = run_frame(&mut app, &ctx, vec![]);
-    let theme_btn = find_text_center(&shapes, "테마 ▼").expect("theme trigger");
-    let _ = click_at(&mut app, &ctx, theme_btn, PointerButton::Primary);
-    assert!(app.theme_menu_open, "clicking theme button must open popup");
-    let _ = run_frame(&mut app, &ctx, vec![]);
-    let shapes = run_frame(&mut app, &ctx, vec![]);
-    let inside = find_text_pred(&shapes, |t, _| t.contains("고대비"))
-        .unwrap_or_else(|| panic!("theme item missing; texts={:?}", collect_texts(&shapes)));
+    let shapes = open_display_sound_popup(&mut app, &ctx);
+    let texts = collect_texts(&shapes);
+    assert!(!texts.iter().any(|t| t.contains("고대비") || t.contains("새 모양")), "theme toggles removed: {texts:?}");
+    let inside = find_text_pred(&shapes, |t, _| t.contains("큰 글씨"))
+        .unwrap_or_else(|| panic!("large-text checkbox missing; texts={texts:?}"));
     let _ = click_at(&mut app, &ctx, inside, PointerButton::Primary);
     assert!(app.theme_menu_open, "clicking option inside ka_theme_menu_popup must keep it open");
-    assert!(app.display_options.high_contrast, "theme option click must take effect");
-    let shapes = run_frame(&mut app, &ctx, vec![]);
-    let theme_btn = find_text_center(&shapes, "테마 ▼").expect("theme trigger after option click");
-    let _ = click_at(&mut app, &ctx, theme_btn, PointerButton::Primary);
-    assert!(!app.theme_menu_open, "clicking theme button again must toggle popup closed (btn={theme_btn:?})");
-
-    let _ = click_at(&mut app, &ctx, theme_btn, PointerButton::Primary);
-    assert!(app.theme_menu_open);
+    assert!(app.display_options.large_text, "large-text toggle must take effect");
+    assert!(app.display_options.paper_look, "paper_look flag must stay true");
     let _ = click_at(&mut app, &ctx, OVER_UNCOVERED_MAP, PointerButton::Primary);
     assert!(!app.theme_menu_open, "clicking outside ka_theme_menu_popup must close it");
 
-    let _ = click_at(&mut app, &ctx, theme_btn, PointerButton::Primary);
-    assert!(app.theme_menu_open);
+    let _ = open_display_sound_popup(&mut app, &ctx);
     press_escape(&mut app, &ctx);
     assert!(!app.theme_menu_open, "Escape must close ka_theme_menu_popup");
+
+    let _ = open_display_sound_popup(&mut app, &ctx);
+    app.toggle_map_focus();
+    assert!(!app.theme_menu_open, "toggle_map_focus must clear theme_menu_open");
+    app.toggle_map_focus();
 
     // 3) ka_status_scale_popup: button toggles; click inside keeps open; outside click closes; Escape closes.
     let (mut app, ctx) = new_map_app();

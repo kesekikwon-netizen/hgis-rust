@@ -208,7 +208,7 @@ fn on_frame_end_records_button_tick_and_survey_saved_and_stays_silent_for_snap()
 }
 
 #[test]
-fn theme_menu_popup_exposes_three_sound_choices_next_to_paper_look() {
+fn display_sound_popup_exposes_large_text_and_three_sound_choices_without_theme_toggles() {
     let ctx = egui::Context::default();
     let mut app = StrataAppState::new_startup();
     app.active_tab = MainTab::Home;
@@ -216,15 +216,11 @@ fn theme_menu_popup_exposes_three_sound_choices_next_to_paper_look() {
 
     for _ in 0..2 {
         let _ = run_pass(&ctx, Vec::new(), |ctx| {
-            egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-                app.paint_ribbon_tab_bar(ctx, ui);
-            });
+            app.render_ribbon_context_menus(ctx);
         });
     }
     let out = run_pass(&ctx, Vec::new(), |ctx| {
-        egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-            app.paint_ribbon_tab_bar(ctx, ui);
-        });
+        app.render_ribbon_context_menus(ctx);
     });
 
     let mut labels = Vec::new();
@@ -249,7 +245,10 @@ fn theme_menu_popup_exposes_three_sound_choices_next_to_paper_look() {
         collect_text(&clipped.shape, &mut labels, &mut off_pos);
     }
     let joined = labels.join(" | ");
-    assert!(joined.contains("새 모양 (종이·흙색)"), "got: {joined}");
+    assert!(joined.contains("큰 글씨 (1.15배)"), "missing large text option in: {joined}");
+    for removed in ["테마 ▼", "새 모양 (종이·흙색)", "고대비", "하늘 눈밭"] {
+        assert!(!joined.contains(removed), "removed control {removed} still present in: {joined}");
+    }
     for expected in ["소리 보통", "소리 작게", "소리 끔"] {
         assert!(joined.contains(expected), "missing {expected} in {joined}");
     }
@@ -257,10 +256,9 @@ fn theme_menu_popup_exposes_three_sound_choices_next_to_paper_look() {
     let click_at = off_pos.expect("소리 끔 position in popup");
     for ev in [press_events(click_at), release_events(click_at)] {
         let _ = run_pass(&ctx, ev, |ctx| {
-            egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-                app.paint_ribbon_tab_bar(ctx, ui);
-            });
+            app.render_ribbon_context_menus(ctx);
         });
     }
     assert_eq!(app.display_options.sound_level, SoundLevel::Off);
+    assert!(app.display_options.paper_look, "paper_look flag must remain true");
 }

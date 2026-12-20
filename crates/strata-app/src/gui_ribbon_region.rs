@@ -1,9 +1,10 @@
 //! 지역 찾기 팝업 — 17개 시·도 격자와 주소 팝업 (`KaRegionLocator.cpp:38-286`).
 //! 한 함수가 300줄을 넘어 둘로 나눴고, 갈래가 배타적이라 차례로 불러도 결과가 같다.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon::PENINSULA_REGION_TILES;
 
 impl StrataAppState {
@@ -34,10 +35,9 @@ impl StrataAppState {
                 .order(egui::Order::Foreground)
                 .fixed_pos(menu_pos)
                 .show(ctx, |ui| {
-                    egui::Frame::NONE
-                        .fill(Color32::WHITE)
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(118, 118, 118)))
-                        .corner_radius(0.0)
+                    ui_colors::active_window_frame(ui.style())
+                        .fill(ui_colors::surface())
+                        .corner_radius(ui_colors::RADIUS_CARD)
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             egui::Grid::new("ka_peninsula_17_grid")
@@ -58,33 +58,32 @@ impl StrataAppState {
                                                     self.ribbon.app_bar.address_popup_open
                                                         && self.ribbon.app_bar.selected_sido
                                                             == tile.name;
-                                                let bg = if is_checked {
-                                                    Color32::from_rgb(239, 236, 226)
-                                                } else if chip_resp.hovered() {
-                                                    Color32::from_rgb(245, 244, 237)
-                                                } else {
-                                                    Color32::WHITE
-                                                };
-                                                let border_col =
-                                                    if is_checked || chip_resp.hovered() {
-                                                        Color32::from_rgb(181, 87, 58)
+                                                let pressed = chip_resp.is_pointer_button_down_on();
+                                                let hovered = chip_resp.hovered();
+                                                let (bg, border, fg) = if is_checked {
+                                                    let fill = if pressed {
+                                                        ui_colors::gold_deep()
+                                                    } else if hovered {
+                                                        ui_colors::gold_hover()
                                                     } else {
-                                                        Color32::from_rgb(118, 118, 118)
+                                                        ui_colors::gold_solid()
                                                     };
+                                                    (fill, Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_ink())
+                                                } else if pressed {
+                                                    (ui_colors::gold_wash(), Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_bright())
+                                                } else if hovered {
+                                                    (ui_colors::hover(), Stroke::new(1.0, ui_colors::border_hover()), ui_colors::ink())
+                                                } else {
+                                                    (ui_colors::tile(), Stroke::new(1.0, ui_colors::border_strong()), ui_colors::ink())
+                                                };
                                                 let cp = ui.painter_at(chip_rect);
-                                                cp.rect_filled(chip_rect, 6.0, bg);
-                                                cp.rect_stroke(
-                                                    chip_rect,
-                                                    6.0,
-                                                    Stroke::new(1.0, border_col),
-                                                    egui::StrokeKind::Inside,
-                                                );
+                                                cp.rect(chip_rect, ui_colors::RADIUS_CTRL, bg, border, egui::StrokeKind::Inside);
                                                 cp.text(
                                                     chip_rect.center(),
                                                     egui::Align2::CENTER_CENTER,
                                                     tile.name,
-                                                    egui::FontId::proportional(12.0),
-                                                    Color32::from_rgb(140, 54, 22),
+                                                    egui::FontId::proportional(ui_colors::TYPE_LABEL),
+                                                    fg,
                                                 );
                                                 if chip_resp
                                                     .on_hover_text(

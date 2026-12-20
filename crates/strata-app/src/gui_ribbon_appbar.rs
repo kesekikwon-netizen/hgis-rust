@@ -1,8 +1,10 @@
 //! 앱바 — [📍 지역] 단추 + [🔍 주소·지번 찾기] 입력칸 (C++ `KaAppBar.cpp:25-58`).
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
+use crate::svg_path_paint::paint_svg_icon;
 
 use super::gui_ribbon_top::RibbonFrame;
 
@@ -26,18 +28,15 @@ impl StrataAppState {
         let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect));
         right_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let search_placeholder = if self.display_options.paper_look {
-                "주소·지번 찾기"
-            } else {
-                "도로명·지번 (예: 하회종가길 40)  Ctrl+F"
-            };
             let search_id = crate::ribbon::search_edit_id();
+            let search_margin = egui::Margin { left: 24, right: 6, top: 4, bottom: 4 };
             let resp = ui
                 .add_sized(
                     [156.0, 32.0],
                     egui::TextEdit::singleline(&mut self.ribbon.app_bar.query)
                         .id(search_id)
-                        .hint_text(format!("     {search_placeholder}"))
+                        .margin(search_margin)
+                        .hint_text("주소·지번 찾기")
                         .vertical_align(egui::Align::Center),
                 )
                 .on_hover_text("도로명·지번으로 찾습니다 (예: 하회종가길 40) · Ctrl+F");
@@ -54,18 +53,22 @@ impl StrataAppState {
                     )));
                 state.store(ui.ctx(), search_id);
             }
-            // 검색칸 안쪽 왼쪽 돋보기 아이콘(16px, KaAppBar.cpp:41)
+            // Lucide "search" SVG icon centered inside the 24px left margin (`egui-0.31.1/src/widgets/text_edit/builder.rs:434`:
+            // `resp.rect` is `outer_rect - margin`, so `resp.rect.left() - 12.0` sits cleanly left of typed text).
             {
-                let sp = ui.painter();
-                let c = Pos2::new(resp.rect.left() + 12.0, resp.rect.center().y - 1.0);
-                let ink = Color32::from_rgb(94, 93, 89);
-                sp.circle_stroke(c, 4.8, Stroke::new(1.5, ink));
-                sp.line_segment(
-                    [
-                        Pos2::new(c.x + 3.4, c.y + 3.4),
-                        Pos2::new(c.x + 7.2, c.y + 7.2),
-                    ],
-                    Stroke::new(1.6, ink),
+                let search_ink = if resp.has_focus() {
+                    ui_colors::gold_bright()
+                } else {
+                    ui_colors::ink_muted()
+                };
+                let _ = paint_svg_icon(
+                    ui.painter(),
+                    Rect::from_center_size(
+                        Pos2::new(resp.rect.left() - f32::from(search_margin.left) * 0.5, resp.rect.center().y),
+                        Vec2::splat(ui_colors::ICON_SM),
+                    ),
+                    "search",
+                    search_ink,
                 );
             }
             crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
@@ -83,67 +86,69 @@ impl StrataAppState {
             {
                 let rp = ui.painter_at(reg_rect);
                 let pressed = reg_resp.is_pointer_button_down_on();
-                let active_or_hover = reg_resp.hovered()
-                    || pressed
-                    || self.ribbon.app_bar.region_popup_open
+                let hovered = reg_resp.hovered();
+                let open = self.ribbon.app_bar.region_popup_open
                     || self.ribbon.app_bar.address_popup_open;
-                let lift_dy = if active_or_hover && !pressed {
-                    -1.2
+                let lift_dy = if (hovered || open) && !pressed {
+                    -1.0
                 } else if pressed {
                     0.5
                 } else {
-                    -0.3
+                    0.0
                 };
-                if active_or_hover {
+                let fg = if open {
                     let bg = if pressed {
-                        Color32::from_rgb(232, 229, 220)
+                        ui_colors::gold_deep()
+                    } else if hovered {
+                        ui_colors::gold_hover()
                     } else {
-                        Color32::from_rgb(240, 238, 230)
+                        ui_colors::gold_solid()
                     };
-                    let border_col = Color32::from_rgb(181, 87, 58);
-                    rp.rect_filled(
-                        reg_rect.translate(Vec2::new(0.0, 1.5)),
-                        8.0,
-                        Color32::from_black_alpha(18),
-                    );
-                    rp.rect_filled(reg_rect, 8.0, bg);
-                    rp.rect_stroke(
+                    rp.rect(
                         reg_rect,
-                        8.0,
-                        Stroke::new(1.0, border_col),
+                        ui_colors::RADIUS_CARD,
+                        bg,
+                        Stroke::new(1.5, ui_colors::gold_bright()),
                         egui::StrokeKind::Inside,
                     );
-                }
-                // 지도 핀 아이콘 (KaIcons "gps", 16px, KaAppBar.cpp:32) — 부드러운 그림자로 떠있는 느낌
-                let draw_pin = |c: Pos2, col: Color32, w: f32| {
-                    rp.circle_stroke(c, 4.5, Stroke::new(w, col));
-                    rp.circle_filled(c, 1.6, col);
-                    rp.line_segment(
-                        [Pos2::new(c.x - 3.2, c.y + 3.2), Pos2::new(c.x, c.y + 8.0)],
-                        Stroke::new(w, col),
+                    ui_colors::gold_ink()
+                } else if pressed {
+                    rp.rect(
+                        reg_rect,
+                        ui_colors::RADIUS_CARD,
+                        ui_colors::gold_wash(),
+                        Stroke::new(1.0, ui_colors::gold_bright()),
+                        egui::StrokeKind::Inside,
                     );
-                    rp.line_segment(
-                        [Pos2::new(c.x + 3.2, c.y + 3.2), Pos2::new(c.x, c.y + 8.0)],
-                        Stroke::new(w, col),
+                    ui_colors::gold_bright()
+                } else if hovered {
+                    rp.rect(
+                        reg_rect,
+                        ui_colors::RADIUS_CARD,
+                        ui_colors::tile(),
+                        Stroke::new(1.0, ui_colors::border_strong()),
+                        egui::StrokeKind::Inside,
                     );
+                    ui_colors::ink()
+                } else {
+                    ui_colors::glyph_idle()
                 };
-                let pin_base = Pos2::new(reg_rect.left() + 19.0, reg_rect.center().y - 2.0);
-                draw_pin(
-                    pin_base + Vec2::new(0.0, 1.4),
-                    Color32::from_rgba_unmultiplied(32, 30, 26, 32),
-                    1.8,
-                );
-                draw_pin(
-                    pin_base + Vec2::new(0.0, lift_dy),
-                    Color32::from_rgb(80, 79, 75),
-                    1.5,
+                // Lucide "region" SVG icon (`ribbon_icon_svg_part2.rs`, KaAppBar.cpp:32 16px).
+                let _ = paint_svg_icon(
+                    &rp,
+                    Rect::from_center_size(
+                        Pos2::new(reg_rect.left() + 18.0, reg_rect.center().y + lift_dy),
+                        Vec2::splat(ui_colors::ICON_MD),
+                    ),
+                    "region",
+                    fg,
                 );
                 rp.text(
                     Pos2::new(reg_rect.left() + 31.0, reg_rect.center().y + lift_dy * 0.4),
                     egui::Align2::LEFT_CENTER,
                     "지역",
-                    egui::FontId::proportional(13.0),
-                    Color32::from_rgb(20, 20, 19),
+                    egui::FontId::proportional(ui_colors::TYPE_BODY),
+                    fg,
                 );
             }
             if reg_resp

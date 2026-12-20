@@ -2,6 +2,7 @@
 //! Uniform-size Korean text buttons keep every draw action readable and visually aligned.
 use super::gui_ribbon_context_card::draw_text_button;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use eframe::egui;
 use strata_canvas2d::map_tools::MapToolKind;
 
@@ -22,7 +23,7 @@ impl StrataAppState {
     }
 
     pub(crate) fn paint_draw_sub_toolbar(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("그리기 ›").strong());
+        ui.label(egui::RichText::new("그리기 ›").strong().color(ui_colors::gold_bright()));
         let active = self.draw_row_active();
         let select_tip = "도형을 클릭하면 수정점이 나옵니다.\n점을 끌면 그 점만 옮겨집니다.\n점 위에서 우클릭하면 그 점을 지우고, 선 위에서 우클릭하면 점을 넣습니다.\nCtrl을 누른 채 끌면 다른 도형의 점·선에 붙습니다. 점을 클릭해 고른 뒤 Delete로 지웁니다.\n겹친 도형은 같은 자리를 다시 누르면 다음 도형이 골라집니다. 단축키 A. 면 안쪽 도형은 클릭 후 Delete.";
         if draw_text_button(ui, "select", "도형 선택", active == "select", true, select_tip).clicked() {

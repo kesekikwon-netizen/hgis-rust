@@ -3,11 +3,12 @@
 //! 원래 `render_cpp_top_bars` 한 함수(710줄)이던 것을 연속 구간으로 나눴다.
 //! 본문은 그대로이고, 구간끼리 넘기는 값은 `RibbonFrame` 하나로 모은다.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon::SubToolsMode;
 
 use super::gui_ribbon_consts::{
@@ -37,20 +38,19 @@ impl StrataAppState {
         // target/cpp-ref/src/app/KaBeginnerRibbon.cpp:255-282 measures captions before choosing a look.
         let captions_fit = UX_RIBBON_GROUPS.iter().enumerate().all(|(g, (_, items))| {
             items.iter().all(|label| {
-                let width = ui.painter().layout_no_wrap((*label).to_owned(), egui::FontId::proportional(12.5), Color32::BLACK).size().x;
+                let width = ui.painter().layout_no_wrap((*label).to_owned(), egui::FontId::proportional(12.5), ui_colors::ink()).size().x;
                 width <= ribbon_chip_base_width(g, label) * h_scale
             })
         });
         if ui.available_width() < 1240.0 || ctx.screen_rect().height() < 600.0 || !captions_fit {
             self.paint_compact_ribbon(ui);
             self.paint_ribbon_sub_toolbar(ctx, ui);
-            self.paint_ribbon_tab_bar(ctx, ui);
+            self.paint_ribbon_tab_bar_row(ctx, ui);
             self.render_region_locator_popup(ctx);
             return;
         }
         let is_home = self.active_tab == MainTab::Home;
         let dirty_save = !is_home && self.is_dirty;
-        let [pr, pg, pb, _] = self.theme.chrome;
         ui.spacing_mut().item_spacing.y = 0.0;
 
         let scaled_tile = (39.0 * h_scale).clamp(28.0, 56.0);
@@ -60,10 +60,10 @@ impl StrataAppState {
         let (ribbon_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ribbon_h), egui::Sense::hover());
         {
             let rp = ui.painter_at(ribbon_rect);
-            rp.rect_filled(ribbon_rect, 0.0, Color32::from_rgb(pr, pg, pb));
+            rp.rect_filled(ribbon_rect, 0.0, ui_colors::chrome());
             rp.line_segment(
                 [Pos2::new(ribbon_rect.left(), ribbon_rect.bottom() - 1.0), Pos2::new(ribbon_rect.right(), ribbon_rect.bottom() - 1.0)],
-                Stroke::new(1.0, Color32::from_rgb(218, 215, 205)),
+                Stroke::new(1.0, ui_colors::border()),
             );
         }
 
@@ -95,7 +95,7 @@ impl StrataAppState {
         self.paint_ribbon_groups(ui, &frame, ribbon_h);
         self.paint_ribbon_app_bar(ui, &frame);
         self.paint_ribbon_sub_toolbar(ctx, ui);
-        self.paint_ribbon_tab_bar(ctx, ui);
+        self.paint_ribbon_tab_bar_row(ctx, ui);
         self.render_region_locator_popup(ctx);
     }
 
@@ -119,14 +119,14 @@ impl StrataAppState {
             let g_rect = Rect::from_min_size(Pos2::new(gx, ribbon_rect.top() + 1.0), Vec2::new(gw, ribbon_h - 2.0));
             let gp = ui.painter_at(ribbon_rect);
             if g_idx > 0 {
-                gp.line_segment([Pos2::new(gx, g_rect.top() + 3.0), Pos2::new(gx, g_rect.bottom() - 3.0)], Stroke::new(1.0, Color32::from_rgb(218, 215, 205)));
+                gp.line_segment([Pos2::new(gx, g_rect.top() + 3.0), Pos2::new(gx, g_rect.bottom() - 3.0)], Stroke::new(1.0, ui_colors::border()));
             }
             gp.text(
                 Pos2::new(g_rect.left() + 6.0, g_rect.top() + 9.0),
                 egui::Align2::LEFT_CENTER,
                 *g_title,
                 egui::FontId::proportional(11.5),
-                Color32::from_rgb(94, 93, 89),
+                ui_colors::ink_muted(),
             );
             let mut bx = g_rect.left() + 2.0 * h_scale;
             for &label in items.iter() {
@@ -141,22 +141,20 @@ impl StrataAppState {
                     || super::gui_ribbon_draw::deferred_ribbon_tooltip(label).is_some()
                     || super::gui_ribbon_draw::map_tab_only_ribbon_tooltip(label, self.active_tab).is_some();
                 let highlight_save = label == "저장" && dirty_save;
-                let dark_active = (label == "선택" && self.active_tool == MapToolKind::Select)
+                // MainWindowOverlay.cpp:245-247,669-673 — unified active state for checkable/tool chips.
+                let active = (label == "선택" && self.active_tool == MapToolKind::Select)
                     || (label == "측거" && self.active_tool == MapToolKind::Measure)
                     || (label == "그리기" && (self.active_tool == MapToolKind::Measure || (self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Draw)))
                     || (label == "버퍼" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Buffer)
-                    || (label == "정합" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Align);
-                // MainWindowOverlay.cpp:245-247 — the checkable 「지형」 button follows the layer's check mark.
-                let dark_active = dark_active
+                    || (label == "정합" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Align)
                     || (label == "지형" && self.reference_tile_layer_shown(&crate::ref_tile_layers::TERRAIN_MAP))
                     || (label == "옛 지도" && self.old_map_shown())
-                    // MainWindowOverlay.cpp:669-673 syncThematicButtons: the checkable map buttons.
                     || (label == "토양" && self.reference_map_shown(&crate::ref_vector::map::SOIL))
                     || (label == "지질" && self.reference_map_shown(&crate::ref_vector::map::GEOLOGY))
-                    || (label == "수계" && self.reference_map_shown(&crate::ref_vector::map::RIVER));
-                let warm_active = label == "DEM" && !is_home && self.dem_shown();
+                    || (label == "수계" && self.reference_map_shown(&crate::ref_vector::map::RIVER))
+                    || (label == "DEM" && !is_home && self.dem_shown());
                 let mut chip_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
-                let (chip_clicked, chip_secondary) = self.draw_ribbon_chip(&mut chip_ui, label, muted, highlight_save, dark_active, warm_active);
+                let (chip_clicked, chip_secondary) = self.draw_ribbon_chip_state(&mut chip_ui, label, muted, highlight_save, active);
                 if chip_clicked {
                     if label == "더보기" || label == "옛 지도" {
                         self.open_ribbon_context_menu(label, btn_rect);

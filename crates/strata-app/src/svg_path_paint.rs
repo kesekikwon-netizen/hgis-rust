@@ -34,8 +34,8 @@ pub fn paint_floating_svg_icon(
         (2.0_f32, 1.0_f32, -0.4_f32)
     };
     let (ambient_alpha, crisp_alpha) = if lifted { (26, 42) } else { (18, 30) };
-    let ambient = Color32::from_rgba_unmultiplied(32, 30, 26, ambient_alpha);
-    let crisp = Color32::from_rgba_unmultiplied(32, 30, 26, crisp_alpha);
+    let ambient = Color32::from_black_alpha(ambient_alpha);
+    let crisp = Color32::from_black_alpha(crisp_alpha);
     let ok = paint_svg_icon_styled(
         painter,
         rect.translate(Vec2::new(0.0, ambient_dy)),

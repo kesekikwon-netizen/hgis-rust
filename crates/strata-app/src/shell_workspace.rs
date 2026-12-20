@@ -4,7 +4,8 @@
 use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_modal::{render_active_modal_dialogs, ActiveModalDialog};
 use crate::gui_shell::{KA_STATUS_SCALE_PRESETS, UX_STATUS_BAR_HEIGHT};
-use eframe::egui::{self, Color32, Vec2};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Vec2};
 use strata_types::crs::WorkCrs;
 
 impl StrataAppState {
@@ -51,7 +52,7 @@ impl StrataAppState {
         let now = ctx.input(|i| i.time);
         self.download_jobs.tick(now);
 
-        egui::TopBottomPanel::bottom("ka_status_bar").exact_height(UX_STATUS_BAR_HEIGHT).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("ka_status_bar").exact_height(UX_STATUS_BAR_HEIGHT).frame(egui::Frame::side_top_panel(&ctx.style()).fill(ui_colors::chrome())).show(ctx, |ui| {
             if self.close_prompt_open {
                 ui.disable();
             }
@@ -59,7 +60,7 @@ impl StrataAppState {
             if self.active_tab == MainTab::Home {
                 ui.horizontal_centered(|ui| {
                     let msg = self.home_status_text().to_owned();
-                    ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(Color32::from_rgb(75, 74, 70))).truncate()).on_hover_text(msg);
+                    ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(ui_colors::ink_muted())).truncate()).on_hover_text(msg);
                     let budget = crate::download_gauge::gauge_title_budget(ui.available_width());
                     self.render_download_gauge(ctx, ui, now, budget);
                 });
@@ -71,7 +72,7 @@ impl StrataAppState {
                 let left_rect = egui::Rect::from_min_max(bar_rect.min, egui::Pos2::new(left_max_x, bar_rect.max.y));
                 let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
                 let msg = self.status_left_message().to_owned();
-                left_ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(Color32::from_rgb(75, 74, 70))).truncate()).on_hover_text(msg);
+                left_ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(ui_colors::ink_muted())).truncate()).on_hover_text(msg);
                 ui.advance_cursor_after_rect(bar_rect);
             } else {
                 // Paint right-hand cluster in its exact spot, then fit message + gauge to its left (`docs/RUST_PLAN.md` §2.8).
@@ -85,11 +86,11 @@ impl StrataAppState {
                 let gauge_w = self.measure_download_gauge_width(&left_ui, now, budget);
                 let msg_cap_w = (left_rect.width() - gauge_w - 6.0).max(36.0);
                 let msg = self.status_left_message().to_owned();
-                let msg_full_w = left_ui.fonts(|f| f.layout_no_wrap(msg.clone(), egui::FontId::proportional(11.5), Color32::BLACK).size().x);
+                let msg_full_w = left_ui.fonts(|f| f.layout_no_wrap(msg.clone(), egui::FontId::proportional(11.5), ui_colors::ink()).size().x);
                 let cap_rect = egui::Rect::from_min_size(left_ui.cursor().min, Vec2::new(msg_cap_w, left_rect.height()));
                 let msg_resp = left_ui
                     .scope_builder(egui::UiBuilder::new().max_rect(cap_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |msg_ui| {
-                        msg_ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(Color32::from_rgb(75, 74, 70))).truncate())
+                        msg_ui.add(egui::Label::new(egui::RichText::new(&msg).size(11.5).color(ui_colors::ink_muted())).truncate())
                     })
                     .inner;
                 if msg_full_w > msg_cap_w {
@@ -101,7 +102,7 @@ impl StrataAppState {
         });
 
         let mut central_rect = egui::Rect::NOTHING;
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_rgb(243, 241, 232))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui_colors::chrome())).show(ctx, |ui| {
             if self.close_prompt_open {
                 ui.disable();
             }
@@ -151,10 +152,8 @@ impl StrataAppState {
             WorkCrs::Epsg5187 => "작업 5187 · 동부원점 ▼",
             WorkCrs::Epsg5186 => "작업 5186 · 중부원점 ▼",
         };
-        let crs_btn = egui::Button::new(egui::RichText::new(crs_lbl).size(11.5).strong().color(Color32::from_rgb(156, 74, 47)))
-            .fill(Color32::WHITE)
-            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-            .corner_radius(4.0)
+        let crs_btn = egui::Button::new(egui::RichText::new(crs_lbl).size(11.5).strong().color(ui_colors::gold_bright()))
+            .corner_radius(ui_colors::RADIUS_MARK)
             .min_size(Vec2::new(124.0, 22.0));
         if ui.add(crs_btn).clicked() {
             let next = match self.work_crs { WorkCrs::Epsg5187 => WorkCrs::Epsg5186, WorkCrs::Epsg5186 => WorkCrs::Epsg5187 };
@@ -167,11 +166,13 @@ impl StrataAppState {
             // QGIS 축척(96 dpi) 그대로 — C++ 은 1:100 아래로 자르지 않는다.
             u32::try_from(self.map_scale_denominator()).unwrap_or(u32::MAX)
         };
-        let scale_btn_widget = egui::Button::new(egui::RichText::new(format!("1:{live_scale}   ▼")).size(11.5).color(Color32::from_rgb(30, 30, 28)))
-            .fill(Color32::WHITE)
-            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-            .corner_radius(4.0)
+        let scale_ink = if self.scale_menu_open { ui_colors::gold_bright() } else { ui_colors::ink() };
+        let mut scale_btn_widget = egui::Button::new(egui::RichText::new(format!("1:{live_scale}   ▼")).size(11.5).color(scale_ink))
+            .corner_radius(ui_colors::RADIUS_MARK)
             .min_size(Vec2::new(82.0, 22.0));
+        if self.scale_menu_open {
+            scale_btn_widget = scale_btn_widget.fill(ui_colors::gold_wash()).stroke(egui::Stroke::new(1.5, ui_colors::gold_bright()));
+        }
         let scale_btn = ui.add(scale_btn_widget);
         let toggled = scale_btn.clicked();
         if toggled {
@@ -183,11 +184,7 @@ impl StrataAppState {
         if self.scale_menu_open {
             let popup_pos = egui::Pos2::new(scale_btn.rect.left(), (scale_btn.rect.top() - 165.0).max(40.0));
             let area_resp = egui::Area::new(ui.id().with("ka_status_scale_popup")).fixed_pos(popup_pos).order(egui::Order::Foreground).show(ctx, |ui| {
-                egui::Frame::popup(ui.style())
-                    .fill(Color32::from_rgb(252, 251, 247))
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-                    .inner_margin(egui::Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
+                ui_colors::active_window_frame(ui.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_CTRL).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
                         let edit = ui.add(egui::TextEdit::singleline(&mut self.scale_input_buf).hint_text("예: 1000").desired_width(96.0));
                         if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && self.apply_scale_input() {
                             self.scale_menu_open = false;
@@ -219,7 +216,7 @@ impl StrataAppState {
                 }
             }
         }
-        ui.label(egui::RichText::new("축척").size(11.5).color(Color32::from_rgb(94, 93, 89)));
+        ui.label(egui::RichText::new("축척").size(11.5).color(ui_colors::ink_muted()));
         if !compact {
             self.render_status_readouts(ui);
         }
@@ -231,7 +228,7 @@ impl StrataAppState {
             ui.separator();
         }
         if ui
-            .add(egui::Button::new(egui::RichText::new("→ 제출 5179").size(11.5).color(Color32::from_rgb(94, 93, 89))).frame(false))
+            .add(egui::Button::new(egui::RichText::new("→ 제출 5179").size(11.5).color(ui_colors::ink_muted())).frame(false))
             .on_hover_text(submit_chip_tooltip("EPSG:5179"))
             .clicked()
         {
@@ -245,21 +242,21 @@ impl StrataAppState {
             // KaStatusBar.cpp:58-64 xyReadout — 폭 240, 오른쪽 맞춤.
             let xy = self.xy_readout();
             ui.allocate_ui_with_layout(Vec2::new(240.0, 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(xy).size(11.5).color(Color32::from_rgb(75, 74, 70))).on_hover_text("지도 위 커서의 작업 좌표입니다.");
+                ui.label(egui::RichText::new(xy).size(11.5).color(ui_colors::ink_muted())).on_hover_text("지도 위 커서의 작업 좌표입니다.");
             });
             self.render_status_snap_chip(ui);
             // KaDrawSketchTools.cpp:239-262 toolChip — 지금 도구, 굵게, 좌우 여백 8.
             let tool = self.tool_chip_label();
             if !tool.is_empty() {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(tool).size(11.5).strong().color(Color32::from_rgb(35, 35, 32))).on_hover_text("지금 켜져 있는 지도 도구입니다.");
+                ui.label(egui::RichText::new(tool).size(11.5).strong().color(ui_colors::ink())).on_hover_text("지금 켜져 있는 지도 도구입니다.");
                 ui.add_space(8.0);
             }
         }
         // KaStatusBar::setUnsavedCount — 「저장 안 됨 n건」(편집한 도형 수) 또는 「저장 안 됨」.
         if let Some(unsaved) = self.unsaved_chip_text() {
             ui.separator();
-            ui.colored_label(Color32::from_rgb(181, 87, 58), egui::RichText::new(unsaved).size(11.5))
+            ui.colored_label(ui_colors::gold_bright(), egui::RichText::new(unsaved).size(11.5))
                 .on_hover_text("아직 파일에 쓰지 않은 편집입니다. 「저장」(Ctrl+S)으로 씁니다.");
         }
     }

@@ -20,6 +20,7 @@ impl StrataAppState {
     /// `KaShellFocus::toggleMapFocus` (KaShellFocus.cpp:146, messages :133-143).
     pub(crate) fn toggle_map_focus(&mut self) {
         self.right_inspector.map_focused = !self.right_inspector.map_focused;
+        self.theme_menu_open = false;
         self.home_map.draw_guide_message = Some(
             if self.right_inspector.map_focused {
                 "지도 넓게 보기 — Ctrl+F11 키를 다시 누르면 리본과 왼쪽 패널이 돌아옵니다."

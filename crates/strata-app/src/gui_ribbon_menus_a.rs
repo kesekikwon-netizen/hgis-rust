@@ -1,9 +1,62 @@
 //! 리본 우클릭 팝업 메뉴(앞부분) — DEM·토양·지적도·지형도·옛 지도.
 
-use eframe::egui::{ self, Color32, Stroke };
+use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 
 use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_modal::ActiveModalDialog;
+use crate::gui_theme_fonts::ui_colors;
+
+pub(super) fn menu_popup_frame(ctx: &egui::Context) -> egui::Frame {
+    ui_colors::active_window_frame(&ctx.style())
+        .fill(ui_colors::surface())
+        .corner_radius(ui_colors::RADIUS_CTRL)
+        .inner_margin(egui::Margin::symmetric(8, 8))
+}
+
+/// Paints a single Ash-Gold popup menu row with live hover/press states and AccessKit label.
+pub(super) fn paint_popup_menu_row(
+    ui: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    font_pt: f32,
+    label: &str,
+    enabled: bool,
+    tip: Option<&str>,
+) -> bool {
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let hovered = enabled && response.hovered();
+    let (fill, fg) = if !enabled {
+        (Color32::TRANSPARENT, ui_colors::ink_disabled())
+    } else if pressed {
+        (ui_colors::gold_wash(), ui_colors::gold_bright())
+    } else if hovered {
+        (ui_colors::hover(), ui_colors::ink())
+    } else {
+        (Color32::TRANSPARENT, ui_colors::ink())
+    };
+    let p = ui.painter_at(rect);
+    if pressed {
+        p.rect(rect, ui_colors::RADIUS_MARK, fill, Stroke::new(1.0, ui_colors::gold_bright()), egui::StrokeKind::Inside);
+    } else if fill != Color32::TRANSPARENT {
+        p.rect_filled(rect, ui_colors::RADIUS_MARK, fill);
+    }
+    p.text(
+        Pos2::new(rect.left() + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(font_pt),
+        fg,
+    );
+    let response = match tip.filter(|t| !t.is_empty()) {
+        Some(t) if enabled => response.on_hover_text(t),
+        Some(t) => response.on_hover_text(t).on_disabled_hover_text(t),
+        None => response,
+    };
+    enabled && response.clicked()
+}
 
 impl StrataAppState {
     /// 팝업 메뉴를 그린다. 항목을 고르면 닫고 실제 동작을 실행한다.
@@ -17,6 +70,7 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     const ITEMS: [&str; 5] = [
                         "국토지리정보원 계정 설정·자동 다운로드…",
@@ -26,15 +80,7 @@ impl StrataAppState {
                         "측량점으로 등고선…",
                     ];
                     for item in ITEMS {
-                        if ui
-                            .add_sized(
-                                [330.0, 24.0],
-                                egui::Button::new(egui::RichText::new(item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
+                        if paint_popup_menu_row(ui, 330.0, 24.0, ui_colors::TYPE_LABEL, item, true, None) {
                             picked = Some(item);
                         }
                     }
@@ -51,20 +97,13 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     for item in [
                         "분포지형 내려받기 — 현재 화면 범위",
                         "토양도 파일 불러오기(SHP·GPKG)",
                     ] {
-                        if ui
-                            .add_sized(
-                                [250.0, 24.0],
-                                egui::Button::new(egui::RichText::new(item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
+                        if paint_popup_menu_row(ui, 250.0, 24.0, ui_colors::TYPE_LABEL, item, true, None) {
                             picked = Some(item);
                         }
                     }
@@ -81,17 +120,10 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     for item in ["VWorld 계정 설정", "선 색·지번 표시"] {
-                        if ui
-                            .add_sized(
-                                [190.0, 24.0],
-                                egui::Button::new(egui::RichText::new(item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
+                        if paint_popup_menu_row(ui, 190.0, 24.0, ui_colors::TYPE_LABEL, item, true, None) {
                             picked = Some(item);
                         }
                     }
@@ -112,18 +144,11 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     for item in ["국토지리정보원에서 내려받기…", "받아 둔 수치지형도 폴더…"]
                     {
-                        if ui
-                            .add_sized(
-                                [230.0, 24.0],
-                                egui::Button::new(egui::RichText::new(item).size(12.0))
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                            )
-                            .clicked()
-                        {
+                        if paint_popup_menu_row(ui, 230.0, 24.0, ui_colors::TYPE_LABEL, item, true, None) {
                             picked = Some(item);
                         }
                     }
@@ -149,6 +174,7 @@ impl StrataAppState {
             let shown = egui::Modal::new(id)
                 .area(area)
                 .backdrop_color(Color32::TRANSPARENT)
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     for item in ["▤  대동여지도", "▤  1919 조선지형도 1:5만"] {
                         let (tip, enabled) = if item.contains("1919") {
@@ -157,9 +183,7 @@ impl StrataAppState {
                         } else {
                             ("", true)
                         };
-                        let row = ui.add_enabled(enabled, egui::Button::new(egui::RichText::new(item).size(12.5)).min_size(egui::vec2(196.0, 26.0)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE));
-                        let row = if tip.is_empty() { row } else { row.on_hover_text(tip).on_disabled_hover_text(tip) };
-                        if row.clicked() {
+                        if paint_popup_menu_row(ui, 196.0, 26.0, 12.5, item, enabled, Some(tip)) {
                             picked = Some(item);
                         }
                     }

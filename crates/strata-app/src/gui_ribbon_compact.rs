@@ -1,12 +1,12 @@
 //! Compact groups retain C++ action routing, target/cpp-ref/src/app/MainWindowRibbon.cpp:248-711.
 use super::gui_ribbon_consts::UX_RIBBON_GROUPS;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use eframe::egui::{self, Vec2};
 
 impl StrataAppState {
     pub(super) fn paint_compact_ribbon(&mut self, ui: &mut egui::Ui) {
-        let [r, g, b, _] = self.theme.chrome;
-        egui::Frame::NONE.fill(egui::Color32::from_rgb(r, g, b)).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        egui::Frame::NONE.fill(ui_colors::chrome()).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.spacing_mut().button_padding = Vec2::new(8.0, 6.0);
             ui.spacing_mut().interact_size.y = 30.0;
             ui.horizontal_wrapped(|ui| {

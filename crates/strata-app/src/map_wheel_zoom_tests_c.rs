@@ -87,8 +87,8 @@ fn assert_wheel_outcome(app: &mut crate::app_state::StrataAppState, ctx: &egui::
     assert_overlay_visible(ctx, label);
     // Application-modal backdrops own this point: KaDrawingPdfProgress.cpp:14,
     // KaClosePrompt.cpp:52-56, QMessageBox::about (MainWindow.cpp:3048).
-    // target/cpp-ref/src/app/MainWindowRibbon.cpp:490: the old-map menu now owns outside pointer input too.
-    let under = if matches!(label, "PaperSetup" | "PdfPreparing" | "ka_close_prompt" | "ka_old_map_menu" | "About") {
+    // target/cpp-ref/src/app/MainWindowRibbon.cpp:490: the old-map and display/sound menus own outside pointer input too.
+    let under = if matches!(label, "PaperSetup" | "PdfPreparing" | "ka_close_prompt" | "ka_old_map_menu" | "ka_theme_menu_popup" | "About") {
         Order::Foreground
     } else {
         Order::Background

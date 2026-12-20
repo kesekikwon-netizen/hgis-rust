@@ -1,9 +1,10 @@
 //! Status bar snap toggle chip (`자석 켬`/`자석 끔`) and map rendering pause toggle (`지도갱신 켜짐`/`지도갱신 멈춤`)
 //! (`target/cpp-ref/src/app/KaStatusBar.cpp:48-52,121-150`, `MainWindow.cpp:717-721`).
 
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 impl StrataAppState {
     /// Toggle snapping state and synchronize marker cleanup + status message
@@ -23,33 +24,35 @@ impl StrataAppState {
     /// Status bar snap chip (`KaStatusBar.cpp:48-52,144-150`): Accent when on, Neutral when off, clickable toggle.
     pub(crate) fn render_status_snap_chip(&mut self, ui: &mut egui::Ui) {
         let on = self.home_map.cad.snap_enabled;
-        let (label, fill, stroke_col, ink) = if on {
-            (
-                "자석 켬",
-                Color32::from_rgb(252, 240, 235),
-                Color32::from_rgb(181, 87, 58),
-                Color32::from_rgb(156, 74, 47),
-            )
-        } else {
-            (
-                "자석 끔",
-                Color32::WHITE,
-                Color32::from_rgb(185, 182, 172),
-                Color32::from_rgb(94, 93, 89),
-            )
-        };
         let text = if on {
-            egui::RichText::new(label).size(11.5).strong().color(ink)
+            egui::RichText::new("자석 켬").size(11.5).strong().color(ui_colors::gold_bright())
         } else {
-            egui::RichText::new(label).size(11.5).color(ink)
+            egui::RichText::new("자석 끔").size(11.5)
         };
         let btn = egui::Button::new(text)
-            .fill(fill)
-            .stroke(Stroke::new(1.0, stroke_col))
-            .corner_radius(4.0)
+            .frame(true)
+            .corner_radius(ui_colors::RADIUS_MARK)
             .min_size(Vec2::new(58.0, 22.0));
         let resp = ui
             .push_id(egui::Id::new("ka_status_snap_chip_scope"), |ui| {
+                let w = &mut ui.visuals_mut().widgets;
+                if on {
+                    for (v, sw, sc) in [
+                        (&mut w.inactive, 1.0, ui_colors::gold_solid()),
+                        (&mut w.hovered, 1.0, ui_colors::gold_bright()),
+                        (&mut w.active, 1.5, ui_colors::gold_bright()),
+                    ] {
+                        v.bg_fill = ui_colors::gold_wash();
+                        v.weak_bg_fill = ui_colors::gold_wash();
+                        v.bg_stroke = Stroke::new(sw, sc);
+                    }
+                } else {
+                    // Inherit global Ash-Gold surface/border (`tile`/`border_strong` -> `hover`/`border_hover` -> `gold_wash`/`gold_bright`)
+                    // while brightening off-state text on hover/press.
+                    w.inactive.fg_stroke.color = ui_colors::ink_muted();
+                    w.hovered.fg_stroke.color = ui_colors::ink();
+                    w.active.fg_stroke.color = ui_colors::gold_bright();
+                }
                 let r = ui.add(btn);
                 // Stable deterministic id for headless UI tests and accessibility
                 let _ = ui.interact(r.rect, egui::Id::new("ka_status_snap_chip"), egui::Sense::hover());
@@ -67,7 +70,7 @@ impl StrataAppState {
     pub(crate) fn render_status_render_toggle(&mut self, ui: &mut egui::Ui) {
         let on = self.map_rendering_enabled;
         let lbl = if on { "지도갱신 켜짐" } else { "지도갱신 멈춤" };
-        let col = if on { Color32::from_rgb(75, 74, 70) } else { Color32::from_rgb(181, 87, 58) };
+        let col = if on { ui_colors::ink_muted() } else { ui_colors::warn() };
         let text = if on {
             egui::RichText::new(lbl).size(11.5).color(col)
         } else {
@@ -89,15 +92,15 @@ impl StrataAppState {
     /// Canvas notice while `map_rendering_enabled == false` (`MainWindow.cpp:717-721`).
     pub(crate) fn paint_map_render_paused(&self, p: &egui::Painter, rect: Rect) {
         let msg = "지도갱신 멈춤 — 상태줄에서 「지도갱신 멈춤」을 다시 누르면 지도를 다시 그립니다.";
-        let galley = p.layout_no_wrap(msg.to_owned(), FontId::proportional(12.5), Color32::from_rgb(75, 74, 70));
+        let galley = p.layout_no_wrap(msg.to_owned(), FontId::proportional(12.5), ui_colors::ink());
         let pad = Vec2::new(16.0, 10.0);
         let box_rect = Rect::from_center_size(rect.center(), galley.size() + pad * 2.0);
-        p.rect_filled(box_rect, 8.0, Color32::from_rgba_unmultiplied(248, 246, 240, 246));
-        p.rect_stroke(box_rect, 8.0, Stroke::new(1.0, Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Middle);
+        p.rect_filled(box_rect, ui_colors::RADIUS_CARD, ui_colors::surface());
+        p.rect_stroke(box_rect, ui_colors::RADIUS_CARD, ui_colors::active_window_stroke(), egui::StrokeKind::Middle);
         p.galley(
             Pos2::new(box_rect.center().x - galley.size().x * 0.5, box_rect.center().y - galley.size().y * 0.5),
             galley,
-            Color32::from_rgb(75, 74, 70),
+            ui_colors::ink(),
         );
     }
 }

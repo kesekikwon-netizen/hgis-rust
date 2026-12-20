@@ -259,3 +259,46 @@ fn test_d15_scale_bar_quarters_and_opacity_rail_vector_brightness() {
         "1600x900에서 지도 폭 ~954, got {map_w}"
     );
 }
+
+#[test]
+fn test_theme2_ash_gold_chrome_ribbon_subtoolbar_tabbar_and_status_bar() {
+    use crate::gui_theme_fonts::{apply_theme_tokens, ui_colors};
+    let mut app = StrataAppState::new_startup();
+    app.active_tab = MainTab::Map;
+    app.survey_path = Some(std::path::PathBuf::from("theme2_check.gpkg"));
+    app.is_dirty = true;
+    app.active_tool = strata_canvas2d::map_tools::MapToolKind::Select;
+    app.ribbon.sub_toolbar_visible = true;
+    app.ribbon.sub_mode = crate::ribbon::SubToolsMode::Draw;
+    let ctx = egui::Context::default();
+    apply_theme_tokens(&ctx, &app.theme);
+    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), ..Default::default() };
+    let _ = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let out = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let (mut rects, mut texts) = (Vec::new(), Vec::new());
+    fn visit(s: &egui::Shape, rects: &mut Vec<(egui::Rect, egui::Color32, egui::Stroke)>, texts: &mut Vec<(String, egui::Pos2, egui::Color32)>) {
+        match s {
+            egui::Shape::Rect(r) => rects.push((r.rect, r.fill, r.stroke)),
+            egui::Shape::Text(t) => texts.push((t.galley.text().to_owned(), t.pos, t.galley.job.sections.first().map_or(t.fallback_color, |sec| if sec.format.color == egui::Color32::PLACEHOLDER { t.fallback_color } else { sec.format.color }))),
+            egui::Shape::Vec(v) => v.iter().for_each(|c| visit(c, rects, texts)),
+            _ => {}
+        }
+    }
+    out.shapes.iter().for_each(|c| visit(&c.shape, &mut rects, &mut texts));
+    assert!(!texts.iter().any(|(t, _, _)| t == "테마 ▼"), "tabbar must remove 테마 ▼");
+    assert!(rects.iter().any(|(r, f, st)| r.top() < 95.0 && *f == ui_colors::gold_solid() && st.color == ui_colors::gold_bright()), "active ribbon chip must use gold_solid + gold_bright border");
+    assert!(rects.iter().any(|(r, f, st)| r.top() > 90.0 && r.bottom() < 320.0 && *f == ui_colors::surface() && st.color == ui_colors::gold_bright() && (st.width - 1.5).abs() < 0.05), "connected sub-toolbar card must use surface + 1.5px gold_bright border");
+    assert!(texts.iter().any(|(t, _, c)| t == "도형 선택" && *c == ui_colors::gold_ink()), "chosen draw tool button text must use gold_ink on gold_solid");
+    assert!(texts.iter().any(|(t, _, c)| t == "그리기 ›" && *c == ui_colors::gold_bright()), "sub-toolbar title must use gold_bright");
+    assert!(texts.iter().any(|(t, _, _)| t == "주소·지번 찾기"), "search hint must omit leading spaces");
+    assert!(rects.iter().any(|(r, f, _)| r.height() >= 2.4 && r.height() <= 2.6 && *f == ui_colors::gold_solid()), "active tab must paint unclipped 2.5px gold_solid underline");
+    assert!(texts.iter().any(|(t, _, c)| t == "● 저장 안 됨" && *c == ui_colors::gold_bright()), "unsaved badge must use gold_bright");
+    assert!(rects.iter().any(|(r, f, _)| r.top() >= 860.0 && *f == ui_colors::chrome()), "bottom status bar must paint chrome background");
+    // Verify P0 top-chrome popups (region + snap assist + DEM menu) render active Ash-Gold frames.
+    (app.ribbon.app_bar.region_popup_open, app.ribbon.snap_assist_menu_open, app.ribbon.dem_menu_open) = (true, true, true);
+    let _ = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let out_pop = ctx.run(egui::RawInput { time: Some(1.0), ..raw }, |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let (mut pop_rects, mut pop_texts) = (Vec::new(), Vec::new());
+    out_pop.shapes.iter().for_each(|c| visit(&c.shape, &mut pop_rects, &mut pop_texts));
+    assert!(pop_rects.iter().filter(|(_, f, st)| *f == ui_colors::surface() && st.color == ui_colors::gold_bright()).count() >= 4, "region/snap/DEM popups must use active Ash-Gold frame");
+}

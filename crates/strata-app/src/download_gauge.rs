@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, RichText, Sense, Vec2};
 
 use crate::app_state::StrataAppState;
 use crate::download_jobs::{DownloadJob, DownloadJobState};
+use crate::gui_theme_fonts::ui_colors;
 use crate::status_bar_text::{gauge_job_text, gauge_multi_summary};
 
 #[path = "download_gauge_popup.rs"]
@@ -20,8 +21,21 @@ pub(crate) const GAUGE_BAR_WIDTH: f32 = 120.0;
 pub(crate) const GAUGE_BAR_HEIGHT: f32 = 4.0;
 pub(super) const POPUP_BAR_WIDTH: f32 = 84.0;
 
+#[cfg(test)]
 pub(super) fn tok(c: [u8; 4]) -> Color32 {
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
+    ui_colors::token_color(c)
+}
+
+fn bar_job_color(job: &DownloadJob, warning: bool) -> Color32 {
+    if warning {
+        ui_colors::warn()
+    } else if matches!(job.state, DownloadJobState::Done { .. }) {
+        ui_colors::ok()
+    } else if matches!(job.state, DownloadJobState::Cancelled) {
+        ui_colors::ink_muted()
+    } else {
+        ui_colors::ink()
+    }
 }
 
 #[must_use]
@@ -74,11 +88,20 @@ pub(super) fn paint_slim_bar(
 }
 
 /// Paints a crisp 7x7 diagonal `✕` button (`menu_popup.rs:30-40`: Korean UI font lacks U+2715).
-pub(super) fn paint_cancel_x(ui: &mut egui::Ui, color: Color32, hover_fill: Color32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, 3.0, hover_fill);
-    }
+pub(super) fn paint_cancel_x(ui: &mut egui::Ui, cancel_requested: bool) -> egui::Response {
+    let sense = if cancel_requested { Sense::hover() } else { Sense::click() };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), sense);
+    let color = if cancel_requested {
+        ui_colors::ink_disabled()
+    } else if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 3.0, ui_colors::gold_wash());
+        ui_colors::gold_bright()
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, 3.0, ui_colors::hover());
+        ui_colors::ink()
+    } else {
+        ui_colors::ink_muted()
+    };
     let c = rect.center();
     let d = 3.5_f32;
     let stroke = egui::Stroke::new(1.4, color);
@@ -100,7 +123,7 @@ impl StrataAppState {
             return 0.0;
         }
         let text_w = |s: &str, sz: f32| -> f32 {
-            ui.fonts(|f| f.layout_no_wrap(s.to_owned(), FontId::proportional(sz), Color32::BLACK).size().x)
+            ui.fonts(|f| f.layout_no_wrap(s.to_owned(), FontId::proportional(sz), ui_colors::ink()).size().x)
         };
         let mut w = 18.0;
         if jobs.len() == 1 {
@@ -162,7 +185,7 @@ impl StrataAppState {
         if self.download_jobs.len() == 1 {
             let job = self.download_jobs.jobs()[0].clone();
             let jt = gauge_job_text(&job, now, max_title_chars);
-            let color = if jt.warning { tok(self.theme.warn) } else { Color32::from_rgb(55, 54, 50) };
+            let color = bar_job_color(&job, jt.warning);
             let mut lbl_resp = ui.add(egui::Button::new(RichText::new(&jt.bar_label).size(11.5).color(color)).frame(false));
             if let Some(tip) = &jt.tooltip {
                 lbl_resp = lbl_resp.on_hover_text(tip);
@@ -176,8 +199,8 @@ impl StrataAppState {
                     GAUGE_BAR_WIDTH,
                     job_fraction(&job),
                     now,
-                    tok(self.theme.border),
-                    tok(self.theme.accent),
+                    ui_colors::border_strong(),
+                    ui_colors::gold_bright(),
                 );
                 if let Some(tip) = &jt.tooltip {
                     bar_resp = bar_resp.on_hover_text(tip);
@@ -187,18 +210,13 @@ impl StrataAppState {
 
                 if let Some(pct) = &jt.percent_text {
                     let pct_resp = ui.add(
-                        egui::Button::new(RichText::new(pct).size(11.0).color(Color32::from_rgb(75, 74, 70))).frame(false),
+                        egui::Button::new(RichText::new(pct).size(11.0).color(ui_colors::ink_muted())).frame(false),
                     );
                     toggled |= pct_resp.clicked();
                     gauge_rect = gauge_rect.union(pct_resp.rect);
                 }
 
-                let cancel_col = if job.is_cancel_requested() {
-                    tok(self.theme.ink_disabled)
-                } else {
-                    Color32::from_rgb(94, 93, 89)
-                };
-                let cancel_resp = paint_cancel_x(ui, cancel_col, tok(self.theme.hover));
+                let cancel_resp = paint_cancel_x(ui, job.is_cancel_requested());
                 gauge_rect = gauge_rect.union(cancel_resp.rect);
                 if cancel_resp.clicked() {
                     let _ = self.download_jobs.request_cancel(job.id);
@@ -207,7 +225,7 @@ impl StrataAppState {
         } else if let Some(summary) = gauge_multi_summary(self.download_jobs.jobs()) {
             let unfin = self.download_jobs.jobs().iter().find(|j| j.is_unfinished()).cloned();
             let mut sum_resp = ui.add(
-                egui::Button::new(multi_summary_job(&summary, tok(self.theme.warn))).frame(false),
+                egui::Button::new(multi_summary_job(&summary)).frame(false),
             );
             if let Some(unfin) = unfin {
                 let jt = gauge_job_text(&unfin, now, max_title_chars);
@@ -222,15 +240,15 @@ impl StrataAppState {
                     GAUGE_BAR_WIDTH,
                     job_fraction(&unfin),
                     now,
-                    tok(self.theme.border),
-                    tok(self.theme.accent),
+                    ui_colors::border_strong(),
+                    ui_colors::gold_bright(),
                 );
                 toggled |= bar_resp.clicked();
                 gauge_rect = gauge_rect.union(bar_resp.rect);
 
                 if let Some(pct) = &jt.percent_text {
                     let pct_resp = ui.add(
-                        egui::Button::new(RichText::new(pct).size(11.0).color(Color32::from_rgb(75, 74, 70))).frame(false),
+                        egui::Button::new(RichText::new(pct).size(11.0).color(ui_colors::ink_muted())).frame(false),
                     );
                     toggled |= pct_resp.clicked();
                     gauge_rect = gauge_rect.union(pct_resp.rect);
@@ -248,7 +266,7 @@ impl StrataAppState {
                 .unwrap_or(&self.download_jobs.jobs()[0])
                 .clone();
             let jt = gauge_job_text(&pick, now, max_title_chars);
-            let color = if jt.warning { tok(self.theme.warn) } else { Color32::from_rgb(55, 54, 50) };
+            let color = bar_job_color(&pick, jt.warning);
             let mut lbl_resp = ui.add(egui::Button::new(RichText::new(&jt.bar_label).size(11.5).color(color)).frame(false));
             if let Some(tip) = &jt.tooltip {
                 lbl_resp = lbl_resp.on_hover_text(tip);
