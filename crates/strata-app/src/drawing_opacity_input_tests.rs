@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32, Event, PointerButton, Pos2, Rect, Shape, Vec2}
 
 use crate::app_state::picture_layers::PictureLayer;
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::left_layer_panel::LayerTreeEntry;
 use strata_types::schema::{DomainLayerKey, LegendGroup};
 
@@ -56,11 +57,13 @@ fn paint(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) -> e
 }
 
 fn card_and_host(output: &egui::FullOutput) -> (Rect, Rect) {
+    let surf = ui_colors::surface();
+    let card_fill = Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246);
     let card = output
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == Color32::from_rgba_unmultiplied(252, 251, 247, 248) => Some(r.rect),
+            Shape::Rect(r) if r.fill == card_fill => Some(r.rect),
             _ => None,
         })
         .expect("drawing opacity card");
@@ -68,7 +71,7 @@ fn card_and_host(output: &egui::FullOutput) -> (Rect, Rect) {
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == Color32::from_rgb(245, 243, 236) => Some(r.rect),
+            Shape::Rect(r) if r.fill == ui_colors::abyss() => Some(r.rect),
             _ => None,
         })
         .expect("drawing desk");

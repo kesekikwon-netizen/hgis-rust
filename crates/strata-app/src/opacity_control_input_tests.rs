@@ -163,7 +163,7 @@ fn slider_focus_outline_is_visible_and_click_focus_does_not_add_tab_stops() {
     assert!(
         out.shapes
             .iter()
-            .any(|s| matches!(&s.shape,Shape::Rect(r) if card.contains_rect(r.rect) && r.rect.contains(Pos2::new(card.left()+135.0,card.top()+40.0)) && r.stroke.color==Color32::from_rgb(181,87,58))),
+            .any(|s| matches!(&s.shape,Shape::Rect(r) if card.contains_rect(r.rect) && r.rect.contains(Pos2::new(card.left()+135.0,card.top()+40.0)) && r.stroke.color==ui_colors::gold_bright())),
         "focused slider lacks visible outline"
     );
     key(&mut h, Key::Tab);

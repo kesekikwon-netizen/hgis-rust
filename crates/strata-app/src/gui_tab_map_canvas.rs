@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_map_hud::MapToolFlags;
 
@@ -45,19 +46,20 @@ impl StrataAppState {
                 self.modals.trench_length.label_ko()
             };
             egui::Frame::NONE
-                .fill(Color32::from_rgb(225, 240, 218))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(145, 195, 138)))
+                .fill(ui_colors::ok_bg())
+                .stroke(Stroke::new(1.0, ui_colors::ok()))
                 .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let _ = ui.small_button("II");
-                        ui.colored_label(Color32::from_rgb(22, 138, 42), "✔");
+                        ui.colored_label(ui_colors::ok(), "✔");
                         ui.label(
                             egui::RichText::new(format!(
                                 "시굴격자: {shape_lbl} 시굴격자 {trench_cnt}개 · 총 {trench_area:.2}m² · 조사구역의 {ratio_pct:.1}% (시굴 기준 10%)"
                             ))
                             .size(12.0)
-                            .strong(),
+                            .strong()
+                            .color(ui_colors::ink()),
                         );
                     });
                 });

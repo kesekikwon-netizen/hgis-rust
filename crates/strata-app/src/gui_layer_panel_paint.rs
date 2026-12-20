@@ -1,6 +1,8 @@
 //! 레이어 한 줄에 쓰는 체크상자·기호 견본을 그린다.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+
+use crate::gui_theme_fonts::ui_colors;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SwatchKind {
     CadastralOutline,
@@ -17,35 +19,47 @@ pub(crate) enum SwatchKind {
 pub(crate) fn paint_checkbox_state(p: &egui::Painter, center: Pos2, check_state: u8) {
     let r = Rect::from_center_size(center, Vec2::new(13.0, 13.0));
     if check_state == 2 {
-        p.rect_filled(r, 2.5, Color32::from_rgb(28, 28, 26));
+        p.rect(
+            r,
+            2.5,
+            ui_colors::gold_solid(),
+            Stroke::new(1.0, ui_colors::gold_bright()),
+            egui::StrokeKind::Inside,
+        );
         let c = r.center();
         p.line_segment(
             [
                 Pos2::new(c.x - 3.2, c.y + 0.2),
                 Pos2::new(c.x - 0.8, c.y + 2.8),
             ],
-            Stroke::new(1.7, Color32::WHITE),
+            Stroke::new(1.7, ui_colors::gold_ink()),
         );
         p.line_segment(
             [
                 Pos2::new(c.x - 0.8, c.y + 2.8),
                 Pos2::new(c.x + 3.6, c.y - 2.6),
             ],
-            Stroke::new(1.7, Color32::WHITE),
+            Stroke::new(1.7, ui_colors::gold_ink()),
         );
     } else if check_state == 1 {
-        p.rect_filled(r, 2.5, Color32::from_rgb(88, 86, 80));
+        p.rect(
+            r,
+            2.5,
+            ui_colors::gold_wash(),
+            Stroke::new(1.2, ui_colors::gold_bright()),
+            egui::StrokeKind::Inside,
+        );
         let c = r.center();
         p.line_segment(
             [Pos2::new(c.x - 3.5, c.y), Pos2::new(c.x + 3.5, c.y)],
-            Stroke::new(2.0, Color32::WHITE),
+            Stroke::new(2.0, ui_colors::gold_bright()),
         );
     } else {
-        p.rect_filled(r, 2.5, Color32::WHITE);
+        p.rect_filled(r, 2.5, ui_colors::tile());
         p.rect_stroke(
             r,
             2.5,
-            Stroke::new(1.2, Color32::from_rgb(135, 133, 126)),
+            Stroke::new(1.2, ui_colors::border_hover()),
             egui::StrokeKind::Middle,
         );
     }
@@ -149,7 +163,7 @@ fn paint_framed_domain_swatch(p: &egui::Painter, center: Pos2, kind: SwatchKind)
 #[must_use]
 pub(crate) fn off_context_caption_ink(base: Color32, off_context: bool) -> Color32 {
     if off_context {
-        crate::gui_theme_fonts::ui_colors::ink_muted()
+        ui_colors::ink_muted()
     } else {
         base
     }

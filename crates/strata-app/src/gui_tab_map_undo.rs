@@ -4,6 +4,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 fn paint_curved_arrow(p: &egui::Painter, c: Pos2, dir: f32, col: Color32, width: f32) {
     let s = Stroke::new(width, col);
@@ -22,50 +23,34 @@ fn paint_floating_arrow_button(
     hovered: bool,
     pressed: bool,
 ) {
-    if hovered || pressed {
+    let c = rect.center();
+    if pressed {
         let box_r = rect.shrink(1.0);
-        let fill = if pressed {
-            Color32::from_rgba_unmultiplied(232, 229, 220, 240)
-        } else {
-            Color32::from_rgba_unmultiplied(250, 249, 245, 236)
-        };
-        p.rect_filled(
-            box_r.translate(Vec2::new(0.0, 1.5)),
-            6.0,
-            Color32::from_black_alpha(22),
-        );
-        p.rect_filled(box_r, 6.0, fill);
-        p.rect_stroke(
+        p.rect(
             box_r,
-            6.0,
-            Stroke::new(1.0, Color32::from_rgb(176, 172, 162)),
+            ui_colors::RADIUS_CTRL,
+            ui_colors::gold_wash(),
+            Stroke::new(1.5, ui_colors::gold_bright()),
             egui::StrokeKind::Inside,
         );
-    }
-    let lift_dy = if hovered && !pressed {
-        -1.3
-    } else if pressed {
-        0.5
+        paint_curved_arrow(p, c + Vec2::new(0.0, 0.5), dir, ui_colors::gold_bright(), 1.7);
+    } else if hovered {
+        let box_r = rect.shrink(1.0);
+        p.rect(
+            box_r,
+            ui_colors::RADIUS_CTRL,
+            ui_colors::hover(),
+            Stroke::new(1.0, ui_colors::border_hover()),
+            egui::StrokeKind::Inside,
+        );
+        paint_curved_arrow(p, c + Vec2::new(0.0, -1.0), dir, ui_colors::ink(), 1.7);
     } else {
-        -0.3
-    };
-    let c = rect.center();
-    // Soft ambient + crisp drop shadow for floating depth over both map tiles and light canvas.
-    paint_curved_arrow(
-        p,
-        c + Vec2::new(0.0, 2.0),
-        dir,
-        Color32::from_rgba_unmultiplied(28, 26, 22, 34),
-        2.6,
-    );
-    paint_curved_arrow(
-        p,
-        c + Vec2::new(0.0, 1.0),
-        dir,
-        Color32::from_rgba_unmultiplied(28, 26, 22, 52),
-        1.9,
-    );
-    paint_curved_arrow(p, c + Vec2::new(0.0, lift_dy), dir, Color32::from_rgb(45, 44, 40), 1.6);
+        // Idle stays borderless (`gui_ribbon_ui_polish_tests.rs:155`): dark casing keeps 19.5:1
+        // contrast on white map canvas while the bright core stays legible on dark satellite tiles.
+        let idle_c = c + Vec2::new(0.0, -0.3);
+        paint_curved_arrow(p, idle_c, dir, ui_colors::abyss(), 3.6);
+        paint_curved_arrow(p, idle_c, dir, ui_colors::ink(), 1.6);
+    }
 }
 
 /// `KaDrawGuideBand.cpp:55-69` — `[↶]` · `[↷]` 정사각형 아이콘 버튼 쌍 (68×34, 실제 undo/redo 호출)

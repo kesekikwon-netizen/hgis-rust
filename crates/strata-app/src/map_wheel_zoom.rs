@@ -45,8 +45,8 @@ impl StrataAppState {
     /// Returns why the map canvas must ignore wheel zoom while covered by C++-equivalent modals or popups.
     ///
     /// Ignores the wheel ONLY for C++ `exec()` modals, popup menus, and `ka_region_address_popup`.
-    /// Leaves the wheel active alongside the 9 non-modal C++ windows (`KaTopographicBrowser.cpp:121`,
-    /// `KaHeritageBrowser.cpp:205`, `KaDownloadUi.cpp:40`, `KaDemClassDialog.cpp`, `KaReferenceStatusDialog.cpp`,
+    /// Leaves the wheel active alongside the 8 non-modal C++ windows (`KaHeritageBrowser.cpp:205`,
+    /// `KaDownloadUi.cpp:40`, `KaDemClassDialog.cpp`, `KaReferenceStatusDialog.cpp`,
     /// `KaTrenchDialog.cpp`, `KaTopographicImportDialog.cpp`, `KaCadImportNotice.cpp`),
     /// `ka_download_gauge_popup`, and egui-memory-only ComboBox/popup widgets.
     #[must_use]

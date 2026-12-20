@@ -3,10 +3,11 @@
 //! 원래 3,077줄 한 파일이던 것을 300줄 규칙(마스터플랜 Chapter 07)에 맞춰 나눴다.
 //! 기존 호출 경로 `crate::dialogs_download_print::render_download_and_print_dialogs` 는 그대로다.
 
-use eframe::egui::{self, Color32};
+use eframe::egui::{self, Stroke};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) use crate::dlg_cad_import_notice::render_cad_import_notice;
 pub(crate) use crate::dlg_cadastral_download::render_cadastral_download;
@@ -18,14 +19,28 @@ pub(crate) use crate::dlg_survey_contour::render_survey_contour;
 pub(crate) use crate::dlg_topographic_import::render_topographic_import;
 pub(crate) use crate::dlg_trench_generator::render_trench_generator;
 
-/// C++ `KaDownloadUi::configure` 1:1 — 베이지 헤더 배너(`#EFECE4`)
+/// C++ `KaDownloadUi::configure` 1:1 — Ash-Gold download header banner.
 pub(crate) fn render_ka_download_header(ui: &mut egui::Ui, title: &str, subtitle: &str, min_w: f32) {
-    egui::Frame::NONE.fill(Color32::from_rgb(239, 236, 228)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
-        ui.set_min_width(min_w);
-        ui.label(egui::RichText::new(title).size(19.0).strong());
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(subtitle).size(13.5).color(Color32::from_rgb(80, 79, 74)));
-    });
+    egui::Frame::NONE
+        .fill(ui_colors::surface())
+        .stroke(Stroke::new(1.0, ui_colors::border()))
+        .corner_radius(ui_colors::RADIUS_CARD)
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.set_min_width(min_w);
+            ui.label(
+                egui::RichText::new(title)
+                    .size(19.0)
+                    .strong()
+                    .color(ui_colors::ink()),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(subtitle)
+                    .size(13.5)
+                    .color(ui_colors::ink_muted()),
+            );
+        });
     ui.add_space(10.0);
 }
 
