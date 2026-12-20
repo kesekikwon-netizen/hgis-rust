@@ -130,7 +130,9 @@ fn valid(source: i32, enter: bool, misses: bool) {
     finish(&mut h, enter);
     h.save(&format!("split-crs-{source}-{enter}-{misses}-valid"));
     assert!(h.app.draw_sketch.points.is_empty(), "admitted split line must be consumed even when it crosses nothing");
-    assert_eq!(h.app.home_map.splitting.as_deref(), Some("feature_poly"));
+    // target/cpp-ref/src/app/MainWindowEditing.cpp:794-795 & KaCaptureMapTool.cpp:403-408,451-455:
+    // m_isSplittingPolygon is cleared once the split line is accepted.
+    assert!(h.app.home_map.splitting.is_none());
     if misses {
         assert_eq!(records(&h), before);
         assert!(!h.app.is_dirty && h.app.undo_tables.is_empty());
