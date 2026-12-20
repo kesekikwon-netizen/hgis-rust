@@ -45,7 +45,7 @@ impl StrataAppState {
         if ui.available_width() < 1240.0 || ctx.screen_rect().height() < 600.0 || !captions_fit {
             self.paint_compact_ribbon(ui);
             self.paint_ribbon_sub_toolbar(ctx, ui);
-            self.paint_ribbon_tab_bar(ctx, ui);
+            self.paint_ribbon_tab_bar_row(ctx, ui);
             self.render_region_locator_popup(ctx);
             return;
         }
@@ -95,7 +95,7 @@ impl StrataAppState {
         self.paint_ribbon_groups(ui, &frame, ribbon_h);
         self.paint_ribbon_app_bar(ui, &frame);
         self.paint_ribbon_sub_toolbar(ctx, ui);
-        self.paint_ribbon_tab_bar(ctx, ui);
+        self.paint_ribbon_tab_bar_row(ctx, ui);
         self.render_region_locator_popup(ctx);
     }
 
@@ -141,22 +141,20 @@ impl StrataAppState {
                     || super::gui_ribbon_draw::deferred_ribbon_tooltip(label).is_some()
                     || super::gui_ribbon_draw::map_tab_only_ribbon_tooltip(label, self.active_tab).is_some();
                 let highlight_save = label == "저장" && dirty_save;
-                let dark_active = (label == "선택" && self.active_tool == MapToolKind::Select)
+                // MainWindowOverlay.cpp:245-247,669-673 — unified active state for checkable/tool chips.
+                let active = (label == "선택" && self.active_tool == MapToolKind::Select)
                     || (label == "측거" && self.active_tool == MapToolKind::Measure)
                     || (label == "그리기" && (self.active_tool == MapToolKind::Measure || (self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Draw)))
                     || (label == "버퍼" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Buffer)
-                    || (label == "정합" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Align);
-                // MainWindowOverlay.cpp:245-247 — the checkable 「지형」 button follows the layer's check mark.
-                let dark_active = dark_active
+                    || (label == "정합" && self.ribbon.sub_toolbar_visible && self.ribbon.sub_mode == SubToolsMode::Align)
                     || (label == "지형" && self.reference_tile_layer_shown(&crate::ref_tile_layers::TERRAIN_MAP))
                     || (label == "옛 지도" && self.old_map_shown())
-                    // MainWindowOverlay.cpp:669-673 syncThematicButtons: the checkable map buttons.
                     || (label == "토양" && self.reference_map_shown(&crate::ref_vector::map::SOIL))
                     || (label == "지질" && self.reference_map_shown(&crate::ref_vector::map::GEOLOGY))
-                    || (label == "수계" && self.reference_map_shown(&crate::ref_vector::map::RIVER));
-                let warm_active = label == "DEM" && !is_home && self.dem_shown();
+                    || (label == "수계" && self.reference_map_shown(&crate::ref_vector::map::RIVER))
+                    || (label == "DEM" && !is_home && self.dem_shown());
                 let mut chip_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect));
-                let (chip_clicked, chip_secondary) = self.draw_ribbon_chip(&mut chip_ui, label, muted, highlight_save, dark_active, warm_active);
+                let (chip_clicked, chip_secondary) = self.draw_ribbon_chip_state(&mut chip_ui, label, muted, highlight_save, active);
                 if chip_clicked {
                     if label == "더보기" || label == "옛 지도" {
                         self.open_ribbon_context_menu(label, btn_rect);

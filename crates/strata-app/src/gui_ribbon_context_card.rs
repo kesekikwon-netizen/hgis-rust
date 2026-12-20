@@ -41,16 +41,22 @@ pub(super) fn context_card(ui: &mut egui::Ui, origin: Rect, desired_width: f32, 
     });
     let x = origin.center().x.clamp(card.left() + 18.0, card.right() - 18.0);
     let tip = Pos2::new(x, card.top() - 8.0);
-    let a = Pos2::new(x - 8.0, card.top() + edge.width);
-    let b = Pos2::new(x + 8.0, card.top() + edge.width);
-    ui.painter().add(egui::Shape::convex_polygon(vec![tip, b, a], fill, Stroke::NONE));
-    ui.painter().line_segment([a, tip], edge);
-    ui.painter().line_segment([tip, b], edge);
+    let base_fill_y = card.top() + edge.width;
+    let base_stroke_y = card.top() + edge.width * 0.5;
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![tip, Pos2::new(x + 8.0, base_fill_y), Pos2::new(x - 8.0, base_fill_y)],
+        fill,
+        Stroke::NONE,
+    ));
+    ui.painter().add(egui::Shape::line(
+        vec![Pos2::new(x - 8.0, base_stroke_y), tip, Pos2::new(x + 8.0, base_stroke_y)],
+        edge,
+    ));
     ui.add_space(8.0);
 }
 
 pub(super) fn tool_button(label: &str) -> egui::Button<'_> {
-    egui::Button::new(label).min_size(Vec2::new(0.0, CONTROL_HEIGHT)).corner_radius(8)
+    egui::Button::new(label).min_size(Vec2::new(0.0, CONTROL_HEIGHT)).corner_radius(ui_colors::RADIUS_CARD)
 }
 
 pub(crate) fn context_tool_id(icon: &str) -> egui::Id {

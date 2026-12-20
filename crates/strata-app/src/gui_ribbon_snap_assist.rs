@@ -1,9 +1,10 @@
 //! 「자석」 옆 ▾ 자석 보조 메뉴 — C++ addDrawSketchButtons 의 assistMenu(KaDrawSketchTools.cpp:42-90).
 //! `gui_ribbon_subtoolbar.rs` 에 있던 펼침 메뉴를 그리기 줄 파일을 나누며 그대로 옮겼다.
 
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Pos2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 impl StrataAppState {
     /// ▾ 를 눌러 연 자석 보조 메뉴(단추 바로 아래).
@@ -16,9 +17,9 @@ impl StrataAppState {
             .fixed_pos(popup_pos)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style())
-                    .fill(Color32::from_rgb(252, 251, 247))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
+                ui_colors::active_window_frame(ui.style())
+                    .fill(ui_colors::surface())
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.set_min_width(188.0);

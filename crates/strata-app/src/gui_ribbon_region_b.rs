@@ -2,9 +2,10 @@
 //!
 //! `gui_ribbon_region` 에서 300줄을 지키려고 나눴다. 본문은 원문 그대로다.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_ribbon_consts::{
     REGION_BOTTOM_HINT, REGION_LOT_HINT, REGION_LOT_PLACEHOLDER,
@@ -27,6 +28,7 @@ impl StrataAppState {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(460.0)
+                .frame(ui_colors::active_window_frame(&ctx.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
                 .show(ctx, |ui| {
                     ui.label(format!(
                         "검색 결과 {}건 — 이동할 위치를 선택하세요",
@@ -50,18 +52,10 @@ impl StrataAppState {
                         });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        let ok_btn = egui::Button::new(
-                            egui::RichText::new("확인").color(Color32::WHITE).strong(),
-                        )
-                        .fill(Color32::from_rgb(181, 87, 58))
-                        .min_size(Vec2::new(72.0, 28.0));
-                        if ui.add(ok_btn).clicked() {
+                        if add_primary_gold_button(ui, "확인", ui_colors::TYPE_BODY, Vec2::new(72.0, 28.0)).clicked() {
                             confirm_idx = Some(self.ribbon.app_bar.selected_hit_idx);
                         }
-                        if ui
-                            .add(egui::Button::new("취소").min_size(Vec2::new(72.0, 28.0)))
-                            .clicked()
-                        {
+                        if ui.add(egui::Button::new("취소").min_size(Vec2::new(72.0, 28.0))).clicked() {
                             close_results = true;
                         }
                     });
@@ -87,16 +81,12 @@ impl StrataAppState {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(380.0)
+                .frame(ui_colors::active_window_frame(&ctx.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
                 .show(ctx, |ui| {
                     ui.label(&err_msg);
                     ui.add_space(10.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let ok_btn = egui::Button::new(
-                            egui::RichText::new("확인").color(Color32::WHITE).strong(),
-                        )
-                        .fill(Color32::from_rgb(181, 87, 58))
-                        .min_size(Vec2::new(72.0, 28.0));
-                        if ui.add(ok_btn).clicked() {
+                        if add_primary_gold_button(ui, "확인", ui_colors::TYPE_BODY, Vec2::new(72.0, 28.0)).clicked() {
                             close_err = true;
                         }
                     });
@@ -138,10 +128,9 @@ impl StrataAppState {
                 .order(egui::Order::Foreground)
                 .fixed_pos(popup_pos)
                 .show(ctx, |ui| {
-                    egui::Frame::NONE
-                        .fill(Color32::WHITE)
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-                        .corner_radius(10.0)
+                    ui_colors::active_window_frame(ui.style())
+                        .fill(ui_colors::surface())
+                        .corner_radius(ui_colors::RADIUS_MODAL)
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.set_max_width(popup_w);
@@ -149,9 +138,9 @@ impl StrataAppState {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     egui::RichText::new(&canon_sido)
-                                        .size(13.0)
+                                        .size(ui_colors::TYPE_BODY)
                                         .strong()
-                                        .color(Color32::from_rgb(140, 54, 22)),
+                                        .color(ui_colors::gold_bright()),
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -245,28 +234,12 @@ impl StrataAppState {
                                     run_search = true;
                                 }
 
-                                let find_btn = egui::Button::new(
-                                    egui::RichText::new("찾기")
-                                        .color(Color32::WHITE)
-                                        .strong()
-                                        .size(12.5),
-                                )
-                                .fill(Color32::from_rgb(181, 87, 58))
-                                .corner_radius(6.0)
-                                .min_size(Vec2::new(56.0, 28.0));
-                                if ui.add(find_btn).clicked() {
+                                if add_primary_gold_button(ui, "찾기", 12.5, Vec2::new(56.0, 28.0)).clicked() {
                                     run_search = true;
                                 }
-
-                                let cancel_btn = egui::Button::new(
-                                    egui::RichText::new("취소")
-                                        .color(Color32::from_rgb(35, 35, 32))
-                                        .size(12.5),
-                                )
-                                .fill(Color32::WHITE)
-                                .stroke(Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-                                .corner_radius(6.0)
-                                .min_size(Vec2::new(54.0, 28.0));
+                                let cancel_btn = egui::Button::new(egui::RichText::new("취소").size(12.5))
+                                    .corner_radius(ui_colors::RADIUS_CTRL)
+                                    .min_size(Vec2::new(54.0, 28.0));
                                 if ui.add(cancel_btn).clicked() {
                                     close_popup = true;
                                 }
@@ -276,7 +249,7 @@ impl StrataAppState {
                             ui.label(
                                 egui::RichText::new(REGION_BOTTOM_HINT)
                                     .size(11.5)
-                                    .color(Color32::from_rgb(94, 93, 89)),
+                                    .color(ui_colors::ink_muted()),
                             );
                         });
                 });
@@ -289,4 +262,26 @@ impl StrataAppState {
             }
         }
     }
+}
+
+fn add_primary_gold_button(ui: &mut egui::Ui, label: &str, size: f32, min_size: Vec2) -> egui::Response {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for (v, fill, sw) in [
+            (&mut w.inactive, ui_colors::gold_solid(), 1.0),
+            (&mut w.hovered, ui_colors::gold_hover(), 1.0),
+            (&mut w.active, ui_colors::gold_deep(), 1.5),
+        ] {
+            v.bg_fill = fill;
+            v.weak_bg_fill = fill;
+            v.bg_stroke = Stroke::new(sw, ui_colors::gold_bright());
+            v.fg_stroke = Stroke::new(1.0, ui_colors::gold_ink());
+        }
+        ui.add(
+            egui::Button::new(egui::RichText::new(label).color(ui_colors::gold_ink()).strong().size(size))
+                .corner_radius(ui_colors::RADIUS_CTRL)
+                .min_size(min_size),
+        )
+    })
+    .inner
 }

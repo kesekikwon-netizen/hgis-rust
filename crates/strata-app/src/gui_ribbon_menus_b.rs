@@ -1,7 +1,8 @@
-//! 리본 우클릭 팝업 메뉴(뒷부분) — 더보기·바깥 클릭 닫기.
+//! 리본 우클릭 팝업 메뉴(뒷부분) — 더보기·화면/소리 설정 팝업·바깥 클릭 닫기.
 
-use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2};
 
+use super::gui_ribbon_menus_a::{menu_popup_frame, paint_popup_menu_row};
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
 use crate::gui_theme_fonts::ui_colors;
@@ -46,6 +47,7 @@ impl StrataAppState {
         anchor: Pos2,
         old_map_rect: Option<egui::Rect>,
     ) {
+        let mut display_sound_just_opened = false;
         // ── 더보기 (MainWindowRibbon.cpp:628-710 — 불러오기·배경 / 화면 / 계정과 키 / 상태와 정보)
         if self.ribbon.more_menu_open {
             let mut picked: Option<&'static str> = None;
@@ -53,12 +55,7 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
-                .frame(
-                    ui_colors::active_window_frame(&ctx.style())
-                        .fill(ui_colors::surface())
-                        .corner_radius(ui_colors::RADIUS_CTRL)
-                        .inner_margin(egui::Margin::symmetric(8, 8)),
-                )
+                .frame(menu_popup_frame(ctx))
                 .show(ctx, |ui| {
                     ui.set_min_width(236.0);
                     ui.label(
@@ -123,9 +120,12 @@ impl StrataAppState {
                 });
             if let Some(item) = picked {
                 self.ribbon.more_menu_open = false;
+                let was_open = self.theme_menu_open;
                 self.apply_more_menu_item(item);
+                display_sound_just_opened = !was_open && self.theme_menu_open;
             }
         }
+        self.render_display_sound_popup(ctx, anchor, display_sound_just_opened);
         extract::render_dialog(self, ctx);
         hygiene::render_dialog(self, ctx);
         csv_gcp::render_dialog(self, ctx);
@@ -156,6 +156,67 @@ impl StrataAppState {
             self.ribbon.topo_menu_open = false;
             self.ribbon.old_map_menu_open = false;
             self.ribbon.more_menu_open = false;
+        }
+    }
+
+    /// Display & Sound settings popup (`ka_theme_menu_popup`) opened via More menu
+    /// (「화면·소리 설정 (큰 글씨·효과음)…」, `Strata_잿빛_황금_단일테마_전환_계획서.md` §1.2, §4 THEME-2).
+    pub(super) fn render_display_sound_popup(
+        &mut self,
+        ctx: &egui::Context,
+        anchor: Pos2,
+        just_opened: bool,
+    ) {
+        if !self.theme_menu_open {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let pos = Pos2::new(
+            anchor.x.clamp(screen.left() + 8.0, (screen.right() - 224.0).max(screen.left() + 8.0)),
+            anchor.y.clamp(screen.top() + 8.0, (screen.bottom() - 160.0).max(screen.top() + 8.0)),
+        );
+        let id = egui::Id::new("ka_theme_menu_popup");
+        let area = egui::Area::new(id)
+            .kind(egui::UiKind::Modal)
+            .sense(egui::Sense::hover())
+            .fixed_pos(pos)
+            .order(egui::Order::Foreground);
+        let shown = egui::Modal::new(id)
+            .area(area)
+            .backdrop_color(Color32::TRANSPARENT)
+            .frame(menu_popup_frame(ctx).inner_margin(egui::Margin::symmetric(10, 8)))
+            .show(ctx, |ui| {
+                ui.set_min_width(198.0);
+                if ui.checkbox(&mut self.display_options.large_text, "큰 글씨 (1.15배)").changed() {
+                    self.large_font_mode = self.display_options.large_text;
+                    ctx.set_zoom_factor(if self.large_font_mode { 1.15 } else { 1.0 });
+                }
+                ui.separator();
+                for sl in strata_types::theme_display::SoundLevel::ALL {
+                    let changed = ui
+                        .radio_value(&mut self.display_options.sound_level, sl, sl.label_ko())
+                        .changed();
+                    if changed && self.snap.is_none() {
+                        if let Some(rust_ini) = self
+                            .settings_ini
+                            .as_deref()
+                            .and_then(crate::user_settings::rust_settings_ini_from_shared)
+                        {
+                            crate::rust_settings::save_sound_level(
+                                &rust_ini,
+                                self.display_options.sound_level,
+                            );
+                        }
+                    }
+                }
+                ui.min_rect().expand2(egui::vec2(12.0, 10.0))
+            });
+        let outside_click = ctx.input(|i| {
+            (i.pointer.any_pressed() || i.pointer.any_click())
+                && i.pointer.interact_pos().is_some_and(|p| !shown.inner.contains(p))
+        });
+        if !just_opened && (shown.should_close() || outside_click) {
+            self.theme_menu_open = false;
         }
     }
 
@@ -201,39 +262,7 @@ impl StrataAppState {
 }
 
 fn paint_more_row(ui: &mut egui::Ui, row: &MoreRow) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(232.0, 22.0), egui::Sense::click());
-    let pressed = response.is_pointer_button_down_on();
-    let hovered = response.hovered();
-    let (fill, fg) = if pressed {
-        (ui_colors::gold_wash(), ui_colors::gold_bright())
-    } else if hovered {
-        (ui_colors::hover(), ui_colors::ink())
-    } else {
-        (Color32::TRANSPARENT, ui_colors::ink())
-    };
-    if fill != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, ui_colors::RADIUS_MARK, fill);
-    }
-    if pressed {
-        ui.painter().rect_stroke(
-            rect,
-            ui_colors::RADIUS_MARK,
-            Stroke::new(1.0, ui_colors::gold_bright()),
-            egui::StrokeKind::Inside,
-        );
-    }
-    ui.painter().text(
-        Pos2::new(rect.left() + 8.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        row.label,
-        egui::FontId::proportional(ui_colors::TYPE_LABEL),
-        fg,
-    );
-    let response = match row.tip {
-        Some(tip) => response.on_hover_text(tip),
-        None => response,
-    };
-    response.clicked()
+    paint_popup_menu_row(ui, 232.0, 22.0, ui_colors::TYPE_LABEL, row.label, true, row.tip)
 }
 
 #[cfg(test)]

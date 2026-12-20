@@ -1,7 +1,7 @@
 //! Studio tab geometry, target/cpp-ref/src/app/KaSurveyBadge.cpp:32-62; owner monitor-layout correction.
 use crate::app_state::{MainTab, StrataAppState};
 use crate::gui_theme_fonts::ui_colors;
-use crate::ribbon_icons::paint_lucide_icon;
+use crate::svg_path_paint::paint_svg_icon;
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
 impl StrataAppState {
@@ -12,7 +12,7 @@ impl StrataAppState {
             let (tr, resp) = ui.allocate_exact_size(Vec2::new(if compact { 52.0 } else { 64.0 }, tabbar_h - 4.0), egui::Sense::click());
             let fg = tab_fg(sel, resp.hovered(), resp.is_pointer_button_down_on());
             let tp = ui.painter_at(tr);
-            paint_lucide_icon(&tp, Rect::from_center_size(Pos2::new(tr.left() + 12.0, tr.center().y), Vec2::splat(ui_colors::ICON_TAB)), icon_id, fg);
+            let _ = paint_svg_icon(&tp, Rect::from_center_size(Pos2::new(tr.left() + 12.0, tr.center().y), Vec2::splat(ui_colors::ICON_TAB)), icon_id, fg);
             tp.text(Pos2::new(tr.left() + 28.0, tr.center().y), egui::Align2::LEFT_CENTER, txt, egui::FontId::proportional(ui_colors::TYPE_BODY), fg);
             if sel {
                 tp.rect_filled(Rect::from_min_max(Pos2::new(tr.left(), tr.bottom() - 2.5), tr.max), 0.0, ui_colors::gold_solid());
@@ -38,7 +38,7 @@ impl StrataAppState {
                 let (tr, resp) = ui.allocate_exact_size(Vec2::new(width, tabbar_h - 4.0), egui::Sense::click());
                 let fg = tab_fg(sel, resp.hovered(), resp.is_pointer_button_down_on());
                 let tp = ui.painter_at(tr);
-                paint_lucide_icon(&tp, Rect::from_center_size(Pos2::new(tr.left() + 12.0, tr.center().y), Vec2::splat(ui_colors::ICON_TAB)), icon_id, fg);
+                let _ = paint_svg_icon(&tp, Rect::from_center_size(Pos2::new(tr.left() + 12.0, tr.center().y), Vec2::splat(ui_colors::ICON_TAB)), icon_id, fg);
                 tp.text(Pos2::new(tr.left() + 28.0, tr.center().y), egui::Align2::LEFT_CENTER, lbl, egui::FontId::proportional(ui_colors::TYPE_BODY), fg);
                 let close_rect = Rect::from_min_max(Pos2::new(tr.right() - 18.0, tr.top()), tr.max);
                 let close_hovered = resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| close_rect.contains(p));

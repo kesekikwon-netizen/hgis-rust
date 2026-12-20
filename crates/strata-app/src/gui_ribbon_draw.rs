@@ -51,6 +51,7 @@ fn paint_floating_ribbon_icon(
 }
 
 impl StrataAppState {
+    #[cfg(test)]
     pub(crate) fn draw_ribbon_chip(
         &self,
         ui: &mut egui::Ui,
@@ -59,6 +60,17 @@ impl StrataAppState {
         highlight_save: bool,
         dark_active: bool,
         warm_active: bool,
+    ) -> (bool, bool) {
+        self.draw_ribbon_chip_state(ui, label, muted, highlight_save, dark_active || warm_active)
+    }
+
+    pub(crate) fn draw_ribbon_chip_state(
+        &self,
+        ui: &mut egui::Ui,
+        label: &str,
+        muted: bool,
+        highlight_save: bool,
+        active: bool,
     ) -> (bool, bool) {
         let target_rect = ui.max_rect();
         let (_, resp) = ui.allocate_exact_size(target_rect.size(), egui::Sense::click());
@@ -74,7 +86,7 @@ impl StrataAppState {
         let is_hovered =
             resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_none_or(|pos| rect.contains(pos));
         let is_pressed = resp.is_pointer_button_down_on();
-        let is_active = !muted && (highlight_save || dark_active || warm_active);
+        let is_active = !muted && (highlight_save || active);
         let icon_rect = if is_pressed {
             icon_box.translate(Vec2::new(0.0, 0.8))
         } else {
@@ -106,7 +118,8 @@ impl StrataAppState {
             // Flat dark ink (`gold_ink` #111114) on gold tile: WCAG AAA 8.44:1, never white.
             paint_ribbon_icon(&p, icon_rect, label, ui_colors::gold_ink());
             if highlight_save {
-                let dot_pos = Pos2::new(icon_rect.right() - 5.5, icon_rect.top() + 5.5);
+                let inset = (corner * 0.55).max(5.5) + 1.5;
+                let dot_pos = Pos2::new(icon_rect.right() - inset, icon_rect.top() + inset);
                 p.circle_filled(dot_pos, 4.2, ui_colors::chrome());
                 p.circle_filled(dot_pos, 2.8, ui_colors::gold_bright());
             }

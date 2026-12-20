@@ -1,7 +1,7 @@
 //! Popup above the status bar listing every download job and full stop reasons
 //! (`docs/RUST_PLAN.md` §2.8; slim bar precedent in `target/cpp-ref/src/app/KaProgressPlate.cpp:15-24`).
 
-use eframe::egui::{self, Align, Color32, FontId, Layout, Pos2, Rect, RichText};
+use eframe::egui::{self, Align, FontId, Layout, Pos2, Rect, RichText};
 
 use crate::app_state::StrataAppState;
 use crate::download_gauge::{job_fraction, paint_cancel_x, paint_slim_bar, POPUP_BAR_WIDTH};
@@ -9,10 +9,7 @@ use crate::download_jobs::{DownloadJob, DownloadJobState};
 use crate::gui_theme_fonts::ui_colors;
 use crate::status_bar_text::{gauge_job_text, GaugeMultiSummary};
 
-pub(super) fn multi_summary_job(
-    summary: &GaugeMultiSummary,
-    warn_color: Color32,
-) -> egui::text::LayoutJob {
+pub(super) fn multi_summary_job(summary: &GaugeMultiSummary) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let font_id = FontId::proportional(11.5);
     if let Some(pre) = &summary.normal_prefix {
@@ -30,7 +27,7 @@ pub(super) fn multi_summary_job(
         job.append(
             warn,
             0.0,
-            egui::TextFormat { font_id, color: warn_color, ..Default::default() },
+            egui::TextFormat { font_id, color: ui_colors::warn(), ..Default::default() },
         );
     }
     job
@@ -92,12 +89,12 @@ impl StrataAppState {
                                 match &job.state {
                                     DownloadJobState::Stopped { reason, .. } => {
                                         let col = if jt.warning { ui_colors::warn() } else { ui_colors::ink() };
-                                        ui.horizontal(|ui| {
-                                            ui.colored_label(col, RichText::new(&jt.full_label).size(11.5).strong());
-                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                if ui.add(egui::Button::new(RichText::new("닫기").size(11.0))).clicked() {
-                                                    dismiss_ids.push(job.id);
-                                                }
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if ui.add(egui::Button::new(RichText::new("닫기").size(11.0))).clicked() {
+                                                dismiss_ids.push(job.id);
+                                            }
+                                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                                ui.add(egui::Label::new(RichText::new(&jt.full_label).size(11.5).strong().color(col)).truncate());
                                             });
                                         });
                                         if !reason.trim().is_empty() {
@@ -119,12 +116,7 @@ impl StrataAppState {
                                             }
                                             let _ = lbl;
                                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                let cancel_col = if job.is_cancel_requested() {
-                                                    ui_colors::ink_disabled()
-                                                } else {
-                                                    ui_colors::ink_muted()
-                                                };
-                                                if paint_cancel_x(ui, cancel_col, ui_colors::hover()).clicked() {
+                                                if paint_cancel_x(ui, job.is_cancel_requested()).clicked() {
                                                     cancel_ids.push(job.id);
                                                 }
                                                 if let Some(pct) = &jt.percent_text {

@@ -88,11 +88,20 @@ pub(super) fn paint_slim_bar(
 }
 
 /// Paints a crisp 7x7 diagonal `✕` button (`menu_popup.rs:30-40`: Korean UI font lacks U+2715).
-pub(super) fn paint_cancel_x(ui: &mut egui::Ui, color: Color32, hover_fill: Color32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, 3.0, hover_fill);
-    }
+pub(super) fn paint_cancel_x(ui: &mut egui::Ui, cancel_requested: bool) -> egui::Response {
+    let sense = if cancel_requested { Sense::hover() } else { Sense::click() };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), sense);
+    let color = if cancel_requested {
+        ui_colors::ink_disabled()
+    } else if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 3.0, ui_colors::gold_wash());
+        ui_colors::gold_bright()
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, 3.0, ui_colors::hover());
+        ui_colors::ink()
+    } else {
+        ui_colors::ink_muted()
+    };
     let c = rect.center();
     let d = 3.5_f32;
     let stroke = egui::Stroke::new(1.4, color);
@@ -207,12 +216,7 @@ impl StrataAppState {
                     gauge_rect = gauge_rect.union(pct_resp.rect);
                 }
 
-                let cancel_col = if job.is_cancel_requested() {
-                    ui_colors::ink_disabled()
-                } else {
-                    ui_colors::ink_muted()
-                };
-                let cancel_resp = paint_cancel_x(ui, cancel_col, ui_colors::hover());
+                let cancel_resp = paint_cancel_x(ui, job.is_cancel_requested());
                 gauge_rect = gauge_rect.union(cancel_resp.rect);
                 if cancel_resp.clicked() {
                     let _ = self.download_jobs.request_cancel(job.id);
@@ -221,7 +225,7 @@ impl StrataAppState {
         } else if let Some(summary) = gauge_multi_summary(self.download_jobs.jobs()) {
             let unfin = self.download_jobs.jobs().iter().find(|j| j.is_unfinished()).cloned();
             let mut sum_resp = ui.add(
-                egui::Button::new(multi_summary_job(&summary, ui_colors::warn())).frame(false),
+                egui::Button::new(multi_summary_job(&summary)).frame(false),
             );
             if let Some(unfin) = unfin {
                 let jt = gauge_job_text(&unfin, now, max_title_chars);

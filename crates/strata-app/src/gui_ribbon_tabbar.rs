@@ -8,8 +8,17 @@ use crate::gui_theme_fonts::ui_colors;
 use super::gui_ribbon_consts::UX_VIEW_TAB_BAR_HEIGHT;
 
 impl StrataAppState {
-    /// 탭바 한 줄.
+    /// Standalone tab-bar test entrypoint (keeps `rust_settings` and `ui_responsive` tests driving the real popup).
+    #[cfg(test)]
     pub(crate) fn paint_ribbon_tab_bar(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        self.paint_ribbon_tab_bar_row(ctx, ui);
+        if self.theme_menu_open {
+            self.render_display_sound_popup(ctx, self.ribbon.context_menu_anchor, false);
+        }
+    }
+
+    /// 탭바 한 줄 (production path; `ka_theme_menu_popup` is owned by `render_ribbon_context_menus_b`).
+    pub(super) fn paint_ribbon_tab_bar_row(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let tabbar_h = if ui.available_width() < 1240.0 || ctx.pixels_per_point() > 1.2 { 34.0 } else { UX_VIEW_TAB_BAR_HEIGHT };
         let (tabbar_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), tabbar_h), egui::Sense::hover());
         {
@@ -38,47 +47,6 @@ impl StrataAppState {
                 });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                // Display & Sound settings popup opened via More menu (「화면·소리 설정 (큰 글씨·효과음)…」).
-                // Preserves large-text accessibility and SoundLevel radios while locking the single Ash-Gold theme
-                // (`Strata_잿빛_황금_단일테마_전환_계획서.md` §1.2, §4 THEME-2; keeps `paper_look = true`).
-                let mut theme_popup_rect: Option<egui::Rect> = None;
-                if self.theme_menu_open {
-                    let popup_pos = Pos2::new((tabbar_rect.right() - 220.0).max(16.0), tabbar_rect.bottom() + 4.0);
-                    let area_resp = egui::Area::new(ui.id().with("ka_theme_menu_popup")).fixed_pos(popup_pos).order(egui::Order::Foreground).show(ctx, |ui| {
-                        ui_colors::active_window_frame(ui.style())
-                            .fill(ui_colors::surface())
-                            .corner_radius(ui_colors::RADIUS_CTRL)
-                            .inner_margin(egui::Margin::symmetric(10, 8))
-                            .show(ui, |ui| {
-                                ui.set_min_width(198.0);
-                                if ui.checkbox(&mut self.display_options.large_text, "큰 글씨 (1.15배)").changed() {
-                                    self.large_font_mode = self.display_options.large_text;
-                                    ctx.set_zoom_factor(if self.large_font_mode { 1.15 } else { 1.0 });
-                                }
-                                ui.separator();
-                                for sl in strata_types::theme_display::SoundLevel::ALL {
-                                    let changed = ui.radio_value(&mut self.display_options.sound_level, sl, sl.label_ko()).changed();
-                                    if changed && self.snap.is_none() {
-                                        if let Some(rust_ini) = self.settings_ini.as_deref().and_then(crate::user_settings::rust_settings_ini_from_shared) {
-                                            crate::rust_settings::save_sound_level(&rust_ini, self.display_options.sound_level);
-                                        }
-                                    }
-                                }
-                            });
-                    });
-                    theme_popup_rect = Some(area_resp.response.rect);
-                }
-                // KaThemeOptions.cpp — QMenu closes on Escape or outside click.
-                if self.theme_menu_open {
-                    let close = ctx.input(|i| {
-                        i.key_pressed(egui::Key::Escape)
-                            || ((i.pointer.any_pressed() || i.pointer.any_click())
-                                && i.pointer.interact_pos().is_some_and(|p| theme_popup_rect.is_some_and(|r| !r.contains(p))))
-                    });
-                    if close {
-                        self.theme_menu_open = false;
-                    }
-                }
                 // KaSurveyBadge.cpp:32-62 — 조사 파일이 열려 있을 때만 「<파일 이름> 저장됨」(새 모양).
                 if let Some(name) = survey_name.filter(|_| !compact) {
                     if self.is_dirty {

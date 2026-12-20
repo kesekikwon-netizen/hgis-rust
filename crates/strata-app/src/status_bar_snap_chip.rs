@@ -7,20 +7,6 @@ use crate::app_state::StrataAppState;
 use crate::gui_theme_fonts::ui_colors;
 
 impl StrataAppState {
-    /// Applies Ash-Gold resting (`tile` + `border_strong`), hover, and active chip visuals to a status-bar UI.
-    pub(crate) fn apply_status_chip_visuals(ui: &mut egui::Ui) {
-        let w = &mut ui.visuals_mut().widgets;
-        for (v, fill, sw, sc) in [
-            (&mut w.inactive, ui_colors::tile(), 1.0, ui_colors::border_strong()),
-            (&mut w.hovered, ui_colors::hover(), 1.0, ui_colors::gold_bright()),
-            (&mut w.active, ui_colors::gold_wash(), 1.5, ui_colors::gold_bright()),
-        ] {
-            v.bg_fill = fill;
-            v.weak_bg_fill = fill;
-            v.bg_stroke = Stroke::new(sw, sc);
-        }
-    }
-
     /// Toggle snapping state and synchronize marker cleanup + status message
     /// (`KaSnapSettingsWidget.cpp`, `KaStatusBar.cpp:144-150`).
     pub(crate) fn toggle_snap_enabled(&mut self) {
@@ -38,15 +24,10 @@ impl StrataAppState {
     /// Status bar snap chip (`KaStatusBar.cpp:48-52,144-150`): Accent when on, Neutral when off, clickable toggle.
     pub(crate) fn render_status_snap_chip(&mut self, ui: &mut egui::Ui) {
         let on = self.home_map.cad.snap_enabled;
-        let (label, rest_fill, rest_stroke, ink) = if on {
-            ("자석 켬", ui_colors::gold_wash(), ui_colors::gold_solid(), ui_colors::gold_bright())
-        } else {
-            ("자석 끔", ui_colors::tile(), ui_colors::border_strong(), ui_colors::ink_muted())
-        };
         let text = if on {
-            egui::RichText::new(label).size(11.5).strong().color(ink)
+            egui::RichText::new("자석 켬").size(11.5).strong().color(ui_colors::gold_bright())
         } else {
-            egui::RichText::new(label).size(11.5).color(ink)
+            egui::RichText::new("자석 끔").size(11.5)
         };
         let btn = egui::Button::new(text)
             .frame(true)
@@ -55,15 +36,22 @@ impl StrataAppState {
         let resp = ui
             .push_id(egui::Id::new("ka_status_snap_chip_scope"), |ui| {
                 let w = &mut ui.visuals_mut().widgets;
-                let hover_fill = if on { ui_colors::gold_wash() } else { ui_colors::hover() };
-                for (v, fill, sw, sc) in [
-                    (&mut w.inactive, rest_fill, 1.0, rest_stroke),
-                    (&mut w.hovered, hover_fill, 1.0, ui_colors::gold_bright()),
-                    (&mut w.active, ui_colors::gold_wash(), 1.5, ui_colors::gold_bright()),
-                ] {
-                    v.bg_fill = fill;
-                    v.weak_bg_fill = fill;
-                    v.bg_stroke = Stroke::new(sw, sc);
+                if on {
+                    for (v, sw, sc) in [
+                        (&mut w.inactive, 1.0, ui_colors::gold_solid()),
+                        (&mut w.hovered, 1.0, ui_colors::gold_bright()),
+                        (&mut w.active, 1.5, ui_colors::gold_bright()),
+                    ] {
+                        v.bg_fill = ui_colors::gold_wash();
+                        v.weak_bg_fill = ui_colors::gold_wash();
+                        v.bg_stroke = Stroke::new(sw, sc);
+                    }
+                } else {
+                    // Inherit global Ash-Gold surface/border (`tile`/`border_strong` -> `hover`/`border_hover` -> `gold_wash`/`gold_bright`)
+                    // while brightening off-state text on hover/press.
+                    w.inactive.fg_stroke.color = ui_colors::ink_muted();
+                    w.hovered.fg_stroke.color = ui_colors::ink();
+                    w.active.fg_stroke.color = ui_colors::gold_bright();
                 }
                 let r = ui.add(btn);
                 // Stable deterministic id for headless UI tests and accessibility

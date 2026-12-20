@@ -3,6 +3,7 @@
 use eframe::egui;
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon::SubToolsMode;
 
 use super::gui_ribbon_context_card::{context_card, tool_button};
@@ -26,7 +27,7 @@ impl StrataAppState {
                 context_card(ui, origin, width, |ui| {
                     match self.ribbon.sub_mode {
                         SubToolsMode::Buffer => {
-                            ui.label(egui::RichText::new("주변유적경계 ›").size(12.5).strong());
+                            ui.label(egui::RichText::new("주변유적경계 ›").size(12.5).strong().color(ui_colors::gold_bright()));
                             // MainWindowRibbon.cpp:798-801 runSiteBuffer500·1000 — 열어 둔 조사 면으로 경계를 (다시) 그린다.
                             if ui.add(tool_button("500m")).clicked() {
                                 self.run_site_buffer(500);
@@ -50,7 +51,7 @@ impl StrataAppState {
                             // MainWindowAlign.cpp:716-797 showSubToolsAlign — C++ 항목은
                             // 이동(:724) · 점 지우기(:726) · 되돌리기(:730) ·
                             // 맞추기 저장(:745) · 닫기(:793) 다섯 개뿐이다.
-                            ui.add(egui::Label::new(egui::RichText::new(ALIGN_SUBTOOLBAR_CAPTION).size(12.5).strong()).selectable(false));
+                            ui.add(egui::Label::new(egui::RichText::new(ALIGN_SUBTOOLBAR_CAPTION).size(12.5).strong().color(ui_colors::gold_bright())).selectable(false));
                             if ui.add(tool_button(ALIGN_SUBTOOLBAR_ITEMS[0])).clicked() {
                                 // MainWindowAlign.cpp:627-703 applyAlignMove
                                 match self.apply_align_move() {

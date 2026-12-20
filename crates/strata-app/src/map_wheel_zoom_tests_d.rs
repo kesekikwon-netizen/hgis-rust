@@ -231,6 +231,11 @@ fn d4_popups_close_on_outside_click_and_escape() {
     press_escape(&mut app, &ctx);
     assert!(!app.theme_menu_open, "Escape must close ka_theme_menu_popup");
 
+    let _ = open_display_sound_popup(&mut app, &ctx);
+    app.toggle_map_focus();
+    assert!(!app.theme_menu_open, "toggle_map_focus must clear theme_menu_open");
+    app.toggle_map_focus();
+
     // 3) ka_status_scale_popup: button toggles; click inside keeps open; outside click closes; Escape closes.
     let (mut app, ctx) = new_map_app();
     let shapes = run_frame(&mut app, &ctx, vec![]);

@@ -216,15 +216,11 @@ fn display_sound_popup_exposes_large_text_and_three_sound_choices_without_theme_
 
     for _ in 0..2 {
         let _ = run_pass(&ctx, Vec::new(), |ctx| {
-            egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-                app.paint_ribbon_tab_bar(ctx, ui);
-            });
+            app.render_ribbon_context_menus(ctx);
         });
     }
     let out = run_pass(&ctx, Vec::new(), |ctx| {
-        egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-            app.paint_ribbon_tab_bar(ctx, ui);
-        });
+        app.render_ribbon_context_menus(ctx);
     });
 
     let mut labels = Vec::new();
@@ -260,9 +256,7 @@ fn display_sound_popup_exposes_large_text_and_three_sound_choices_without_theme_
     let click_at = off_pos.expect("소리 끔 position in popup");
     for ev in [press_events(click_at), release_events(click_at)] {
         let _ = run_pass(&ctx, ev, |ctx| {
-            egui::TopBottomPanel::top("tabbar_test").show(ctx, |ui| {
-                app.paint_ribbon_tab_bar(ctx, ui);
-            });
+            app.render_ribbon_context_menus(ctx);
         });
     }
     assert_eq!(app.display_options.sound_level, SoundLevel::Off);

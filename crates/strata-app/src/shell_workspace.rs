@@ -138,7 +138,6 @@ impl StrataAppState {
 
     fn render_status_right_cluster(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 6.0;
-        Self::apply_status_chip_visuals(ui);
         let compact = ctx.screen_rect().width() < 1100.0;
         // target/cpp-ref/src/app/KaStatusBar.cpp:58-64,121-160; owner-requested narrow-screen overflow menu.
         if compact {
