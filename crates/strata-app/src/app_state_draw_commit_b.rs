@@ -62,6 +62,28 @@ impl StrataAppState {
                     self.show_status_message("이전 상태로 되돌렸습니다.".to_owned());
                     return;
                 }
+                crate::app_state_layer_remove::UndoStep::LayerAdded(key) => {
+                    // target/cpp-ref/src/app/MainWindowUndo.cpp:394-402.
+                    if self.edit_layer_key.as_deref() == Some(key.as_str()) {
+                        self.stop_capture_tool();
+                        self.edit_layer_key = None;
+                    }
+                    if self.home_map.selected_shape.as_ref().is_some_and(|(t, _)| *t == key) {
+                        self.home_map.selected_shape = None;
+                        self.home_map.also_selected.clear();
+                    }
+                    if let Some(pos) = self.left_layers.entries.iter().position(|e| e.layer_key == key) {
+                        let removed = self.left_layers.entries.remove(pos);
+                        if self.right_inspector.selected_layer_key.as_deref() == Some(removed.label_ko.as_str()) {
+                            self.right_inspector.selected_layer_key = None;
+                        }
+                    }
+                    self.survey_tables.retain(|t| t.table != key);
+                    self.drop_card_if_gone();
+                    self.is_dirty = true;
+                    self.show_status_message("이전 상태로 되돌렸습니다.".to_owned());
+                    return;
+                }
             };
             let undone = self.survey_tables.iter_mut().find(|t| t.table == key).is_some_and(|t| t.layer.undo());
             if undone {

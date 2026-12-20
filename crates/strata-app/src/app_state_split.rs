@@ -172,3 +172,6 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "app_state_split_tests.rs"]
 mod tests;
+
+#[path = "section_split.rs"]
+mod section_split;

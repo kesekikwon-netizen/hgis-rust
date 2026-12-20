@@ -117,6 +117,8 @@ impl StrataAppState {
     }
 
     pub(crate) fn render_map_context_menu(&mut self, ctx: &egui::Context) {
+        self.render_section_split_dialog(ctx);
+        self.render_select_context_menu(ctx);
         let shown_id = egui::Id::new("ka_map_menu_shown_at");
         if !self.map_context_menu_open {
             ctx.data_mut(|d| d.remove::<[f32; 2]>(shown_id));
@@ -125,11 +127,30 @@ impl StrataAppState {
         }
         let fresh = ctx.data(|d| d.get_temp::<[f32; 2]>(shown_id)) != Some(self.map_context_menu_pos);
         if fresh {
-            if self.active_tool == MapToolKind::Select && self.home_map.selected_feature_idx.is_some() {
-                self.map_context_menu_open = false;
-                return;
-            }
             self.map_context_menu_world = self.home_map.cursor_world_xy;
+            // target/cpp-ref/src/app/KaFeatureSelectTool.cpp:276-288:
+            // use the select context menu when feature(s) are selected or under the right click;
+            // fall back to the map context menu when nothing is selected or under the click.
+            if self.active_tool == MapToolKind::Select {
+                let mut all = self.all_selected();
+                if all.is_empty() {
+                    if let Some(hit) = self.pick_at_work_xy(self.map_context_menu_world).into_iter().next() {
+                        self.home_map.selected_shape = Some(hit);
+                        all = self.all_selected();
+                    }
+                }
+                if !all.is_empty() {
+                    let items = self.build_select_context_menu(self.map_context_menu_world);
+                    self.map_context_menu_open = false;
+                    ctx.data_mut(|d| d.remove::<[f32; 2]>(shown_id));
+                    if items.is_empty() {
+                        self.show_status_message("점 위에서 우클릭하면 점삭제, 선 위에서 우클릭하면 점추가입니다.");
+                    } else {
+                        self.store_select_context_menu(ctx, self.map_context_menu_pos, items);
+                    }
+                    return;
+                }
+            }
             // pickAtScreen(MainWindowContextMenus.cpp:123) — 도형선택과 같은 FeaturePick 의 첫 도형.
             self.home_map.menu_hit = self.pick_at_work_xy(self.map_context_menu_world).into_iter().next();
             self.map_menu_sub_open = false;
@@ -239,3 +260,6 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "gui_tab_map_context_tests.rs"]
 mod tests;
+
+#[path = "select_context_menu.rs"]
+mod select_context_menu;
