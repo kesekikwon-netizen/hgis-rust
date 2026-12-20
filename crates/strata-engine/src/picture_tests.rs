@@ -66,8 +66,8 @@ fn a_world_file_places_a_picture_and_none_leaves_it_unplaced() {
     assert_eq!(picture_info(&png).unwrap().transform, None);
 }
 
-/// The whole picture at its size is its pixels, opaque; at half its size the pixel under the middle of each
-/// shown pixel (GDAL's nearest neighbour, as QGIS draws a raster by default).
+/// The whole picture at its size is its pixels, opaque; at half its size each 2×2 block is averaged
+/// (`GRIORA_Average`, `GeorefPixelWindow.cpp:36-41`) so thin scanned ink lines remain visible.
 #[test]
 fn a_window_is_read_at_the_size_it_is_shown_at() {
     let dir = tempfile::tempdir().unwrap();
@@ -76,7 +76,9 @@ fn a_window_is_read_at_the_size_it_is_shown_at() {
     let want: Vec<u8> = PIXELS.iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect();
     assert_eq!(whole, want);
     let half = read_picture(&tif, [0, 0, 4, 2], [2, 1]).unwrap();
-    assert_eq!(half, [128, 128, 128, 255, 255, 255, 255, 255]);
+    // Left 2×2: avg([255,0,0],[0,255,0],[0,0,0],[128,128,128]) = [96, 96, 32];
+    // Right 2×2: avg([0,0,255],[255,255,255],[255,255,0],[255,255,255]) = [191, 191, 191].
+    assert_eq!(half, [96, 96, 32, 255, 191, 191, 191, 255]);
     let corner = read_picture(&tif, [2, 1, 2, 1], [2, 1]).unwrap();
     assert_eq!(corner, [255, 255, 0, 255, 255, 255, 255, 255]);
 }
@@ -115,4 +117,64 @@ fn corrupt_prj_sidecar_falls_back_to_none_epsg() {
     let info = picture_info(&jpg).expect("corrupt .prj must fall back cleanly");
     assert_eq!(info.epsg, None);
     assert!(info.transform.is_some());
+}
+
+/// C++ `GeorefPixelWindow.cpp:36-41`: downsampling uses `GRIORA_Average` so thin 1px black
+/// ink lines on white scan paper stay visible instead of dropping out under nearest-neighbour.
+#[test]
+fn downsampling_preserves_thin_one_pixel_black_line_via_average() {
+    let dir = tempfile::tempdir().unwrap();
+    let mem = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u8, _>("", 8, 8, 3)
+        .unwrap();
+    // 8x8 white page with a 1px vertical black line along col 0.
+    // Under NearestNeighbour 8x8 -> 2x2 samples cols 2 and 6 (both white -> line vanishes).
+    // Under Average left half averages (0 + 3*255)/4 = 191.25 -> 191 (tolerance +-1 for rounding).
+    let mut band_data = vec![255_u8; 64];
+    for row in 0..8 {
+        band_data[row * 8] = 0;
+    }
+    for band in 1..=3 {
+        mem.rasterband(band)
+            .unwrap()
+            .write((0, 0), (8, 8), &mut Buffer::new((8, 8), band_data.clone()))
+            .unwrap();
+    }
+    let tif = copy_as(&mem, "GTiff", &dir.path().join("thin_ink.tif"));
+    let down = read_picture(&tif, [0, 0, 8, 8], [2, 2]).unwrap();
+    // Left pixels (col 0 of 2x2) must retain the darkened ink line (~191), right pixels stay white (255).
+    assert!(
+        down[0] <= 195 && down[1] <= 195 && down[2] <= 195,
+        "thin 1px black line vanished under downsampling: top-left pixel = {:?}",
+        &down[0..4]
+    );
+    assert_eq!(&down[4..8], &[255, 255, 255, 255], "white half must remain pure white");
+}
+
+/// C++ `GeorefPixelWindow.cpp:36-41`: palette-indexed bands cannot be averaged because
+/// intermediate index numbers point to unrelated colours; they must remain nearest-neighbour.
+#[test]
+fn palette_indexed_raster_downsampling_stays_nearest_neighbour() {
+    let dir = tempfile::tempdir().unwrap();
+    let mem = DriverManager::get_driver_by_name("MEM")
+        .unwrap()
+        .create_with_band_type::<u8, _>("", 4, 4, 1)
+        .unwrap();
+    let mut table = gdal::raster::ColorTable::default();
+    table.set_color_entry(0, &gdal::raster::ColorEntry::rgba(255, 0, 0, 255));
+    table.set_color_entry(1, &gdal::raster::ColorEntry::rgba(0, 255, 0, 255));
+    table.set_color_entry(2, &gdal::raster::ColorEntry::rgba(0, 0, 255, 255));
+    mem.rasterband(1).unwrap().set_color_table(&table);
+    let indices = [vec![0_u8; 8], vec![2_u8; 8]].concat();
+    mem.rasterband(1)
+        .unwrap()
+        .write((0, 0), (4, 4), &mut Buffer::new((4, 4), indices))
+        .unwrap();
+    let tif = copy_as(&mem, "GTiff", &dir.path().join("palette.tif"));
+    let down = read_picture(&tif, [0, 0, 4, 4], [1, 1]).unwrap();
+    assert!(
+        down == [255, 0, 0, 255] || down == [0, 0, 255, 255],
+        "palette index must not average 0 and 2 into index 1 (green): got {down:?}"
+    );
 }

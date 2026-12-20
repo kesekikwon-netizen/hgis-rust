@@ -69,20 +69,31 @@ pub fn picture_info(path: &Path) -> Result<PictureInfo, EngineError> {
     Ok(PictureInfo { width, height, bands, transform: dataset.geo_transform().ok(), epsg })
 }
 
-/// The pixels of `window` (`[col, row, cols, rows]` of the file) read at `size` (`[width, height]`), nearest
-/// neighbour as QGIS draws a raster by default: straight RGBA, rows from the top.
+/// The pixels of `window` (`[col, row, cols, rows]` of the file) read at `size` (`[width, height]`).
+/// Downsampling non-palette rasters uses `GRIORA_Average` (`target/cpp-ref/src/core/GeorefPixelWindow.cpp:36-41`)
+/// so thin scanned ink lines do not vanish; 1:1, upsampled, and palette-indexed reads stay nearest-neighbour.
+/// Straight RGBA, rows from the top.
 ///
 /// # Errors
 /// GDAL cannot open the file or read the window.
 pub fn read_picture(path: &Path, window: [usize; 4], size: [usize; 2]) -> Result<Vec<u8>, EngineError> {
     let dataset = Dataset::open(path).map_err(|e| named(path, &e))?;
     let offset = (isize::try_from(window[0]).map_err(|e| named(path, &e))?, isize::try_from(window[1]).map_err(|e| named(path, &e))?);
+    let bands = dataset.raster_count();
+    let has_palette = bands > 0
+        && bands < 3
+        && dataset.rasterband(1).ok().is_some_and(|b| b.color_table().is_some());
+    let downsampling = size[0] < window[2] || size[1] < window[3];
+    let resample = if !has_palette && downsampling {
+        ResampleAlg::Average
+    } else {
+        ResampleAlg::NearestNeighbour
+    };
     let read = |index: usize| -> Result<Vec<u8>, EngineError> {
         let band = dataset.rasterband(index).map_err(|e| named(path, &e))?;
-        let buffer = band.read_as::<u8>(offset, (window[2], window[3]), (size[0], size[1]), Some(ResampleAlg::NearestNeighbour)).map_err(|e| named(path, &e))?;
+        let buffer = band.read_as::<u8>(offset, (window[2], window[3]), (size[0], size[1]), Some(resample)).map_err(|e| named(path, &e))?;
         Ok(buffer.into_shape_and_vec().1)
     };
-    let bands = dataset.raster_count();
     let mut rgba = vec![255_u8; size[0] * size[1] * 4];
     if bands >= 3 {
         let (red, green, blue) = (read(1)?, read(2)?, read(3)?);

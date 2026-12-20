@@ -2,30 +2,27 @@
 //! a photo, a GeoTIFF. Each is a row of 주변·참조 (`markReferenceLayer`, :2904), drawn where its world file or its
 //! GeoTIFF says (a turned picture too), read through GDAL at the size it is shown at (strata-engine picture.rs). A
 //! picture without coordinates waits for 맞추기 with its row unchecked (`setAlignPending`, :2892-2895, :2910-2913);
-//! the paper white of a GeoTIFF is see-through (`knockOutRasterPaper`, BasemapOps.cpp:193-215).
+//! paper scans render ink-only over aerial/cadastral maps (`GeorefService.cpp:526-610`).
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
-use eframe::egui::TextureHandle;
 use strata_engine::{picture_info, PictureInfo};
 use strata_types::crs::CrsCode;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
 use crate::left_layer_panel::LayerTreeEntry;
-use read::{PictureFailure, Reading};
+use read::PictureCache;
 
 /// The beginning of a picture row's `layer_key`.
 pub(crate) const PICTURE_PREFIX: &str = "picture:";
 /// The longest side of what is read for one view (a texture of this size is some 64 MB).
 const MOST_SIDE: usize = 4096;
-/// A colour within this of 255 in red, green and blue is paper (`TransparentThreeValuePixel(255, 255, 255, 0.0, 16,
-/// 16, 16)`, BasemapOps.cpp:211).
-const PAPER: u8 = 255 - 16;
 
 /// The words of a picture without coordinates (MainWindow.cpp:2916-2917).
 pub(crate) const UNREFERENCED: &str = "좌표 없는 그림입니다. 더보기 → 맞추기로 지적 위에 올리세요.";
+
+pub(crate) use pixels::knock_out_paper;
 
 /// The part of the picture a view needs: `window` is `[col, row, cols, rows]` of the file, read at `size`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,31 +42,31 @@ pub(crate) struct PictureLayer {
     pub(crate) source_epsg: Option<u32>,
     /// Without coordinates: it waits for 맞추기.
     pub(crate) align_pending: bool,
-    /// A GeoTIFF of three bands or more: its paper white is see-through.
+    /// A GeoTIFF of three bands or more: its paper white is see-through in offscreen GeoTIFF export.
     pub(crate) knock_out_white: bool,
     /// `QgsBrightnessContrastFilter` sample offset, −255..255, 0 is the file (`BasemapOps.cpp:2316-2329`).
     pub(crate) brightness: i32,
     /// How many times the shown picture was dropped or replaced (`KaDrawingStudio.cpp:1211` `invalidateCache`).
     pub(crate) cache_epoch: u32,
-    shown: Option<(Wanted, TextureHandle)>,
-    shown_brightness: i32,
-    reading: Option<Reading>,
-    read_gen: u64,
-    pending_brightness_at: Option<Instant>,
-    failed: Option<PictureFailure>,
-    spawn_count: u32,
+    cache: PictureCache,
 }
 
 impl PictureLayer {
     pub(crate) fn clear_picture_cache(&mut self) {
-        self.shown = None;
-        self.reading = None;
-        self.pending_brightness_at = None;
+        self.cache.clear();
         self.retry_read();
-        self.read_gen = self.read_gen.saturating_add(1);
         self.cache_epoch = self.cache_epoch.saturating_add(1);
     }
-    pub(crate) fn new(key: String, file: PathBuf, info: &PictureInfo, transform: [f64; 6], source_epsg: Option<u32>, align_pending: bool, knock_out_white: bool) -> Self {
+
+    pub(crate) fn new(
+        key: String,
+        file: PathBuf,
+        info: &PictureInfo,
+        transform: [f64; 6],
+        source_epsg: Option<u32>,
+        align_pending: bool,
+        knock_out_white: bool,
+    ) -> Self {
         Self {
             key,
             file,
@@ -80,18 +77,13 @@ impl PictureLayer {
             knock_out_white,
             brightness: 0,
             cache_epoch: 0,
-            shown: None,
-            shown_brightness: 0,
-            reading: None,
-            read_gen: 0,
-            pending_brightness_at: None,
-            failed: None,
-            spawn_count: 0,
+            cache: PictureCache::default(),
         }
     }
+
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Option<Wanted> {
-        self.shown.as_ref().map(|(wanted, _)| *wanted)
+        self.cache.shown.as_ref().map(|s| s.want)
     }
 }
 
@@ -117,13 +109,7 @@ impl Clone for PictureLayers {
                 knock_out_white: l.knock_out_white,
                 brightness: l.brightness,
                 cache_epoch: 0,
-                shown: None,
-                shown_brightness: l.brightness,
-                reading: None,
-                read_gen: 0,
-                pending_brightness_at: None,
-                failed: None,
-                spawn_count: 0,
+                cache: PictureCache::default(),
             })
             .collect();
         Self { layers }
@@ -172,11 +158,14 @@ pub(crate) fn looks_unreferenced(info: &PictureInfo) -> bool {
     ((max_x - min_x) - w).abs() < 2.0 && ((max_y - min_y) - h).abs() < 2.0 && min_x < w + 10.0 && min_y < h + 10.0
 }
 
-/// The paper white of a picture made see-through.
-pub(crate) fn knock_out_paper(rgba: &mut [u8]) {
-    for pixel in rgba.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[0] >= PAPER && p[1] >= PAPER && p[2] >= PAPER) {
-        pixel[3] = 0;
-    }
+/// C++ `MainWindow::applyAlignMove` (`MainWindowAlign.cpp:653-664`): a picture row stacks above
+/// basemap, satellite, cadastral, and reference rows so it is never buried under opaque tiles.
+fn is_underlay_row(entry: &LayerTreeEntry) -> bool {
+    matches!(
+        entry.group,
+        LegendGroup::ReferenceMap | LegendGroup::Basemap | LegendGroup::Cadastral
+    ) || entry.label_ko.contains("위성")
+        || entry.label_ko.contains("지적")
 }
 
 /// The layer of a picture file; with whether it has no coordinates. `None` when GDAL cannot open it.
@@ -193,9 +182,9 @@ pub(crate) fn picture_layer_of(path: &Path, key: String, work_epsg: u32) -> Opti
 }
 
 impl StrataAppState {
-    /// `addRasterFromPath` (MainWindow.cpp:2884-2937): the row of a picture at the top of 주변·참조, unchecked while it
-    /// waits for 맞추기; the map goes to a GeoTIFF on the work map. The title and the words it leaves on the status
-    /// line; `None` when GDAL cannot open the file.
+    /// `addRasterFromPath` (MainWindow.cpp:2884-2937): the row of a picture above basemap/cadastral, unchecked
+    /// while it waits for 맞추기; the map goes to a GeoTIFF on the work map. The title and the words it leaves on
+    /// the status line; `None` when GDAL cannot open the file.
     pub(crate) fn add_raster_from_path(&mut self, path: &Path) -> Option<(String, String)> {
         let work_epsg = CrsCode::from(self.work_crs).epsg_number();
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -215,30 +204,37 @@ impl StrataAppState {
         Some((title, words))
     }
 
-    /// The layer and its row at the top of 주변·참조, checked unless the picture waits for 맞추기.
+    /// Places or re-stacks the picture row above basemap/cadastral (`MainWindowAlign.cpp:653-664`),
+    /// checked unless the picture waits for 맞추기.
     pub(crate) fn put_picture_row(&mut self, layer: PictureLayer, title: &str) {
         let (key, waiting) = (layer.key.clone(), layer.align_pending);
         self.pictures.layers.retain(|l| l.key != key);
         self.pictures.layers.push(layer);
-        if !self.left_layers.entries.iter().any(|e| e.layer_key == key) {
-            let entries = &self.left_layers.entries;
-            let at = entries
-                .iter()
-                .position(|e| matches!(e.group, LegendGroup::ReferenceMap | LegendGroup::Basemap))
-                .unwrap_or(entries.len());
-            let row = LayerTreeEntry {
-                layer_key: key,
-                label_ko: title.to_owned(),
-                group: LegendGroup::ReferenceMap,
-                visible: !waiting,
-                opacity: 1.0,
-                brightness: 0.0,
-                read_only: true,
-                snap_enabled: false,
-                feature_count: 0,
-            };
-            self.left_layers.entries.insert(at, row);
-        }
+        let kept = self
+            .left_layers
+            .entries
+            .iter()
+            .position(|e| e.layer_key == key)
+            .map(|idx| self.left_layers.entries.remove(idx));
+        let (opacity, brightness) = kept.map_or((1.0, 0.0), |old| (old.opacity, old.brightness));
+        let at = self
+            .left_layers
+            .entries
+            .iter()
+            .position(is_underlay_row)
+            .unwrap_or(self.left_layers.entries.len());
+        let row = LayerTreeEntry {
+            layer_key: key,
+            label_ko: title.to_owned(),
+            group: LegendGroup::ReferenceMap,
+            visible: !waiting,
+            opacity,
+            brightness,
+            read_only: true,
+            snap_enabled: false,
+            feature_count: 0,
+        };
+        self.left_layers.entries.insert(at, row);
         self.home_map.real_survey.layer_visible.insert(title.to_owned(), !waiting);
         self.is_dirty = true;
     }

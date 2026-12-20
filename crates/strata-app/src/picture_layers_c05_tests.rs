@@ -12,8 +12,49 @@ use gdal::DriverManager;
 use strata_engine::PictureInfo;
 use strata_types::crs::WorkCrs;
 
-use super::PictureLayer;
+use super::read::{PictureCache, ReadPayload, Reading};
+use super::{PictureLayer, Wanted};
 use crate::app_state::StrataAppState;
+
+impl PictureLayer {
+    pub(crate) fn fixture(key: &str) -> Self {
+        Self {
+            key: key.to_owned(),
+            file: PathBuf::from("picture.png"),
+            size: [4, 4],
+            transform: [0.0, 1.0, 0.0, 0.0, 0.0, -1.0],
+            source_epsg: Some(5187),
+            align_pending: false,
+            knock_out_white: false,
+            brightness: 0,
+            cache_epoch: 0,
+            cache: PictureCache::default(),
+        }
+    }
+
+    pub(crate) fn has_pending_brightness(&self) -> bool {
+        self.cache.pending_brightness_at.is_some()
+    }
+
+    pub(crate) fn failed_message(&self) -> Option<&str> {
+        self.cache.failed.as_ref().map(|f| f.message.as_str())
+    }
+
+    pub(crate) fn spawn_count(&self) -> u32 {
+        self.cache.spawn_count
+    }
+
+    pub(crate) fn shown_brightness(&self) -> i32 {
+        self.cache.shown.as_ref().map_or(0, |s| s.brightness)
+    }
+
+    pub(crate) fn inject_stale_reading_for_test(&mut self, ctx: &egui::Context, want: Wanted, brightness: i32, stale_gen: u64) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let payload = ReadPayload { image: egui::ColorImage::new(want.size, Color32::GRAY), overview: None, paper_scan: false };
+        let _ = tx.send(Ok(payload));
+        self.cache.reading = Some(Reading { want, gen: stale_gen, brightness, tex_mngr: std::sync::Arc::downgrade(&ctx.tex_manager()), receive: rx });
+    }
+}
 
 fn make_tif(dir: &Path, name: &str) -> PathBuf {
     let mut mem = DriverManager::get_driver_by_name("MEM").unwrap().create_with_band_type::<u8, _>("", 64, 64, 3).unwrap();
@@ -116,7 +157,7 @@ fn brightness_debounce_keeps_existing_texture_and_discards_stale_worker_result()
     assert!(!app.pictures.layers[0].poll_brightness_at(t0 + Duration::from_millis(40), &ctx), "must wait for 100ms debounce");
 
     // Stale result from an older generation must be discarded without changing shown_brightness.
-    app.pictures.layers[0].inject_stale_reading_for_test(want, 20, 0);
+    app.pictures.layers[0].inject_stale_reading_for_test(&ctx, want, 20, 0);
     assert!(app.pictures.layers[0].take_arrived(&ctx).is_none());
     assert_eq!(app.pictures.layers[0].shown_brightness(), 0, "stale worker result must be ignored");
 
