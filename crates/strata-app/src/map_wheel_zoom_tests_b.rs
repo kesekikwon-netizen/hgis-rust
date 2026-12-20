@@ -285,3 +285,15 @@ fn shift_plus_wheel_notch_zooms_by_1_2_around_cursor_like_plain_notch() {
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(hover), windows_wheel_notch(-1.0, shift)]);
     assert!((app.home_map.viewport.meters_per_pixel - 12.0).abs() < 1e-9);
 }
+
+#[test]
+fn wheel_notch_while_select_context_menu_is_open_does_nothing() {
+    let (mut app, ctx) = new_map_app();
+    let (over_map, center0) = (Pos2::new(840.0, 850.0), app.home_map.viewport.center_xy);
+    app.home_map.viewport.meters_per_pixel = 12.0;
+    app.store_select_context_menu(&ctx, [400.0, 220.0], Vec::new());
+    let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(over_map)]);
+    assert!(app.home_map.select_menu_open && ctx.layer_id_at(over_map).map(|l| l.order) == Some(egui::Order::Background));
+    let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(over_map), windows_wheel_notch(1.0, Modifiers::NONE)]);
+    assert_eq!((app.home_map.viewport.meters_per_pixel, app.home_map.viewport.center_xy), (12.0, center0));
+}
