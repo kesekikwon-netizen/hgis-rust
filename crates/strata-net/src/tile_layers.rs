@@ -145,11 +145,7 @@ pub enum TileProvider {
 
 /// Bulk offline caching policy decision (`BasemapPolicy.h:97-122`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OfflineDecision {
-    pub allowed: bool,
-    pub ask_first: bool,
-    pub message: String,
-}
+pub struct OfflineDecision { pub allowed: bool, pub ask_first: bool, pub message: String }
 
 /// Verbatim Google satellite positional notice (`target/cpp-ref/src/core/BasemapPolicy.h:143-146`).
 pub const GOOGLE_POSITION_NOTICE: &str =
@@ -163,63 +159,82 @@ pub const GOOGLE_DRAWING_NOTICE: &str =
 pub const HONEST_TILE_USER_AGENT: &str =
     concat!("ka-hgis/", env!("CARGO_PKG_VERSION"), " (Korean archaeology HGIS; contact: local)");
 
-/// Extracts the lowercased hostname from an HTTP(S) URL (or QGIS `url=` parameter).
+/// Percent-decodes UTF-8 bytes in a QGIS `url=` parameter (`BasemapPolicy.h:33`).
+fn percent_decode(input: &str) -> String {
+    let (bytes, mut out, mut i) = (input.as_bytes(), Vec::with_capacity(input.len()), 0);
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Host of a plain URL, QGIS `type=xyz&url=…` / WMS source, or GDAL_WMS XML (`BasemapPolicy.h:26-54`).
 fn url_host(url_or_source: &str) -> String {
-    let raw = if let Some(pos) = url_or_source.find("url=") {
-        url_or_source[pos + 4..]
-            .split('&')
-            .next()
-            .unwrap_or("")
+    let trimmed = url_or_source.trim();
+    let lower_trim = trimmed.to_ascii_lowercase();
+    let url = if lower_trim.starts_with("http://") || lower_trim.starts_with("https://") {
+        trimmed.to_owned()
+    } else if let Some(found) = trimmed.split('&').find_map(|part| {
+        (part.len() >= 4 && part[..4].eq_ignore_ascii_case("url=")).then(|| percent_decode(&part[4..]))
+    }) {
+        found
     } else {
-        url_or_source
+        let Some(scheme) = trimmed.find("://") else { return String::new() };
+        let Some(start) = trimmed[..scheme].rfind(['h', 'H']) else { return String::new() };
+        trimmed[start..].to_owned()
     };
-    let lower = raw.trim().to_ascii_lowercase();
-    let after_scheme = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .unwrap_or(&lower);
-    let authority = after_scheme
-        .split(['/', '?', '#'])
+    let Some(scheme) = url.find("://") else { return String::new() };
+    let authority = url[scheme + 3..]
+        .split(|c: char| matches!(c, '/' | '?' | '&' | '<' | '"') || c.is_whitespace())
         .next()
         .unwrap_or("");
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    host_port.split(':').next().unwrap_or("").to_owned()
+    authority.rsplit('@').next().unwrap_or(authority).split(':').next().unwrap_or("").to_ascii_lowercase()
 }
 
 fn host_matches(host: &str, domain: &str) -> bool {
     host == domain || host.ends_with(&format!(".{domain}"))
 }
 
-/// Classifies a tile URL or QGIS datasource string (`BasemapPolicy.h:25-70`).
+/// Classifies a tile URL or QGIS datasource string (`BasemapPolicy.h:61-75`).
 #[must_use]
 pub fn provider_for_url(url_or_source: &str) -> TileProvider {
     let host = url_host(url_or_source);
-    if host_matches(&host, "vworld.kr") {
-        TileProvider::VWorld
-    } else if host_matches(&host, "earthdata.nasa.gov") {
-        TileProvider::NasaGibs
-    } else if host_matches(&host, "google.com") || host_matches(&host, "googleapis.com") {
-        TileProvider::Google
-    } else if host_matches(&host, "openstreetmap.org") {
-        TileProvider::OpenStreetMap
-    } else if host_matches(&host, "opentopomap.org") {
-        TileProvider::OpenTopoMap
-    } else if host_matches(&host, "cartocdn.com") {
-        TileProvider::Carto
-    } else {
-        TileProvider::Other
-    }
+    if host.is_empty() { return TileProvider::Other; }
+    if host_matches(&host, "vworld.kr") { TileProvider::VWorld }
+    else if host_matches(&host, "earthdata.nasa.gov") { TileProvider::NasaGibs }
+    else if host_matches(&host, "google.com") || host_matches(&host, "googleapis.com") || host_matches(&host, "google.co.kr") { TileProvider::Google }
+    else if host_matches(&host, "openstreetmap.org") { TileProvider::OpenStreetMap }
+    else if host_matches(&host, "opentopomap.org") { TileProvider::OpenTopoMap }
+    else if host_matches(&host, "cartocdn.com") { TileProvider::Carto }
+    else { TileProvider::Other }
 }
 
 fn provider_label(provider: TileProvider) -> &'static str {
     match provider {
         TileProvider::VWorld => "VWorld",
         TileProvider::NasaGibs => "NASA GIBS",
-        TileProvider::Google => "Google",
+        TileProvider::Google => "Google 지도",
         TileProvider::OpenStreetMap => "OpenStreetMap",
         TileProvider::OpenTopoMap => "OpenTopoMap",
         TileProvider::Carto => "Carto",
-        TileProvider::Other => "기타",
+        TileProvider::Other => "이 제공처",
     }
 }
 

@@ -94,3 +94,42 @@ fn reference_status_reads_real_file_metadata_and_topo_button_targets_import() {
     assert_eq!(cad.size_text, "—");
     assert_eq!(cad.received_text, "받지 않음");
 }
+
+#[test]
+fn reference_status_finds_real_subdirectories_and_caches_between_frames() {
+    let dir = tempfile::tempdir().expect("temp");
+    let survey = dir.path().join("survey.gpkg");
+    std::fs::write(&survey, b"stub").expect("survey");
+
+    let cad_dir = dir.path().join("지적도").join("표시");
+    std::fs::create_dir_all(&cad_dir).expect("cad dir");
+    std::fs::write(cad_dir.join("abc.gpkg"), vec![0_u8; 1024]).expect("cad gpkg");
+
+    let topo_dir = dir.path().join("지형도").join("합침");
+    std::fs::create_dir_all(&topo_dir).expect("topo dir");
+    std::fs::write(topo_dir.join("수치지형도-합침-100.gpkg"), vec![0_u8; 3072]).expect("topo gpkg");
+
+    let mut app = StrataAppState::new_startup();
+    app.survey_path = Some(survey);
+    let rows = crate::modal_reference_data::collect_reference_status_rows(&app);
+
+    let cad = rows.iter().find(|r| r.kind == "지적도").expect("cad");
+    assert!(cad.is_offline(), "지적도/표시/*.gpkg must be detected");
+    assert_eq!(cad.size_text, "1.0 KB");
+
+    let topo = rows.iter().find(|r| r.kind == "수치지형도").expect("topo");
+    assert!(topo.is_offline(), "지형도/합침/*.gpkg must be detected");
+    assert_eq!(topo.size_text, "3.0 KB");
+
+    // Repeated frames must reuse cached rows without re-scanning filesystem.
+    super::CACHE.with(|c| *c.borrow_mut() = None);
+    super::COLLECT_COUNT.with(|c| *c.borrow_mut() = 0);
+    let _ = painted_text(&mut app);
+    let count = super::COLLECT_COUNT.with(|c| *c.borrow());
+    assert_eq!(count, 1, "3 frames with unchanged survey must collect only once");
+
+    // Force refresh increments collect count.
+    let _ = super::get_or_collect(&app, true);
+    let count2 = super::COLLECT_COUNT.with(|c| *c.borrow());
+    assert_eq!(count2, 2);
+}

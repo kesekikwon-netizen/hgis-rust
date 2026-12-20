@@ -24,6 +24,7 @@ impl StrataAppState {
             || self.home_map.merge_ask.is_some()
             // QInputDialog and QMessageBox questions of the sheet (target/cpp-ref/src/app/KaDrawingStudioSheets.cpp:81-115,160-165).
             || self.drawing.sheet_ask.is_some()
+            || self.more_menu_overlay_open()
     }
 
     /// Higher-priority overlay/confirmation modals outside `self.modals.active`.

@@ -145,3 +145,29 @@ fn basemap_policy_restricts_vworld_referer_and_sets_honest_ua() {
         "Google 위성을 올렸습니다. Google 사진은 국내 정사영상이 아니라서 지적선과 곳에 따라 수 m~15 m 넘게 어긋날 수 있습니다. 지적·조사구역 위치 확인과 제출 도면에는 VWorld 위성을 쓰세요."
     );
 }
+
+#[test]
+fn basemap_policy_blocks_query_param_spoofing_and_matches_cpp_labels() {
+    // Adversarial query param must NOT fool host parser into sending VWorld Referer.
+    let evil = "https://evil.example/t?next_url=https://api.vworld.kr/x";
+    assert_eq!(provider_for_url(evil), TileProvider::Other);
+    assert_eq!(referer_for_url(evil), None);
+    assert!(tile_headers_for_url(evil).iter().all(|(k, _)| !k.eq_ignore_ascii_case("Referer")));
+
+    // Non-URL string without scheme returns Other / no Referer.
+    assert_eq!(provider_for_url("api.vworld.kr/no-scheme"), TileProvider::Other);
+    assert_eq!(referer_for_url("api.vworld.kr/no-scheme"), None);
+
+    // Percent-encoded QGIS datasource `url=` parameter decodes properly.
+    let qgis_vw = "type=xyz&url=https%3A%2F%2Fapi.vworld.kr%2Freq%2Fwmts%2F1.0.0%2FKEY%2FBase%2F%7Bz%7D%2F%7By%7D%2F%7Bx%7D.png&IgnoreGetMapUrl=1";
+    assert_eq!(provider_for_url(qgis_vw), TileProvider::VWorld);
+    assert_eq!(referer_for_url(qgis_vw), Some("https://localhost"));
+
+    // google.co.kr recognized and uses verbatim C++ label "Google 지도".
+    let kr_google = "https://maps.google.co.kr/vt?x=1&y=2&z=3";
+    assert_eq!(provider_for_url(kr_google), TileProvider::Google);
+    assert_eq!(referer_for_url(kr_google), None);
+    let google_dec = offline_caching_for_url(kr_google);
+    assert!(!google_dec.allowed);
+    assert!(google_dec.message.starts_with("Google 지도 타일은"), "{}", google_dec.message);
+}

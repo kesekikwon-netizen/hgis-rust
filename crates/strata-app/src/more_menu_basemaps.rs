@@ -1,34 +1,16 @@
 //! Policy-aligned handlers for 「OSM 배경」 and 「Google 위성」 in the More menu
 //! (`BasemapPolicy.h:126-148`, `MainWindowOffline.cpp:479-501`, `docs/NETWORK_ACCESS.md` §5, §10).
 
-use std::path::Path;
-use std::process::Command;
+use eframe::egui::{self, Color32};
+use strata_net::tile_fetcher::{osm_tile_url, tile_headers_for_url};
 
-use eframe::egui;
-use strata_net::tile_fetcher::{
-    osm_tile_url, tile_headers_for_url, GOOGLE_POSITION_NOTICE,
-};
-
+use super::ui_state;
 use crate::app_state::{MainTab, StrataAppState};
 
-fn google_notice_id() -> egui::Id {
-    egui::Id::new("ka_more_menu_google_position_notice")
-}
-
-/// Builds a `curl` command for an OpenStreetMap tile using honest `ka-hgis` User-Agent and
-/// strictly NO VWorld `Referer` (`BasemapPolicy.h:126-129`, `docs/NETWORK_ACCESS.md` §5).
-#[allow(dead_code)]
-pub(crate) fn osm_tile_curl(z: u8, x: u32, y: u32, dest: &Path) -> Command {
-    let url = osm_tile_url(z, x, y);
-    let mut cmd = Command::new("curl");
-    strata_types::process::no_window(&mut cmd);
-    cmd.args(["-sS", "-L", "--max-time", "12"]);
-    for (k, v) in tile_headers_for_url(&url) {
-        cmd.args(["-H", &format!("{k}: {v}")]);
-    }
-    cmd.arg("-o").arg(dest).arg(url);
-    cmd
-}
+const GOOGLE_BLOCKED_NOTICE: &str =
+    "Google 위성 타일은 이용조건(docs/NETWORK_ACCESS.md §10)과 공식 API 키 미설정으로 추가하지 않았습니다. \
+     또한 Google 사진은 국내 정사영상이 아니라서 지적선과 곳에 따라 수 m~15 m 넘게 어긋날 수 있습니다. \
+     지적·조사구역 위치 확인과 제출 도면에는 VWorld 위성을 쓰세요.";
 
 /// Handles clicking 「OSM 배경」 without disguising VWorld Base as OSM.
 pub(crate) fn select_osm_basemap(app: &mut StrataAppState) {
@@ -45,36 +27,32 @@ pub(crate) fn select_osm_basemap(app: &mut StrataAppState) {
 
 /// Handles clicking 「Google 위성」: per `docs/NETWORK_ACCESS.md` §10, direct keyless scraping of
 /// `mt1.google.com` is restricted under Google Maps Platform Terms of Service. Never scrapes
-/// Google tiles and never disguises VWorld Satellite as Google; displays the verbatim C++
-/// positional warning (`BasemapPolicy.h:143-146`).
-pub(crate) fn select_google_basemap(app: &mut StrataAppState, ctx: &egui::Context) {
+/// Google tiles and never claims a Google layer was added.
+pub(crate) fn select_google_basemap(app: &mut StrataAppState) {
     app.active_tab = MainTab::Map;
-    ctx.data_mut(|d| d.insert_temp(google_notice_id(), true));
-    app.show_status_message(GOOGLE_POSITION_NOTICE);
+    ui_state::set_google_notice(true);
+    app.show_status_message(GOOGLE_BLOCKED_NOTICE);
 }
 
 pub(crate) fn render_google_notice(ctx: &egui::Context) {
-    if !ctx.data(|d| d.get_temp::<bool>(google_notice_id()).unwrap_or(false)) {
+    if !ui_state::google_notice_open() {
         return;
     }
-    let mut close = false;
-    egui::Window::new("위치 주의")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+    let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    egui::Modal::new(egui::Id::new("ka_more_menu_google_position_notice"))
+        .backdrop_color(Color32::TRANSPARENT)
+        .frame(egui::Frame::window(&ctx.style()))
         .show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            ui.label(GOOGLE_POSITION_NOTICE);
-            ui.add_space(6.0);
-            ui.label(
-                "이용조건(docs/NETWORK_ACCESS.md §10)에 따라 인증 없는 Google 타일 직접 수집은 하지 않으며 VWorld Referer도 보내지 않습니다.",
-            );
+            ui.set_min_width(380.0);
+            ui.heading("위치 주의");
+            ui.add_space(4.0);
+            ui.label(GOOGLE_BLOCKED_NOTICE);
             ui.add_space(6.0);
             if ui.button("확인").clicked() {
                 close = true;
             }
         });
     if close {
-        ctx.data_mut(|d| d.remove::<bool>(google_notice_id()));
+        ui_state::set_google_notice(false);
     }
 }

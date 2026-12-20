@@ -13,6 +13,8 @@ mod csv_gcp;
 mod extract;
 #[path = "more_menu_hygiene.rs"]
 mod hygiene;
+#[path = "more_menu_ui_state.rs"]
+mod ui_state;
 
 /// MainWindowRibbon.cpp:659-660, key from KaShellFocus.h:27.
 const TIP_MAP_FOCUS: &str =
@@ -30,6 +32,12 @@ fn more_row(label: &'static str) -> MoreRow {
 }
 
 impl StrataAppState {
+    /// True when any More-menu confirmation/notice modal (`extract`, `hygiene`, `csv_gcp`,
+    /// `google_notice`) is open and owns input.
+    pub(crate) fn more_menu_overlay_open(&self) -> bool {
+        ui_state::any_open()
+    }
+
     /// 팝업 메뉴 뒷부분. `anchor` 는 앞부분과 같은 값을 쓴다.
     pub(crate) fn render_ribbon_context_menus_b(
         &mut self,
@@ -108,7 +116,7 @@ impl StrataAppState {
                 });
             if let Some(item) = picked {
                 self.ribbon.more_menu_open = false;
-                self.apply_more_menu_item(ctx, item);
+                self.apply_more_menu_item(item);
             }
         }
         extract::render_dialog(self, ctx);
@@ -147,18 +155,18 @@ impl StrataAppState {
     }
 
     /// One row, one action. Unmatched text does not open the account window.
-    fn apply_more_menu_item(&mut self, ctx: &egui::Context, item: &str) {
+    fn apply_more_menu_item(&mut self, item: &str) {
         match item {
-            "참조 벡터를 조사 파일 밖으로…" => extract::open_dialog(self, ctx),
-            "조사 폴더 임시 자료 정리…" => hygiene::open_dialog(self, ctx),
+            "참조 벡터를 조사 파일 밖으로…" => extract::open_dialog(self),
+            "조사 폴더 임시 자료 정리…" => hygiene::open_dialog(self),
             "토양도 SHP 불러오기" => self.open_soil_shapefile(),
-            "CSV 기준점" => csv_gcp::open_dialog(self, ctx),
+            "CSV 기준점" => csv_gcp::open_dialog(self),
             "자료 준비 상태" => {
                 self.modals.active = Some(ActiveModalDialog::ReferenceStatus);
             }
             "맞추기" => self.handle_ribbon_click("정합"),
             "OSM 배경" => basemaps::select_osm_basemap(self),
-            "Google 위성" => basemaps::select_google_basemap(self, ctx),
+            "Google 위성" => basemaps::select_google_basemap(self),
             "벡터·도면 불러오기" => self.open_vector_layer(),
             "파일함 보이기/숨기기" => {
                 self.home_map.files_open = !self.home_map.files_open;
@@ -199,3 +207,7 @@ fn paint_more_row(ui: &mut egui::Ui, row: &MoreRow) -> bool {
     };
     response.clicked()
 }
+
+#[cfg(test)]
+#[path = "more_menu_modal_tests.rs"]
+mod modal_tests;

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 #[path = "more_menu_hygiene_ui.rs"]
 mod ui;
-pub(crate) use ui::{open_dialog, render_dialog};
+pub(crate) use ui::{open_dialog, render_dialog, PendingHygiene};
 
 pub(crate) const PRESERVED_MARKER_NAME: &str = "보존-저장실패.txt";
 pub(crate) const SCAN_MIN_AGE: Duration = Duration::from_secs(3600);
@@ -142,12 +142,12 @@ fn qualifies(path: &Path, protect_paths: &[PathBuf], min_age: Duration) -> Optio
         return None;
     }
     let (newest, bytes) = measure(path);
+    // Fail closed when age gating is active: missing mtime or future timestamps never qualify.
     if !min_age.is_zero() {
         let now = SystemTime::now();
-        if let Some(mt) = newest {
-            if now.duration_since(mt).is_ok_and(|age| age < min_age) {
-                return None;
-            }
+        let mt = newest?;
+        if !now.duration_since(mt).is_ok_and(|age| age >= min_age) {
+            return None;
         }
     }
     Some(StaleItem {

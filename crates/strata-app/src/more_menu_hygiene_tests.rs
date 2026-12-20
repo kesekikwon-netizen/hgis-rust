@@ -76,3 +76,39 @@ fn stale_staging_scans_only_app_temp_entries_and_protects_recovery_and_preserved
     assert!(normal.exists());
     assert!(survey.exists());
 }
+
+#[test]
+fn stale_staging_fails_closed_for_recent_and_future_timestamps() {
+    let dir = tempfile::tempdir().expect("temp");
+    let survey = dir.path().join("survey.gpkg");
+    std::fs::write(&survey, b"survey").expect("survey");
+
+    let recent = dir.path().join("survey.gpkg.ka-new");
+    std::fs::write(&recent, b"recent").expect("recent");
+
+    // Recent file must be rejected when min_age > 0.
+    let items = stale_staging_near(&survey, &[], Duration::from_secs(3600));
+    assert!(items.is_empty(), "recent item must not qualify: {items:?}");
+
+    // Future mtime must fail closed and never be treated as stale.
+    let future_file = dir.path().join(".ka-geotiff-future.tif");
+    let f = std::fs::File::create(&future_file).expect("create future");
+    f.set_modified(SystemTime::now() + Duration::from_secs(7200))
+        .expect("set future mtime");
+    drop(f);
+    let items_future = stale_staging_near(&survey, &[], Duration::from_secs(60));
+    assert!(
+        items_future.is_empty(),
+        "future-dated item must fail closed: {items_future:?}"
+    );
+
+    // Old file (> min_age) qualifies.
+    let old_file = dir.path().join(".ka-geotiff-old.tif");
+    let f = std::fs::File::create(&old_file).expect("create old");
+    f.set_modified(SystemTime::now() - Duration::from_secs(7200))
+        .expect("set old mtime");
+    drop(f);
+    let items_old = stale_staging_near(&survey, &[], Duration::from_secs(3600));
+    assert_eq!(items_old.len(), 1);
+    assert_eq!(items_old[0].path.file_name().unwrap(), ".ka-geotiff-old.tif");
+}

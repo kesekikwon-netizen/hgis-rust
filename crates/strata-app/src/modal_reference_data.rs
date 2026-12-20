@@ -110,59 +110,70 @@ fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
     }
 }
 
-/// Collects the 7 reference status rows strictly from real filesystem metadata and loaded app state.
+fn find_heritage_file_and_extent(app: &StrataAppState) -> (Option<PathBuf>, Option<[f64; 4]>) {
+    let mut file = None;
+    let mut ext: Option<[f64; 4]> = None;
+    for entry in &app.left_layers.entries {
+        if !entry.layer_key.starts_with("ref_heritage:") {
+            continue;
+        }
+        if file.is_none() {
+            file = app.ref_vectors.spec_of(&entry.layer_key).map(|s| s.file.clone()).filter(|p| p.is_file());
+        }
+        if let Some(e) = app.ref_vectors.extent_of(&entry.layer_key) {
+            ext = Some(match ext {
+                Some(b) => [b[0].min(e[0]), b[1].min(e[1]), b[2].max(e[2]), b[3].max(e[3])],
+                None => e,
+            });
+        }
+    }
+    (file, ext)
+}
+
+/// Collects the 7 reference status rows strictly from real filesystem metadata and real Rust
+/// Strata layer keys (`cadastral_near`, `ref_topo`, `ref_dem`, `ref_dem_relief`, `ref_heritage:*`,
+/// `ref_geology`, `ref_soil`, `ref_river`) and storage subdirectories (`지적도/표시`, `지형도/합침`).
 #[must_use]
 pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<ReferenceStatusEntry> {
-    let survey_dir = app
-        .survey_path
-        .as_deref()
-        .and_then(Path::parent)
-        .filter(|d| d.is_dir());
-
+    let survey_dir = app.survey_path.as_deref().and_then(Path::parent).filter(|d| d.is_dir());
     let has_layer_key = |keys: &[&str]| {
-        app.left_layers
-            .entries
-            .iter()
-            .any(|e| keys.iter().any(|k| e.layer_key.contains(k)))
+        app.left_layers.entries.iter().any(|e| keys.iter().any(|k| e.layer_key == *k || e.layer_key.starts_with(k)))
     };
-
     let ref_file = |key: &str| -> Option<PathBuf> {
-        app.ref_vectors
-            .spec_of(key)
-            .map(|s| s.file.clone())
-            .filter(|p| p.is_file())
+        app.ref_vectors.spec_of(key).map(|s| s.file.clone()).filter(|p| p.is_file())
     };
     let ref_extent = |key: &str| -> Option<[f64; 4]> { app.ref_vectors.extent_of(key) };
 
     let cad_file = first_existing_file(
-        [ref_file("cadastral"), ref_file("ref_cadastral")]
+        [ref_file("cadastral_near"), ref_file("cadastral"), ref_file("ref_cadastral")]
             .into_iter()
             .flatten()
+            .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지적도").join("표시"), &[], &["gpkg", "shp"])))
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지적도"), &[], &["gpkg", "shp"]))),
     );
-    let cad_rings: Vec<Vec<[f64; 2]>> = app
-        .home_map
-        .real_survey
-        .cadastral_parcels
-        .iter()
-        .map(|p| p.ring.clone())
-        .collect();
+    let cad_rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.cadastral_parcels.iter().map(|p| p.ring.clone()).collect();
 
-    let topo_file = survey_dir.and_then(|d| find_file_in_dir(&d.join("지형도"), &[], &["gpkg", "dxf", "shp"]));
-    let dem_file = first_existing_file(
-        [ref_file("ref_dem")]
+    let topo_file = first_existing_file(
+        [ref_file("ref_topo")]
             .into_iter()
             .flatten()
-            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["DEM.tif", "dem.tif"], &[]))),
+            .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지형도").join("합침"), &[], &["gpkg", "dxf", "shp"])))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지형도"), &[], &["gpkg", "dxf", "shp"]))),
     );
-    let her_file = survey_dir.and_then(|d| find_file_in_dir(&d.join("주변유적"), &[], &["gpkg", "shp", "zip"]));
-    let her_rings: Vec<Vec<[f64; 2]>> = app
-        .home_map
-        .real_survey
-        .heritage_polys
-        .iter()
-        .map(|p| p.ring.clone())
-        .collect();
+    let dem_file = first_existing_file(
+        [ref_file("ref_dem"), ref_file("ref_dem_relief")]
+            .into_iter()
+            .flatten()
+            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["DEM.tif", "dem.tif"], &[])))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("DEM"), &[], &["tif", "tiff"]))),
+    );
+    let (her_ref_file, her_ref_ext) = find_heritage_file_and_extent(app);
+    let her_file = first_existing_file(
+        her_ref_file
+            .into_iter()
+            .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("주변유적"), &[], &["gpkg", "shp", "zip"]))),
+    );
+    let her_rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.heritage_polys.iter().map(|p| p.ring.clone()).collect();
     let geo_file = first_existing_file(
         [ref_file("ref_geology")]
             .into_iter()
@@ -184,81 +195,48 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
 
     vec![
         build_entry(RowSpec {
-            name: "지적도",
-            kind: "지적도",
-            file: cad_file,
-            extent: ref_extent("cadastral").or_else(|| ring_extent(&cad_rings)),
-            in_memory_count: cad_rings.len(),
-            has_online_layer: has_layer_key(&["vworld_cadastral_wms"]),
+            name: "지적도", kind: "지적도", file: cad_file,
+            extent: ref_extent("cadastral_near").or_else(|| ring_extent(&cad_rings)),
+            in_memory_count: cad_rings.len(), has_online_layer: has_layer_key(&["vworld_cadastral_wms"]),
             online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::CadastralDownload,
-            config_modal: ActiveModalDialog::AccountSettings,
+            download_modal: ActiveModalDialog::CadastralDownload, config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
-            name: "국토지리정보원 수치지형도 1:5,000",
-            kind: "수치지형도",
-            file: topo_file,
-            extent: None,
-            in_memory_count: app.modals.topo_records.len(),
-            has_online_layer: false,
-            online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::TopographicImport,
-            config_modal: ActiveModalDialog::AccountSettings,
+            name: "국토지리정보원 수치지형도 1:5,000", kind: "수치지형도", file: topo_file,
+            extent: ref_extent("ref_topo"), in_memory_count: app.modals.topo_records.len(),
+            has_online_layer: false, online_note: "오프라인 저장 불가",
+            download_modal: ActiveModalDialog::TopographicImport, config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
-            name: "지표모델(DSM) 30m · DEM",
-            kind: "DEM",
-            file: dem_file,
-            extent: ref_extent("ref_dem"),
+            name: "지표모델(DSM) 30m · DEM", kind: "DEM", file: dem_file,
+            extent: ref_extent("ref_dem").or_else(|| ref_extent("ref_dem_relief")),
             in_memory_count: usize::from(app.home_map.dem_grid.is_some()),
-            has_online_layer: false,
-            online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::DemDownload,
-            config_modal: ActiveModalDialog::DemClass,
+            has_online_layer: false, online_note: "오프라인 저장 불가",
+            download_modal: ActiveModalDialog::DemDownload, config_modal: ActiveModalDialog::DemClass,
         }),
         build_entry(RowSpec {
-            name: "국가유산청 지정·비지정 주변유적",
-            kind: "주변유적",
-            file: her_file,
-            extent: ring_extent(&her_rings),
-            in_memory_count: her_rings.len(),
-            has_online_layer: false,
-            online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::HeritageRegionSelect,
-            config_modal: ActiveModalDialog::AccountSettings,
+            name: "국가유산청 지정·비지정 주변유적", kind: "주변유적", file: her_file,
+            extent: her_ref_ext.or_else(|| ring_extent(&her_rings)),
+            in_memory_count: her_rings.len(), has_online_layer: false, online_note: "오프라인 저장 불가",
+            download_modal: ActiveModalDialog::HeritageRegionSelect, config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
-            name: "한국지질자원연구원 1:50,000 지질도 (KIGAM)",
-            kind: "지질도",
-            file: geo_file,
-            extent: ref_extent("ref_geology"),
-            in_memory_count: 0,
-            has_online_layer: has_layer_key(&["geology"]),
-            online_note: "오프라인 저장 가능",
-            download_modal: ActiveModalDialog::PaleoSourceDownload,
-            config_modal: ActiveModalDialog::AccountSettings,
+            name: "한국지질자원연구원 1:50,000 지질도 (KIGAM)", kind: "지질도", file: geo_file,
+            extent: ref_extent("ref_geology"), in_memory_count: 0,
+            has_online_layer: has_layer_key(&["ref_geology"]), online_note: "오프라인 저장 가능",
+            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
-            name: "농촌진흥청 흙토람 정밀토양도 (RDA)",
-            kind: "토양도",
-            file: soil_file,
-            extent: ref_extent("ref_soil"),
-            in_memory_count: 0,
-            has_online_layer: has_layer_key(&["soil"]),
-            online_note: "오프라인 저장 전 제공처 조건 확인",
-            download_modal: ActiveModalDialog::PaleoSourceDownload,
-            config_modal: ActiveModalDialog::AccountSettings,
+            name: "농촌진흥청 흙토람 정밀토양도 (RDA)", kind: "토양도", file: soil_file,
+            extent: ref_extent("ref_soil"), in_memory_count: 0,
+            has_online_layer: has_layer_key(&["ref_soil"]), online_note: "오프라인 저장 전 제공처 조건 확인",
+            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
-            name: "수계도 · 하천망 (VWorld)",
-            kind: "수계도",
-            file: hydro_file,
-            extent: ref_extent("ref_river"),
-            in_memory_count: 0,
-            has_online_layer: has_layer_key(&["river", "hydro"]),
-            online_note: "오프라인 저장 불가",
-            download_modal: ActiveModalDialog::PaleoSourceDownload,
-            config_modal: ActiveModalDialog::AccountSettings,
+            name: "수계도 · 하천망 (VWorld)", kind: "수계도", file: hydro_file,
+            extent: ref_extent("ref_river"), in_memory_count: 0,
+            has_online_layer: has_layer_key(&["ref_river"]), online_note: "오프라인 저장 불가",
+            download_modal: ActiveModalDialog::PaleoSourceDownload, config_modal: ActiveModalDialog::AccountSettings,
         }),
     ]
 }
