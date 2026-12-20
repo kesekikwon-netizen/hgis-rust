@@ -252,15 +252,17 @@ pub(crate) fn write_aligned_vector_gpkg(spec: &LoadSpec, view_epsg: u32, fit: Al
 pub(crate) fn install_no_clobber(staged: &Path, target: &Path) -> std::io::Result<()> {
     match std::fs::hard_link(staged, target) {
         Ok(()) => { remove_gpkg_files(staged); Ok(()) }
-        Err(e) if e.kind() == ErrorKind::Unsupported => {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => {
             let mut dst = OpenOptions::new().write(true).create_new(true).open(target)?;
-            let copied = File::open(staged).and_then(|mut src| std::io::copy(&mut src, &mut dst));
-            if let Err(err) = copied {
-                drop(dst);
+            let res = File::open(staged).and_then(|mut src| {
+                std::io::copy(&mut src, &mut dst)?;
+                dst.sync_all()
+            });
+            drop(dst);
+            if let Err(err) = res {
                 let _ = std::fs::remove_file(target);
                 return Err(err);
             }
-            drop(dst);
             remove_gpkg_files(staged);
             Ok(())
         }

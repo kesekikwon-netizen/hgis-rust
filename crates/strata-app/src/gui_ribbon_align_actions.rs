@@ -88,24 +88,20 @@ impl StrataAppState {
         let Some(session) = &mut self.align.vector else { return };
         let orig = session.original.clone();
         let old_preview = session.preview.take();
-        let need_swap = old_preview.is_some() || self.ref_vectors.spec_of(&orig.key) != Some(&orig.spec);
+        let need_swap = old_preview.is_some()
+            || self.ref_vectors.spec_of(&orig.key).is_none_or(|s| (&s.file, &s.table, &s.look) != (&orig.spec.file, &orig.spec.table, &orig.spec.look));
         let row_label = self.left_layers.entries.iter().find(|r| r.layer_key == orig.key).map(|r| r.label_ko.clone());
         if need_swap && self.ref_vectors.has(&orig.key) {
             let label = row_label.clone().unwrap_or_else(|| orig.label_ko.clone());
             self.show_user_vector_layer(&orig.key, &label, orig.spec);
-            if row_label.is_none() {
-                self.left_layers.entries.retain(|r| r.layer_key != orig.key);
-            }
+            if row_label.is_none() { self.left_layers.entries.retain(|r| r.layer_key != orig.key); }
         }
         if let Some(row) = self.left_layers.entries.iter_mut().find(|r| r.layer_key == orig.key) {
             let vis = restore_visibility && orig.visible;
-            row.visible = vis;
-            row.opacity = orig.opacity;
+            (row.visible, row.opacity) = (vis, orig.opacity);
             self.home_map.real_survey.layer_visible.insert(row.label_ko.clone(), vis);
         }
-        if let Some(p) = old_preview {
-            self.retire_preview(p);
-        }
+        if let Some(p) = old_preview { self.retire_preview(p); }
     }
 
     pub(crate) fn apply_align_move(&mut self) -> Result<(), String> {
@@ -249,20 +245,20 @@ impl StrataAppState {
 
     pub(crate) fn start_align_session(&mut self, target: &str) {
         self.stop_align_session();
+        let retired_previews = std::mem::take(&mut self.align.retired_previews);
         if let Some(raster) = RasterSession::capture(self, target) {
             let key = raster.original.key.clone();
-            self.align = AlignSessionState { target_layer: Some(key.clone()), raster: Some(raster), ..Default::default() };
-            if let Some(layer) = self.pictures.layers.iter_mut().find(|layer| layer.key == key) {
-                layer.align_pending = true;
-            }
+            self.align = AlignSessionState { target_layer: Some(key.clone()), raster: Some(raster), retired_previews, ..Default::default() };
+            if let Some(layer) = self.pictures.layers.iter_mut().find(|layer| layer.key == key) { layer.align_pending = true; }
         } else if let Some(vector) = VectorSession::capture(self, target) {
             let key = vector.original.key.clone();
-            self.align = AlignSessionState { target_layer: Some(key.clone()), vector: Some(vector), ..Default::default() };
+            self.align = AlignSessionState { target_layer: Some(key.clone()), vector: Some(vector), retired_previews, ..Default::default() };
             if let Some(row) = self.left_layers.entries.iter_mut().find(|r| r.layer_key == key) {
                 row.visible = false;
                 self.home_map.real_survey.layer_visible.insert(row.label_ko.clone(), false);
             }
         } else {
+            self.align.retired_previews = retired_previews;
             self.show_status_message("JPG·PNG·DXF 도면을 고르거나, 목록에서 도면을 선택한 뒤 다시 누르세요.");
             return;
         }

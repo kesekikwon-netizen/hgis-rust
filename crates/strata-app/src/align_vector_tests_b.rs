@@ -227,3 +227,36 @@ fn align_fix1_p1_7_saved_aligned_gpkg_persists_across_survey_reopen() {
     let data = crate::ref_vector::data::load(reopened.ref_vectors.spec_of(key).unwrap()).unwrap();
     assert!((data.bbox[0] - 200_100.0).abs() < 1e-3 && (data.bbox[1] - 450_200.0).abs() < 1e-3, "reopened bbox mismatch: {:?}", data.bbox);
 }
+
+#[test]
+fn align_fix2_retired_previews_survive_start_align_session_and_unapplied_crs_switch_stays_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = new_survey_app(dir.path());
+    let dxf = dir.path().join("keep_retired.dxf");
+    write_dxf(&dxf);
+    assert!(app.add_user_dxf(&dxf, DxfCrsChoice::NoCoordinates).is_ok());
+
+    let locked_path = dir.path().join("still_locked_preview.gpkg");
+    // A directory causes `remove_file` to fail deterministically on every OS, simulating a locked preview.
+    std::fs::create_dir(&locked_path).unwrap();
+    app.align.retired_previews.push(locked_path.clone());
+    // Starting a new vector session must retain still-locked retired preview entries.
+    app.start_align_session("user:keep_retired");
+    assert_eq!(app.align.retired_previews, vec![locked_path.clone()], "retired_previews must survive start_align_session");
+
+    // Starting a raster session must also preserve retired_previews.
+    let png = dir.path().join("scan.png");
+    image::save_buffer(&png, &[240; 16 * 16 * 3], 16, 16, image::ColorType::Rgb8).unwrap();
+    app.add_raster_from_path(&png).unwrap();
+    let pic_key = app.pictures.layers[0].key.clone();
+    app.start_align_session(&pic_key);
+    assert_eq!(app.align.retired_previews, vec![locked_path.clone()], "retired_previews must survive raster start_align_session");
+
+    // Toggling work_crs during an unapplied vector session on a clean survey must not dirty on close.
+    app.stop_align_session();
+    app.is_dirty = false;
+    app.start_align_session("user:keep_retired");
+    app.switch_work_crs(WorkCrs::Epsg5186);
+    app.stop_align_session();
+    assert!(!app.is_dirty, "unapplied CRS toggle + close must not dirty a clean survey");
+}

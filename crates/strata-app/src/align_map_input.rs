@@ -47,6 +47,7 @@ impl StrataAppState {
             return;
         }
         v.map_epsg = current_epsg;
+        v.task.0 = None;
         v.snap.cancel();
         v.drag = None;
         v.target_cursor = None;

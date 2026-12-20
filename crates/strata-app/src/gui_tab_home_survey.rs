@@ -110,8 +110,9 @@ impl StrataAppState {
         // 조사 데이터 레이어만 제거. 배경지도·지적은 호출부가 다시 보장한다.
         self.left_layers.remove_survey_domain_layers();
         self.remove_reference_tile_rows();
-        self.flush_align_previews_sync();
+        self.stop_align_session();
         self.remove_reference_vector_rows();
+        self.drain_retired_previews();
         self.remove_picture_layers();
         self.drop_reference_map_fetches();
         self.drop_cadastral_run();
@@ -128,7 +129,8 @@ impl StrataAppState {
         self.home_map.cad = strata_canvas2d::cad_session::CadSessionController::default();
         self.home_map.real_survey =
             crate::real_survey::RealSurveyData::new_empty_survey();
-        self.align = crate::gui_ribbon_bar::AlignSessionState::default();
+        let retired_previews = std::mem::take(&mut self.align.retired_previews);
+        self.align = crate::gui_ribbon_bar::AlignSessionState { retired_previews, ..Default::default() };
         self.ribbon.sub_toolbar_visible = false;
         self.ribbon.sub_mode = crate::ribbon::SubToolsMode::None;
         self.is_dirty = false;
