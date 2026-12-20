@@ -17,7 +17,7 @@ const WIDE_OFF: &str = "지도 넓게 보기를 끝냈습니다.";
 const PANEL_ON: &str = "왼쪽 패널을 접었습니다. F9 키를 누르면 다시 펼칩니다.";
 const PANEL_OFF: &str = "왼쪽 패널을 펼쳤습니다.";
 
-const DEFERRED: [&str; 5] = [
+const WIRED_FIVE: [&str; 5] = [
     "참조 벡터를 조사 파일 밖으로…",
     "조사 폴더 임시 자료 정리…",
     "토양도 SHP 불러오기",
@@ -97,33 +97,33 @@ fn key(h: &mut Harness, key: Key) {
 }
 
 #[test]
-fn deferred_more_rows_stay_closed_and_do_not_open_account_settings() {
+fn wired_more_rows_have_no_deferred_tooltip_and_do_not_open_account_settings() {
     let mut h = start();
     open_more(&mut h);
-    for label in DEFERRED {
+    for label in WIRED_FIVE {
         hover(&mut h, label);
         let lines = painted(&mut h);
         assert!(
-            lines.iter().any(|line| line.contains(DEFERRED_TIP)),
-            "{label} tip missing: {lines:?}"
+            !lines.iter().any(|line| line.contains(DEFERRED_TIP)),
+            "{label} still shows DEFERRED_WU07 tip: {lines:?}"
         );
-        press_text(&mut h, label);
-        assert_ne!(
-            h.app.modals.active,
-            Some(ActiveModalDialog::AccountSettings),
-            "{label}"
-        );
-        assert!(
-            h.app.modals.active.is_none(),
-            "{label} opened {:?}",
-            h.app.modals.active
-        );
-        assert!(!h.app.right_inspector.map_focused, "{label}");
-        assert!(!h.app.right_inspector.left_panel_collapsed, "{label}");
-        if !h.app.ribbon.more_menu_open {
+        if label == "자료 준비 상태" {
+            press_text(&mut h, label);
+            assert_eq!(h.app.modals.active, Some(ActiveModalDialog::ReferenceStatus));
+            h.app.modals.active = None;
             open_more(&mut h);
+        } else {
+            assert_ne!(h.app.modals.active, Some(ActiveModalDialog::AccountSettings), "{label}");
         }
     }
+    // Without an open survey, extract and cleanup report honest Korean notices instead of AccountSettings.
+    press_text(&mut h, "참조 벡터를 조사 파일 밖으로…");
+    assert!(h.app.status_left_message().contains("조사 파일이 없습니다"), "{}", h.app.status_left_message());
+    assert_ne!(h.app.modals.active, Some(ActiveModalDialog::AccountSettings));
+    open_more(&mut h);
+    press_text(&mut h, "조사 폴더 임시 자료 정리…");
+    assert!(h.app.status_left_message().contains("조사 파일이 없습니다"), "{}", h.app.status_left_message());
+    assert_ne!(h.app.modals.active, Some(ActiveModalDialog::AccountSettings));
 }
 
 #[test]

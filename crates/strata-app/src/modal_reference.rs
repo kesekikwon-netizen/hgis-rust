@@ -1,18 +1,17 @@
 //! `dialogs_modal` 에서 옮긴 대화상자 묶음: ReferenceStatus.
 //!
-//! 분할 전에는 `render_active_modal_dialogs` 의 match arm 이었다.
+//! Backed by real filesystem metadata and loaded layer state (`KaReferenceStatusDialog.cpp:31-112`,
+//! `ReferenceInventory.cpp:140-189`).
 
+use crate::app_state::StrataAppState;
 use crate::dialogs_modal::render_strata_modal_header;
 use crate::dialogs_modal::ActiveModalDialog;
-use crate::app_state::StrataAppState;
+use crate::modal_reference_data::{collect_reference_status_rows, ReferenceAvailability};
 use eframe::egui::{self, Color32, Pos2, Stroke};
-use crate::modal_reference_data::reference_status_rows;
-
 
 pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     // KaReferenceStatusDialog.cpp:31-112 & ReferenceInventory.cpp:140-189 — "자료 준비 상태"
     let full = ctx.screen_rect();
-    // screen_rect is already logical points (Task D7)
     let (vis_w, vis_h) = (full.width(), full.height());
     let modal_w = 880.0_f32.min(vis_w - 40.0);
     let modal_h = 460.0_f32.min(vis_h - 40.0);
@@ -30,19 +29,9 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
             ui.set_max_width(modal_w - 24.0);
             render_strata_modal_header(ui, "자료 준비 상태", open);
 
-            let cad_ready = !app.home_map.real_survey.cadastral_parcels.is_empty();
-            let her_ready = !app.home_map.real_survey.heritage_polys.is_empty();
-            let dem_ready = app.home_map.real_survey.is_layer_visible("지형 음영")
-                || app
-                    .home_map
-                    .real_survey
-                    .is_layer_visible("지표모델(DSM) 30m · Coperni...");
-
-            // ReferenceInventory::Item 대응 7종 참조 자료 (지적도·수치지형도·DEM·주변유적·지질도·토양도·수계도)
-            let rows = reference_status_rows(cad_ready, dem_ready, her_ready);
-
-            let offline_cnt = rows.iter().filter(|r| r.6).count();
-            let online_cnt = 2usize;
+            let rows = collect_reference_status_rows(app);
+            let offline_cnt = rows.iter().filter(|r| r.is_offline()).count();
+            let online_cnt = rows.iter().filter(|r| r.is_online()).count();
             let missing_cnt = rows.len().saturating_sub(offline_cnt + online_cnt);
             // ReferenceInventory::summary(items) — "현장 사용 가능 N개 · 인터넷 필요 M개 · 파일 없음 K개"
             let summary_txt = format!(
@@ -64,7 +53,7 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
             );
             ui.add_space(8.0);
 
-            // KaReferenceStatusDialog.cpp:56-60 — 표 헤더 ("자료", "종류", "범위", "받은 날짜", "크기", "현장(오프라인)", "받기 / 설정")
+            // KaReferenceStatusDialog.cpp:56-60 — 표 헤더
             egui::Frame::NONE
                 .fill(Color32::from_rgb(232, 229, 220))
                 .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
@@ -80,8 +69,8 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                                 ("자료", 176.0),
                                 ("종류", 68.0),
                                 ("범위", 96.0),
-                                ("받은 날짜", 96.0),
-                                ("크기", 56.0),
+                                ("받은 날짜", 104.0),
+                                ("크기", 60.0),
                                 ("현장(오프라인)", 150.0),
                                 ("받기 / 설정", 86.0),
                             ] {
@@ -96,27 +85,12 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                         });
                 });
 
-            // 7개 자료 행 렌더링
             let mut next_modal: Option<ActiveModalDialog> = None;
             egui::ScrollArea::vertical()
                 .max_height(245.0)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (
-                        idx,
-                        (
-                            name,
-                            kind_lbl,
-                            extent_txt,
-                            received_txt,
-                            size_txt,
-                            offline_txt,
-                            is_offline,
-                            dl_modal,
-                            cfg_modal,
-                        ),
-                    ) in rows.into_iter().enumerate()
-                    {
+                    for (idx, row) in rows.into_iter().enumerate() {
                         let bg = if idx % 2 == 0 {
                             Color32::from_rgb(252, 251, 247)
                         } else {
@@ -134,59 +108,58 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                                         ui.add_sized(
                                             [176.0, 22.0],
                                             egui::Label::new(
-                                                egui::RichText::new(name)
-                                                    .size(11.5)
-                                                    .strong(),
+                                                egui::RichText::new(row.name).size(11.5).strong(),
                                             )
                                             .truncate(),
                                         );
                                         ui.add_sized(
                                             [68.0, 22.0],
                                             egui::Label::new(
-                                                egui::RichText::new(kind_lbl).size(11.5),
+                                                egui::RichText::new(row.kind).size(11.5),
                                             ),
                                         );
                                         ui.add_sized(
                                             [96.0, 22.0],
                                             egui::Label::new(
-                                                egui::RichText::new(extent_txt).size(11.0),
+                                                egui::RichText::new(row.extent_text).size(11.0),
                                             ),
                                         );
                                         ui.add_sized(
-                                            [96.0, 22.0],
+                                            [104.0, 22.0],
                                             egui::Label::new(
-                                                egui::RichText::new(received_txt)
+                                                egui::RichText::new(row.received_text)
                                                     .monospace()
                                                     .size(11.0),
                                             ),
                                         );
-                                        // KaReferenceStatusDialog.cpp:106-109 — 크기 열 우측 정렬
                                         ui.with_layout(
-                                            egui::Layout::right_to_left(
-                                                egui::Align::Center,
-                                            ),
+                                            egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
                                                 ui.add_sized(
-                                                    [56.0, 22.0],
+                                                    [60.0, 22.0],
                                                     egui::Label::new(
-                                                        egui::RichText::new(size_txt)
+                                                        egui::RichText::new(row.size_text)
                                                             .monospace()
                                                             .size(11.5),
                                                     ),
                                                 );
                                             },
                                         );
-                                        // KaReferenceStatusDialog.cpp:110 — Offline 아니면 warnMark(#7A5A00) 표시
-                                        let (status_prefix, status_col) = if is_offline {
-                                            ("● ", Color32::from_rgb(21, 128, 61))
-                                        } else {
-                                            ("▲ ", Color32::from_rgb(0x7A, 0x5A, 0x00))
+                                        let (status_prefix, status_col) = match row.availability {
+                                            ReferenceAvailability::Offline => {
+                                                ("● ", Color32::from_rgb(21, 128, 61))
+                                            }
+                                            ReferenceAvailability::Online
+                                            | ReferenceAvailability::Missing => {
+                                                ("▲ ", Color32::from_rgb(0x7A, 0x5A, 0x00))
+                                            }
                                         };
                                         ui.add_sized(
                                             [150.0, 22.0],
                                             egui::Label::new(
                                                 egui::RichText::new(format!(
-                                                    "{status_prefix}{offline_txt}"
+                                                    "{status_prefix}{}",
+                                                    row.offline_text
                                                 ))
                                                 .size(11.0)
                                                 .strong()
@@ -196,10 +169,10 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                                         );
                                         ui.horizontal(|ui| {
                                             if ui.small_button("받기").clicked() {
-                                                next_modal = Some(dl_modal);
+                                                next_modal = Some(row.download_modal);
                                             }
                                             if ui.small_button("설정").clicked() {
-                                                next_modal = Some(cfg_modal);
+                                                next_modal = Some(row.config_modal);
                                             }
                                         });
                                         ui.end_row();
@@ -228,3 +201,7 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
             });
         });
 }
+
+#[cfg(test)]
+#[path = "modal_reference_tests.rs"]
+mod tests;

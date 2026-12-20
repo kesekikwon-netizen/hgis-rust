@@ -99,3 +99,49 @@ fn test_chosun_1919_tms_layer_url_building_and_thematic_wms() {
     assert_eq!(soil.layer_title_ko, "토양도 (배수등급)");
     assert!(soil.source_url.contains("crs=EPSG:5187"));
 }
+
+#[test]
+fn basemap_policy_restricts_vworld_referer_and_sets_honest_ua() {
+    // target/cpp-ref/src/core/BasemapPolicy.h:102-148
+    let osm = osm_tile_url(16, 55883, 25378);
+    assert_eq!(osm, "https://tile.openstreetmap.org/16/55883/25378.png");
+    let google = google_satellite_tile_url(16, 55883, 25378);
+    assert_eq!(google, "https://mt1.google.com/vt/lyrs=s&x=55883&y=25378&z=16");
+    let vworld_wmts = "https://api.vworld.kr/req/wmts/1.0.0/FAKE/Satellite/16/25378/55883.jpeg";
+    let vworld_xd = "https://xdworld.vworld.kr/2d/Base/service/16/55883/25378.png";
+
+    assert_eq!(provider_for_url(&osm), TileProvider::OpenStreetMap);
+    assert_eq!(provider_for_url(&google), TileProvider::Google);
+    assert_eq!(provider_for_url(vworld_wmts), TileProvider::VWorld);
+    assert_eq!(provider_for_url(vworld_xd), TileProvider::VWorld);
+    assert_eq!(provider_for_url("https://notvworld.kr/evil"), TileProvider::Other);
+
+    // Referer strictly restricted to *.vworld.kr
+    assert_eq!(referer_for_url(vworld_wmts), Some("https://localhost"));
+    assert_eq!(referer_for_url(vworld_xd), Some("https://localhost"));
+    assert_eq!(referer_for_url(&osm), None);
+    assert_eq!(referer_for_url(&google), None);
+    assert_eq!(referer_for_url("https://notvworld.kr/evil"), None);
+
+    // Honest ka-hgis UA, never Mozilla/5.0 masquerading.
+    let osm_headers = tile_headers_for_url(&osm);
+    assert!(
+        osm_headers.iter().any(|(k, v)| *k == "User-Agent" && v.contains("ka-hgis") && !v.contains("Mozilla")),
+        "{osm_headers:?}"
+    );
+    assert!(osm_headers.iter().all(|(k, _)| !k.eq_ignore_ascii_case("Referer")), "{osm_headers:?}");
+
+    let vw_headers = tile_headers_for_url(vworld_wmts);
+    assert!(vw_headers.iter().any(|(k, v)| *k == "Referer" && *v == "https://localhost"));
+
+    // Bulk offline caching policy (BasemapPolicy.h:104-121).
+    assert!(offline_caching_for_url(vworld_wmts).allowed);
+    assert!(!offline_caching_for_url(&osm).allowed);
+    assert!(!offline_caching_for_url(&google).allowed);
+
+    // Verbatim C++ Google position notice (BasemapPolicy.h:143-146).
+    assert_eq!(
+        GOOGLE_POSITION_NOTICE,
+        "Google 위성을 올렸습니다. Google 사진은 국내 정사영상이 아니라서 지적선과 곳에 따라 수 m~15 m 넘게 어긋날 수 있습니다. 지적·조사구역 위치 확인과 제출 도면에는 VWorld 위성을 쓰세요."
+    );
+}
