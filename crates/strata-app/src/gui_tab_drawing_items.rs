@@ -4,10 +4,11 @@
 //! (`KaDrawingStudio.cpp:1891-1897`). Owner 2026-11-15: 「조판에서 자동으로 배치를 하지만 모든것을 사용자가
 //! 움직일수있게하라」. What is kept is the way from the sheet's own place, in millimetres of paper.
 
-use eframe::egui::{self, emath::TSTransform, layers::ShapeIdx, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, emath::TSTransform, layers::ShapeIdx, Pos2, Rect, Stroke, Vec2};
 
 use super::gui_tab_drawing_frame::SheetFrame;
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::tab_drawing::SheetItem;
 
 /// The offset that keeps `placed` on the paper when it is moved by `wanted`.
@@ -23,12 +24,12 @@ pub(crate) fn sheet_shapes(f: &SheetFrame) -> ShapeIdx {
 
 /// The frame of the selected item with a handle at each corner (the C++ selection of a layout item).
 fn paint_selection(painter: &egui::Painter, item: Rect) {
-    let (clay, frame) = (Color32::from_rgb(181, 87, 58), item.expand(3.0));
-    painter.rect_stroke(frame, 1.0, Stroke::new(1.4, clay), egui::StrokeKind::Middle);
+    let (gold, frame) = (ui_colors::gold_solid(), item.expand(3.0));
+    painter.rect_stroke(frame, 1.0, Stroke::new(1.5, gold), egui::StrokeKind::Middle);
     for corner in [frame.left_top(), frame.right_top(), frame.left_bottom(), frame.right_bottom()] {
         let handle = Rect::from_center_size(corner, Vec2::splat(6.0));
-        painter.rect_filled(handle, 0.0, Color32::WHITE);
-        painter.rect_stroke(handle, 0.0, Stroke::new(1.2, clay), egui::StrokeKind::Middle);
+        painter.rect_filled(handle, 0.0, gold);
+        painter.rect_stroke(handle, 0.0, Stroke::new(1.0, ui_colors::gold_ink()), egui::StrokeKind::Middle);
     }
 }
 
@@ -114,7 +115,7 @@ impl StrataAppState {
             }
             if response.hovered() || response.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
-                ui.painter().rect_stroke(now.expand(2.0), 2.0, Stroke::new(1.0, Color32::from_rgb(181, 87, 58)), egui::StrokeKind::Middle);
+                ui.painter().rect_stroke(now.expand(2.0), 2.0, Stroke::new(1.0, ui_colors::gold_solid()), egui::StrokeKind::Middle);
             }
             if response.dragged_by(egui::PointerButton::Primary) {
                 let wanted = moved + response.drag_delta();

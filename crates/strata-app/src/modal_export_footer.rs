@@ -3,26 +3,26 @@
 //! `modal_export.rs` 가 300줄을 넘어 한 함수의 구간을 옮겼다.
 //! 실행 순서는 호출부가 보장한다.
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 use crate::submit_package_run::convert_layer_tooltip;
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Stroke, Vec2};
 
-const PAPER_INK: Color32 = Color32::from_rgb(30, 30, 28);
-const PAPER_MUTED_INK: Color32 = Color32::from_rgb(142, 139, 132);
-const PAPER_BORDER: Color32 = Color32::from_rgb(194, 192, 182);
-const PAPER_DISABLED_FILL: Color32 = Color32::from_rgb(240, 238, 230);
-const PRIMARY_FILL: Color32 = Color32::from_rgb(181, 87, 58);
-
-fn secondary_button(label: &str, min_w: f32, enabled: bool) -> egui::Button<'_> {
-    let (fg, fill) = if enabled {
-        (PAPER_INK, Color32::WHITE)
+fn secondary_button(label: &str, min_w: f32, enabled: bool) -> egui::Button<'static> {
+    if enabled {
+        secondary_modal_button(egui::RichText::new(label).size(12.5))
+            .min_size(Vec2::new(min_w, 32.0))
     } else {
-        (PAPER_MUTED_INK, PAPER_DISABLED_FILL)
-    };
-    egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))
-        .fill(fill)
-        .stroke(Stroke::new(1.0, PAPER_BORDER))
-        .corner_radius(6.0)
+        egui::Button::new(
+            egui::RichText::new(label)
+                .size(12.5)
+                .color(ui_colors::ink_disabled()),
+        )
+        .fill(ui_colors::disabled_surface())
+        .stroke(Stroke::new(1.0, ui_colors::border()))
+        .corner_radius(ui_colors::RADIUS_CTRL)
         .min_size(Vec2::new(min_w, 32.0))
+    }
 }
 
 pub(crate) fn paint_export_submit_footer(
@@ -67,15 +67,9 @@ pub(crate) fn paint_export_submit_footer(
                 app.modals.submit_result_banner = None;
                 app.modals.active = None;
             }
-            let export_btn = egui::Button::new(
-                egui::RichText::new("제출 꾸러미 만들기…")
-                    .color(Color32::WHITE)
-                    .strong()
-                    .size(13.0),
+            let export_btn = primary_cta_button(
+                egui::RichText::new("제출 꾸러미 만들기…").size(13.0),
             )
-            .fill(PRIMARY_FILL)
-            .stroke(Stroke::NONE)
-            .corner_radius(6.0)
             .min_size(Vec2::new(160.0, 32.0));
             // KaSubmitFlow.cpp:81 — the real package (submit_builder), not the placeholder square.
             if ui.add(export_btn).clicked() {

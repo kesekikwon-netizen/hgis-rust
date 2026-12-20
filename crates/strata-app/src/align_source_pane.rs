@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Stroke, TextureHandle,
 
 use super::gui_ribbon_align::active_ui_mut;
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::ref_vector::data::{LoadSpec, RefVectorData};
 use crate::ref_vector::raster::{render as render_vector, Raster, RasterView};
 
@@ -216,7 +217,7 @@ impl StrataAppState {
             });
             let (rect, response) = ui.allocate_exact_size(ui.available_size().max(Vec2::splat(1.0)), egui::Sense::click_and_drag());
             let p = ui.painter_at(rect);
-            p.rect_filled(rect, 4.0, if is_vector { Color32::WHITE } else { Color32::from_rgb(225, 223, 216) });
+            p.rect_filled(rect, 4.0, if is_vector { Color32::WHITE } else { ui_colors::abyss() });
             let rect = rect.shrink(20.0_f32.min(rect.width().min(rect.height()).max(0.0) * 0.25));
             let Some(mut s) = active_ui_mut(&mut self.align.raster, &mut self.align.vector) else { return };
             *s.source_rect = Some(rect);

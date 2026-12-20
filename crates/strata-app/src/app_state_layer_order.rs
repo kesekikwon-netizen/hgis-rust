@@ -2,11 +2,12 @@
 //! 658-665`: QTreeView, MoveAction, drop indicator) and its undo step (`KaLayerTreeUndo`, `MainWindowUndo.cpp:
 //! 391-393`). A row stays in its own part of the legend; the map and a sheet draw the rows in their order.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use eframe::egui::{self, Pos2, Rect, Stroke};
 use strata_types::schema::LegendGroup;
 
 use super::UndoStep;
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 /// A row of the legend held with the mouse, and where it would go if let go now: above the named row, or
 /// below it.
@@ -65,7 +66,7 @@ impl StrataAppState {
         drag.onto = under.filter(|((key, of, _), _)| *key != drag.key && Some(*of) == group).map(|((key, _, row), at)| (key.clone(), at.y > row.center().y));
         if let Some(((_, _, row), _)) = under.filter(|_| drag.onto.is_some()) {
             let y = if drag.onto.as_ref().is_some_and(|(_, below)| *below) { row.bottom() } else { row.top() };
-            ui.painter().line_segment([Pos2::new(row.left(), y), Pos2::new(row.right(), y)], Stroke::new(2.0, Color32::from_rgb(181, 87, 58)));
+            ui.painter().line_segment([Pos2::new(row.left(), y), Pos2::new(row.right(), y)], Stroke::new(2.0, ui_colors::gold_bright()));
         }
         if ui.input(|i| i.pointer.primary_down()) {
             self.home_map.legend_drag = Some(drag);

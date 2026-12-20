@@ -6,12 +6,13 @@ use eframe::egui::{self, Color32, Event, PointerButton, Pos2, Rect, Shape, Vec2}
 use strata_storage::qt_ini::{escaped_point, read_point, IniFile};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 fn mark() -> Color32 {
     Color32::from_rgb(1, 2, 3)
 }
 fn card_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(252, 251, 247, 248)
+    super::opacity_card_fill()
 }
 
 fn ini_with(map: Option<(i32, i32)>, drawing: Option<(i32, i32)>) -> (tempfile::TempDir, std::path::PathBuf) {
@@ -94,7 +95,7 @@ fn ini_restores_map_and_drawing_points_independently() {
     near(offset(card, host), Vec2::new(40.0, 90.0));
 
     let drawing = run(&mut app, &ctx, vec![], true);
-    let (host, card) = (painted(&drawing, Color32::from_rgb(245, 243, 236)), painted(&drawing, card_fill()));
+    let (host, card) = (painted(&drawing, ui_colors::abyss()), painted(&drawing, card_fill()));
     near(offset(card, host), Vec2::new(70.0, 40.0));
 
     let text = std::fs::read_to_string(&path).unwrap();
@@ -108,7 +109,7 @@ fn a_late_read_keeps_a_dragged_card_and_a_still_click_is_not_saved() {
     let (_dir, path) = ini_with(Some((40, 90)), Some((70, 40)));
     let (mut app, ctx) = app_at(&path);
     let first = run(&mut app, &ctx, vec![], true);
-    let (host, card) = (painted(&first, Color32::from_rgb(245, 243, 236)), painted(&first, card_fill()));
+    let (host, card) = (painted(&first, ui_colors::abyss()), painted(&first, card_fill()));
     let from = card.min + Vec2::new(12.0, 10.0);
     let by = Vec2::new(50.0, -20.0);
     run(&mut app, &ctx, vec![Event::PointerMoved(from), press(from, true)], true);
@@ -118,7 +119,7 @@ fn a_late_read_keeps_a_dragged_card_and_a_still_click_is_not_saved() {
     file.write(&path).unwrap();
     app.reload_opacity_rails();
     let during = run(&mut app, &ctx, vec![], true);
-    let (host_now, card_now) = (painted(&during, Color32::from_rgb(245, 243, 236)), painted(&during, card_fill()));
+    let (host_now, card_now) = (painted(&during, ui_colors::abyss()), painted(&during, card_fill()));
     near(offset(card_now, host_now), offset(card, host) + by);
     run(&mut app, &ctx, vec![press(from + by, false)], true);
     let saved = IniFile::read(&path).unwrap();

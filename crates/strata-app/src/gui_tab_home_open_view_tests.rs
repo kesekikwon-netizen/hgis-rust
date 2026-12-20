@@ -17,6 +17,7 @@ use crate::gui_layer_panel::{
     UX_LEGEND_ALT_ROW, UX_LEGEND_BAND_HEIGHT, UX_LEGEND_BAND_INK, UX_LEGEND_BAND_RULE,
     UX_LEGEND_ROW_HEIGHT, UX_LEGEND_SWATCH_FRAME, UX_LEGEND_SWATCH_SIZE,
 };
+use crate::gui_theme_fonts::ui_colors;
 
 fn opened(work_crs: WorkCrs, screen: [f64; 2]) -> (StrataAppState, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -63,18 +64,18 @@ fn layers_only_open_leaves_the_status_line_empty() {
     assert_eq!(app.home_map.draw_guide_message.as_deref(), Some(""));
 }
 
-/// 범례 모양은 C++ 화면을 잰 값: 줄 22·구역 띠 16(`KaLayerSectionDelegate.h:21`), 견본 테두리 상자
-/// 20×14, 교차 줄 (240,238,230), 띠 윗줄 (135,134,127), 띠 제목 (137,137,137), 견본 테두리 (20,20,19).
+/// 범례 치수는 C++ 화면을 잰 값(줄 22·구역 띠 16 `KaLayerSectionDelegate.h:21`, 견본 테두리 상자
+/// 20×14)을 유지하고, 색상은 단일 잿빛+황금 토큰(`ui_colors::{alt_row, border_strong, ink_muted}`)을 쓴다.
 /// 구역 띠는 따로 한 줄이 아니라 그 구역 첫 레이어 행 위에 붙는다.
 #[test]
 fn legend_layout_follows_the_cpp_measurements_and_bands_sit_on_the_first_row() {
     assert_eq!(UX_LEGEND_ROW_HEIGHT, 22.0);
     assert_eq!(UX_LEGEND_BAND_HEIGHT, 16.0);
     assert_eq!(UX_LEGEND_SWATCH_SIZE, [20.0, 14.0]);
-    assert_eq!(UX_LEGEND_ALT_ROW, Color32::from_rgb(240, 238, 230));
-    assert_eq!(UX_LEGEND_BAND_RULE, Color32::from_rgb(135, 134, 127));
-    assert_eq!(UX_LEGEND_BAND_INK, Color32::from_rgb(137, 137, 137));
-    assert_eq!(UX_LEGEND_SWATCH_FRAME, Color32::from_rgb(20, 20, 19));
+    assert_eq!(UX_LEGEND_ALT_ROW, ui_colors::alt_row());
+    assert_eq!(UX_LEGEND_BAND_RULE, ui_colors::border_strong());
+    assert_eq!(UX_LEGEND_BAND_INK, ui_colors::ink_muted());
+    assert_eq!(UX_LEGEND_SWATCH_FRAME, ui_colors::border_strong());
 
     let (app, _dir) = opened(WorkCrs::Epsg5187, [1000.0, 600.0]);
     let c = Color32::BLACK;

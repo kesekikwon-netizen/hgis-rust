@@ -11,10 +11,12 @@ use eframe::egui::{self, Color32, FontFamily, Pos2, RawInput, Rect, Shape, Vec2}
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 
 use super::MapToolFlags;
 
-const ACCENT: Color32 = Color32::from_rgb(181, 87, 58);
+const PILL_STROKE: Color32 = ui_colors::gold_solid();
+const GLYPH_INK: Color32 = ui_colors::gold_bright();
 
 fn draw_flags(tool: MapToolKind, cursor_world: Option<[f64; 2]>) -> MapToolFlags {
     MapToolFlags {
@@ -43,7 +45,7 @@ fn paint_hud(app: &mut StrataAppState, input: MapToolFlags) -> (Rect, Vec<Shape>
 
 fn find_pill_rect(shapes: &[Shape]) -> Option<Rect> {
     shapes.iter().find_map(|s| match s {
-        Shape::Rect(r) if r.stroke.color == ACCENT => Some(r.rect),
+        Shape::Rect(r) if r.stroke.color == PILL_STROKE => Some(r.rect),
         _ => None,
     })
 }
@@ -82,23 +84,23 @@ fn glyph_signature_in_hud(shapes: &[Shape], glyph_box: Rect) -> Vec<String> {
         .iter()
         .filter_map(|s| match s {
             Shape::LineSegment { points, stroke }
-                if stroke.color == ACCENT && glyph_box.expand(2.0).contains(points[0]) =>
+                if stroke.color == GLYPH_INK && glyph_box.expand(2.0).contains(points[0]) =>
             {
                 Some(format!("L:{:.1},{:.1}-{:.1},{:.1}", points[0].x, points[0].y, points[1].x, points[1].y))
             }
             Shape::Path(p)
-                if p.stroke.color == eframe::epaint::ColorMode::Solid(ACCENT)
+                if p.stroke.color == eframe::epaint::ColorMode::Solid(GLYPH_INK)
                     && p.points.first().is_some_and(|pt| glyph_box.expand(2.0).contains(*pt)) =>
             {
                 Some(format!("P:{}:{}:{:.1},{:.1}", p.closed, p.points.len(), p.points[0].x, p.points[0].y))
             }
             Shape::Circle(c)
-                if (c.stroke.color == ACCENT || c.fill == ACCENT) && glyph_box.expand(2.0).contains(c.center) =>
+                if (c.stroke.color == GLYPH_INK || c.fill == GLYPH_INK) && glyph_box.expand(2.0).contains(c.center) =>
             {
                 Some(format!("C:{:.1},{:.1}:{:.1}", c.center.x, c.center.y, c.radius))
             }
             Shape::Rect(r)
-                if r.stroke.color == ACCENT && r.rect.width() < 24.0 && glyph_box.expand(2.0).contains(r.rect.center()) =>
+                if r.stroke.color == GLYPH_INK && r.rect.width() < 24.0 && glyph_box.expand(2.0).contains(r.rect.center()) =>
             {
                 Some(format!("R:{:.1},{:.1}:{:.1}x{:.1}", r.rect.min.x, r.rect.min.y, r.rect.width(), r.rect.height()))
             }
@@ -112,7 +114,7 @@ fn expected_svg_signature(canvas: Rect, icon_id: &str) -> Vec<String> {
     let glyph_rect = Rect::from_min_size(Pos2::new(canvas.left() + 22.0, canvas.top() + 20.0), Vec2::splat(20.0));
     let out = ctx.run(RawInput::default(), |ctx| {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("icon_ref")));
-        assert!(crate::svg_path_paint::paint_svg_icon(&p, glyph_rect, icon_id, ACCENT));
+        assert!(crate::svg_path_paint::paint_svg_icon(&p, glyph_rect, icon_id, GLYPH_INK));
     });
     let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
     glyph_signature_in_hud(&shapes, glyph_rect)
