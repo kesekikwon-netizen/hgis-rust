@@ -11,7 +11,33 @@ pub(crate) fn snap_temp_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("strata-snap-{}", std::process::id()))
 }
 
+/// Drops `--snap` scratch files on exit only when `--snap` ran, inside `temp_dir`, and never when
+/// `snap_prefix` outputs PNGs inside `dir` (`S3-OPT`).
+pub(crate) fn cleanup_snap_temp_dir(active: bool, snap_prefix: Option<&std::path::Path>, dir: &std::path::Path) {
+    if !active || !dir.exists() { return; }
+    let is_snap = dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("strata-snap-"));
+    if !is_snap || !dir.starts_with(std::env::temp_dir()) || snap_prefix.is_some_and(|p| p.starts_with(dir)) {
+        return;
+    }
+    if std::fs::remove_dir_all(dir).is_err() && dir.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 impl StrataAppState {
+    fn finish_snap_step(&mut self, ctx: &egui::Context) {
+        let Some(snap) = self.snap.as_mut() else { return };
+        if !snap.steps.is_empty() { snap.steps.remove(0); }
+        snap.waiting = false;
+        snap.settle = 8;
+        if snap.steps.is_empty() {
+            // S0 — 스냅이 쓴 최근 조사·마지막 폴더는 이 사본에 있다(사용자 ini 는 읽기만).
+            if let Some(ini) = &self.settings_ini { eprintln!("[SNAP] 설정 사본: {}", ini.display()); }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// 스냅샷 단계를 한 프레임 진행한다. 모든 단계가 끝나면 뷰포트를 닫는다.
     pub(crate) fn snap_tick(&mut self, ctx: &egui::Context) {
         let Some(snap) = self.snap.as_ref() else {
@@ -35,32 +61,16 @@ impl StrataAppState {
                 })
             });
             if let Some(img) = taken {
-                if let Some(snap) = self.snap.as_mut() {
-                    let name = snap
-                        .steps
-                        .first()
-                        .map_or_else(|| "snap".to_owned(), |s| s.name.clone());
+                if let Some(snap) = self.snap.as_ref() {
+                    let name = snap.steps.first().map_or_else(|| "snap".to_owned(), |s| s.name.clone());
                     let mut path = snap.prefix.clone();
                     path.push(format!("{name}.png"));
                     match write_png(&path, &img) {
-                        Ok(bytes) => {
-                            eprintln!("[SNAP] {name} -> {} ({bytes} bytes)", path.display());
-                        }
+                        Ok(bytes) => eprintln!("[SNAP] {name} -> {} ({bytes} bytes)", path.display()),
                         Err(e) => eprintln!("[SNAP] {name} 저장 실패: {e}"),
                     }
-                    snap.steps.remove(0);
-                    snap.waiting = false;
-                    snap.settle = 8;
-                    if snap.steps.is_empty() {
-                        // S0 — 스냅이 쓴 최근 조사·마지막 폴더는 이 사본에 있다(사용자 ini 는 읽기만).
-                        if let Some(ini) = &self.settings_ini {
-                            eprintln!("[SNAP] 설정 사본: {}", ini.display());
-                        }
-                        // 마지막 캡처 뒤 창을 닫는다 — 전에는 has_work() 가 거짓이 되어 아래 닫기에
-                        // 닿지 못하고 바깥 timeout 으로만 끝났다.
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
                 }
+                self.finish_snap_step(ctx);
             }
             ctx.request_repaint();
             return;
@@ -84,16 +94,7 @@ impl StrataAppState {
         if let Some(action) = step.action.clone() {
             if action == "@perf_map" || action.starts_with("@perf_map=") {
                 if crate::perf_bench::tick_snap_perf_step(self, ctx, &action, &step.name) {
-                    if let Some(snap) = self.snap.as_mut() {
-                        snap.steps.remove(0);
-                        snap.settle = 8;
-                        if snap.steps.is_empty() {
-                            if let Some(ini) = &self.settings_ini {
-                                eprintln!("[SNAP] 설정 사본: {}", ini.display());
-                            }
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                    }
+                    self.finish_snap_step(ctx);
                 }
                 ctx.request_repaint();
                 return;
@@ -143,7 +144,7 @@ impl StrataAppState {
                 self.start_new_survey_project_with_path(&name, &path, crs);
                 self.modals.active = None;
             }
-            "@close_modal" => self.modals.active = None,
+            "@close_modal" => self.close_active_modal(),
             "@tab_home" => self.active_tab = crate::app_state::MainTab::Home,
             // 홈 「인터넷 확인」을 누른 것처럼 VWorld 서버에 한 번 묻는다(답은 뒤 단계들에서).
             "@internet_check" => {

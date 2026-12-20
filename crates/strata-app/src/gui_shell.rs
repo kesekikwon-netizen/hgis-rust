@@ -132,9 +132,7 @@ impl StrataAppState {
 
 impl eframe::App for StrataAppState {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.flush_align_previews_sync();
-        self.shutdown_export5179_on_exit();
-        self.drop_heritage_run();
+        crate::shutdown_hub::ShutdownHub::global().shutdown_app(self);
     }
 
     /// Always opaque so the OpenGL surface never composites transparently with Windows DWM.
@@ -143,6 +141,8 @@ impl eframe::App for StrataAppState {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        crate::gui_theme_fonts::poll_deferred_bold_font(ctx);
+        self.poll_home_probe(ctx);
         self.drive_topographic_download(frame, ctx.input(|i| i.time));
         self.drive_topographic_post(ctx);
         self.drive_reference_maps(ctx, ctx.input(|i| i.time));
