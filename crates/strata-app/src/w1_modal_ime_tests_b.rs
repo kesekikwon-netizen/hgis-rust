@@ -25,8 +25,8 @@ fn run_step(app: &mut StrataAppState, ctx: &egui::Context, time: &mut f64, size:
         events,
         ..Default::default()
     };
-    ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     })
 }
 
@@ -52,7 +52,7 @@ fn find_text_rect(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option
 #[test]
 fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
     let ctx = egui::Context::default();
-    let (id_a, id_b) = (egui::Id::new("w1_ime_field_a"), egui::Id::new("w1_ime_field_b"));
+    let (id_a, id_b) = (egui::Id::unique("w1_ime_field_a"), egui::Id::unique("w1_ime_field_b"));
     let (mut buf_a, mut buf_b, mut time) = (String::new(), "값".to_owned(), 0.0);
     let mut frame = |events: Vec<Event>, focus_req: Option<egui::Id>| -> bool {
         time += 0.05;
@@ -63,9 +63,9 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(raw, |ctx| {
+        let _ = ctx.run_pass(raw, |ctx| {
             crate::ime_guard::sync(ctx);
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let ra = ui.add(egui::TextEdit::singleline(&mut buf_a).id(id_a));
                 crate::ime_guard::refocus_if_ime_blocked(ctx, &ra);
                 let rb = ui.add(egui::TextEdit::singleline(&mut buf_b).id(id_b));
@@ -74,7 +74,7 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
                     ctx.memory_mut(|m| m.request_focus(target));
                 }
                 confirmed = crate::ime_guard::enter_confirmed(ctx);
-            });
+            }));
         });
         confirmed
     };
@@ -82,7 +82,7 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
     assert!(!frame(vec![], Some(id_a)));
     assert!(!frame(vec![], None));
     assert_eq!(ctx.memory(|m| m.focused()), Some(id_a));
-    assert!(!frame(vec![Event::Ime(ImeEvent::Enabled), Event::Ime(ImeEvent::Preedit("한".to_owned()))], None));
+    assert!(!frame(vec![Event::Ime(ImeEvent::Preedit { text: "한".to_owned(), active_range_chars: None })], None));
     assert!(crate::ime_guard::is_ime_blocking_enter(&ctx));
 
     assert!(!frame(vec![], Some(id_b)));
@@ -97,7 +97,7 @@ fn ime_guard_clears_stale_composing_when_focus_moves_between_text_edits() {
 #[test]
 fn ime_guard_clears_stale_composing_on_plain_text_without_ime() {
     let ctx = egui::Context::default();
-    let id_a = egui::Id::new("w1_ime_plain_text_field");
+    let id_a = egui::Id::unique("w1_ime_plain_text_field");
     let (mut buf, mut time) = (String::new(), 0.0);
     let mut frame = |events: Vec<Event>, focus: bool| -> bool {
         time += 0.05;
@@ -108,23 +108,23 @@ fn ime_guard_clears_stale_composing_on_plain_text_without_ime() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(raw, |ctx| {
+        let _ = ctx.run_pass(raw, |ctx| {
             crate::ime_guard::sync(ctx);
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let r = ui.add(egui::TextEdit::singleline(&mut buf).id(id_a));
                 crate::ime_guard::refocus_if_ime_blocked(ctx, &r);
                 if focus {
                     r.request_focus();
                 }
                 confirmed = crate::ime_guard::enter_confirmed(ctx);
-            });
+            }));
         });
         confirmed
     };
 
     assert!(!frame(vec![], true));
     assert!(!frame(vec![], false));
-    assert!(!frame(vec![Event::Ime(ImeEvent::Preedit("한".to_owned()))], false));
+    assert!(!frame(vec![Event::Ime(ImeEvent::Preedit { text: "한".to_owned(), active_range_chars: None })], false));
     assert!(!frame(vec![Event::Text("a".to_owned())], false));
     assert!(
         frame(vec![key_ev(Key::Enter)], false),
@@ -206,7 +206,7 @@ fn compact_ribbon_search_guards_enter_during_korean_ime_commit() {
         &ctx,
         &mut time,
         size,
-        vec![Event::Ime(ImeEvent::Enabled), Event::Ime(ImeEvent::Preedit("지".to_owned()))],
+        vec![Event::Ime(ImeEvent::Preedit { text: "지".to_owned(), active_range_chars: None })],
     );
     let out_ime = run_step(
         &mut app,

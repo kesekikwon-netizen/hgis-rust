@@ -242,7 +242,7 @@ fn test_d15_scale_bar_quarters_and_opacity_rail_vector_brightness() {
     app.active_tab = MainTab::Map;
     let ctx = egui::Context::default();
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), ..Default::default() };
-    let _ = ctx.run(raw, |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let _ = ctx.run_pass(raw, |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
     let map_w = app.home_map.viewport.screen_size_px[0];
     assert!(
         (map_w - 954.0).abs() <= 4.0,
@@ -263,8 +263,8 @@ fn test_theme2_ash_gold_chrome_ribbon_subtoolbar_tabbar_and_status_bar() {
     let ctx = egui::Context::default();
     apply_theme_tokens(&ctx, &app.theme);
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), ..Default::default() };
-    let _ = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
-    let out = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let _ = ctx.run_pass(raw.clone(), |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
+    let out = ctx.run_pass(raw.clone(), |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
     let (mut rects, mut texts) = (Vec::new(), Vec::new());
     fn visit(s: &egui::Shape, rects: &mut Vec<(egui::Rect, egui::Color32, egui::Stroke)>, texts: &mut Vec<(String, egui::Pos2, egui::Color32)>) {
         match s {
@@ -286,8 +286,8 @@ fn test_theme2_ash_gold_chrome_ribbon_subtoolbar_tabbar_and_status_bar() {
     assert!(rects.iter().any(|(r, f, _)| r.top() >= 860.0 && *f == ui_colors::chrome()), "bottom status bar must paint chrome background");
     // Verify P0 top-chrome popups (region + snap assist + DEM menu) render active Ash-Gold frames.
     (app.ribbon.app_bar.region_popup_open, app.ribbon.snap_assist_menu_open, app.ribbon.dem_menu_open) = (true, true, true);
-    let _ = ctx.run(raw.clone(), |ctx| { let _ = app.render_workspace_egui(ctx); });
-    let out_pop = ctx.run(egui::RawInput { time: Some(1.0), ..raw }, |ctx| { let _ = app.render_workspace_egui(ctx); });
+    let _ = ctx.run_pass(raw.clone(), |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
+    let out_pop = ctx.run_pass(egui::RawInput { time: Some(1.0), ..raw }, |ctx| { let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui)); });
     let (mut pop_rects, mut pop_texts) = (Vec::new(), Vec::new());
     out_pop.shapes.iter().for_each(|c| visit(&c.shape, &mut pop_rects, &mut pop_texts));
     assert!(pop_rects.iter().filter(|(_, f, st)| *f == ui_colors::surface() && st.color == ui_colors::gold_bright()).count() >= 4, "region/snap/DEM popups must use active Ash-Gold frame");

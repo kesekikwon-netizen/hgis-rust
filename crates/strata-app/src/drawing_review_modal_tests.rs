@@ -43,11 +43,10 @@ fn review_every_app_modal_owns_history_in_open_and_closing_frames() {
             h.app.modals.active = before_open.then_some(modal);
             // Dispatch-only here: no account or download renderer is invoked (target/cpp-ref/src/app/MainWindow.cpp:1184-1208).
             let input = egui::RawInput {
-                modifiers: Modifiers::CTRL,
-                events: vec![key_event(Key::Z, Modifiers::CTRL, true)],
+                events: vec![Event::ModifiersChanged(Modifiers::CTRL), key_event(Key::Z, Modifiers::CTRL, true)],
                 ..Default::default()
             };
-            let _ = dispatch_ctx.run(input, |ctx| {
+            let _ = dispatch_ctx.run_pass(input, |ctx| {
                 let pending = h.app.handle_cpp_keyboard_shortcuts(ctx);
                 h.app.modals.active = after_open.then_some(modal);
                 pending.apply(&mut h.app, ctx);

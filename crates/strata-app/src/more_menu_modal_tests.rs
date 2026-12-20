@@ -15,7 +15,7 @@ fn run_frame(ctx: &egui::Context, events: Vec<Event>, f: impl FnMut(&egui::Conte
         events,
         ..Default::default()
     };
-    let _ = ctx.run(input, f);
+    let _ = ctx.run_pass(input, f);
 }
 
 fn escape_events() -> Vec<Event> {

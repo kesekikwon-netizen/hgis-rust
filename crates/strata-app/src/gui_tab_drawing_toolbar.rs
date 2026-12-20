@@ -73,10 +73,10 @@ impl StrataAppState {
             // syncAdjustButton (KaDrawingStudio.cpp:3616-3621): the button reads 「조정 끝」 while the mode is on.
             let lbl = if i == 2 && self.drawing.map_adjust_active { "조정 끝" } else { *lbl };
             let cell_resp = ui
-                .interact(cell_r, ui.id().with(("drawing_toolbar_btn", i)), egui::Sense::click())
+                .interact(cell_r, ui.scope_id().with(("drawing_toolbar_btn", i)), egui::Sense::click())
                 .on_hover_text(*tip);
             cell_resp.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), lbl)
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), lbl)
             });
 
             let active = (i == 0 && self.drawing.coord_callout_mode)

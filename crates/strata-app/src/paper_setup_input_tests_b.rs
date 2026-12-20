@@ -2,7 +2,7 @@
 use super::*;
 
 pub(super) fn card(h: &Harness) -> Rect {
-    h.ctx.read_response(egui::Id::new("ka_modal_paper_setup")).expect("actual paper surface").rect
+    h.ctx.read_response(egui::Id::unique("ka_modal_paper_setup")).expect("actual paper surface").rect
 }
 
 #[test]
@@ -21,10 +21,10 @@ fn paper_setup_header_close_and_reopen_reset_the_draft() {
     }
     let output = h.frame(vec![]);
     for text in ["210", "297"] {
-        assert!(visible_text(&output, text, h.ctx.screen_rect()).is_some());
+        assert!(visible_text(&output, text, h.ctx.content_rect()).is_some());
     }
     // One logical point is the render rounding allowance, not a sheet/map tolerance.
-    assert!(card(&h).center().distance(h.ctx.screen_rect().center()) <= 1.0, "keyboard entry reused a previous click anchor");
+    assert!(card(&h).center().distance(h.ctx.content_rect().center()) <= 1.0, "keyboard entry reused a previous click anchor");
     h.save("paper-keyboard-reopened");
     click(&mut h, "취소");
     assert_eq!(work(&h), before);
@@ -74,7 +74,7 @@ fn paper_setup_resize_keeps_actions_and_custom_draft_reachable() {
     }
     h.save("paper-resized-custom-short");
     for label in ["취소", "용지 만들기"] {
-        assert!(h.ctx.screen_rect().expand(1.0).contains_rect(control(&mut h, label)));
+        assert!(h.ctx.content_rect().expand(1.0).contains_rect(control(&mut h, label)));
     }
     click(&mut h, "취소");
     assert!(h.app.modals.active.is_none());
@@ -95,8 +95,8 @@ fn paper_setup_native_double_dpi_has_visible_actions_in_short_client() {
             ..Default::default()
         };
         input.viewports.get_mut(&egui::ViewportId::ROOT).expect("native viewport").native_pixels_per_point = Some(2.0);
-        output = h.ctx.run(input, |ctx| {
-            h.app.render_workspace_egui(ctx);
+        output = h.ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|ui| h.app.render_workspace_egui(ui));
         });
         textures.apply(&output.textures_delta);
     }

@@ -73,21 +73,21 @@ fn live_drawing_slot_is_async_isolated_from_map_and_textures_honor_free() {
     let ctx = egui::Context::default();
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(420.0, 297.0));
     // First live Drawing Studio pass spawns async worker into SLOT_DRAWING (not synchronous!).
-    let _ = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let f = app.sheet_frame_for(rect, rect, 1.0, ui.painter_at(rect), false);
             app.paint_sheet_reference_layers(&f);
-        });
+        }));
     });
     assert!(app.pictures.layers[0].shown().is_none(), "live Drawing Studio must not touch SLOT_MAP");
 
     let deadline = Instant::now() + Duration::from_secs(10);
     while app.pictures.layers[0].drawing_shown().is_none() && Instant::now() < deadline {
-        let _ = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let f = app.sheet_frame_for(rect, rect, 1.0, ui.painter_at(rect), false);
                 app.paint_sheet_reference_layers(&f);
-            });
+            }));
         });
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -96,13 +96,13 @@ fn live_drawing_slot_is_async_isolated_from_map_and_textures_honor_free() {
 
     // Verify `Textures::apply` honors `delta.free` on the next pass (no unbounded leak).
     let mut textures = Textures::default();
-    let out1 = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        let h = ctx.load_texture("ephemeral", egui::ColorImage::new([4, 4], Color32::RED), egui::TextureOptions::NEAREST);
+    let out1 = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        let h = ctx.load_texture("ephemeral", egui::ColorImage::filled([4, 4], Color32::RED), egui::TextureOptions::NEAREST);
         ctx.layer_painter(egui::LayerId::background()).image(h.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
     });
     textures.apply(&out1.textures_delta);
     let len_after_drop_pass = textures.len();
-    let out2 = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |_| {});
+    let out2 = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |_| {});
     textures.apply(&out2.textures_delta);
     assert!(textures.len() < len_after_drop_pass, "delta.free must evict retired textures on next pass");
 }
@@ -152,7 +152,7 @@ fn offline_picture_only_backdrop_and_submit_readme_include_aligned_picture() {
 #[test]
 fn serves_slot_checks_unpadded_window_and_both_xy_densities() {
     let ctx = egui::Context::default();
-    let tex = ctx.load_texture("t", egui::ColorImage::new([4, 4], Color32::WHITE), egui::TextureOptions::NEAREST);
+    let tex = ctx.load_texture("t", egui::ColorImage::filled([4, 4], Color32::WHITE), egui::TextureOptions::NEAREST);
     let shown = (Wanted { window: [10, 10, 100, 100], size: [100, 50] }, tex, 0);
     let visible = [20, 20, 50, 50];
     // Padded want extends outside shown.window, yet visible is covered and X/Y density matches (1.0 & 0.5).
@@ -225,8 +225,8 @@ fn crs_retained_4326_sized_in_metres_and_unknown_crs_fails_closed() {
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 200.0));
     let vp = ViewportTransform::new([219_008.0, 360_008.0], 1.0, [200.0, 200.0]);
     let mut painted = true;
-    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        let tex = ctx.load_texture("b", egui::ColorImage::new([4, 4], Color32::RED), egui::TextureOptions::NEAREST);
+    let out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        let tex = ctx.load_texture("b", egui::ColorImage::filled([4, 4], Color32::RED), egui::TextureOptions::NEAREST);
         let p = ctx.layer_painter(egui::LayerId::background());
         painted = paint_picture_mesh(&bad, Wanted { window: [0, 0, 16, 16], size: [16, 16] }, &tex, &p, rect, &vp, (5187, 1.0));
     });

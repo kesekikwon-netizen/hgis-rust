@@ -50,7 +50,7 @@ fn attach_fake_key_clock(app: &mut StrataAppState, initial: &str) -> (Instant, A
 }
 
 pub(super) fn flush_ctx(ctx: &egui::Context, rect: Rect) {
-    let _ = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |_| {});
+    let _ = ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |_| {});
 }
 
 /// (f1) After 6 panicking workers unwind, keys leave `in_flight`, slots return, failures are recorded,
@@ -243,10 +243,10 @@ fn test_map1b_f3_schedules_single_repaint_at_earliest_retry_end_only_for_view() 
     let delays_cb = Arc::clone(&delays);
     ctx.set_request_repaint_callback(move |info| delays_cb.lock().unwrap().push(info.delay));
     let raw = RawInput { screen_rect: Some(rect), predicted_dt: 0.0, ..Default::default() };
-    let out = ctx.run(raw.clone(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(raw.clone(), |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_basemap_layer_with(ctx, &ui.painter_at(rect), rect, |_k, _key, _z, _x, _y| move || None);
-        });
+        }));
     });
     assert_eq!(*delays.lock().unwrap(), vec![Duration::from_secs(18)]);
     assert_eq!(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay, Duration::from_secs(18));
@@ -257,10 +257,10 @@ fn test_map1b_f3_schedules_single_repaint_at_earliest_retry_end_only_for_view() 
     }
     flush_ctx(&ctx, rect);
     delays.lock().unwrap().clear();
-    let out_idle = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out_idle = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_basemap_layer_with(ctx, &ui.painter_at(rect), rect, |_k, _key, _z, _x, _y| move || None);
-        });
+        }));
     });
     assert_eq!(out_idle.viewport_output[&egui::ViewportId::ROOT].repaint_delay, Duration::MAX);
     assert!(delays.lock().unwrap().is_empty());

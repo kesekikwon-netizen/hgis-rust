@@ -80,8 +80,8 @@ fn with_received_cadastral_map(app: &mut StrataAppState, dir: &std::path::Path) 
     let ctx = eframe::egui::Context::default();
     let rect = eframe::egui::Rect::from_min_size(eframe::egui::Pos2::ZERO, eframe::egui::vec2(640.0, 480.0));
     for _ in 0..3 {
-        let _ = ctx.run(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-            eframe::egui::CentralPanel::default().show(ctx, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect));
+        let _ = ctx.run_pass(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect)));
         });
     }
     assert!(app.ref_vectors.extent_of(crate::ref_vector::cadastral::layer::CADASTRAL_KEY).is_some(), "the received map is read");
@@ -242,8 +242,8 @@ fn snap_lines_user_shp() {
     let ctx = eframe::egui::Context::default();
     let rect = eframe::egui::Rect::from_min_size(eframe::egui::Pos2::ZERO, eframe::egui::vec2(640.0, 480.0));
     for _ in 0..3 {
-        let _ = ctx.run(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-            eframe::egui::CentralPanel::default().show(ctx, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect));
+        let _ = ctx.run_pass(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect)));
         });
     }
     let user_key = app.left_layers.entries.iter().find(|e| e.layer_key.starts_with("user:")).map(|e| (e.layer_key.clone(), e.label_ko.clone())).expect("user shp row");

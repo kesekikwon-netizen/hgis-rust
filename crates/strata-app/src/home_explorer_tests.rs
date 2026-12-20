@@ -100,7 +100,7 @@ fn a_render_snapshot_cannot_replay_old_pending_preference_writes() {
 fn actual_home_at_narrow_width_never_paints_overlapping_dashboard_columns() {
     let mut app = crate::app_state::StrataAppState::new_startup();
     let rendered = crate::test_mods::ui_snapshot_support::render([640, 480], |ctx| {
-        eframe::egui::CentralPanel::default().show(ctx, |ui| app.render_home_tab_ui(ui));
+        ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.render_home_tab_ui(ui)));
     });
     for (text, rect) in rendered.text_rects() {
         assert!(rect.right() <= 640.5, "home text overflows640px: {text} at{rect:?}");
@@ -141,8 +141,8 @@ fn pending_pin_writes_finish_even_after_leaving_the_home_tab() {
     let ctx = eframe::egui::Context::default();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while app.explorer.busy() && std::time::Instant::now() < deadline {
-        let _ = ctx.run(Default::default(), |ctx| {
-            app.render_workspace_egui(ctx);
+        let _ = ctx.run_pass(Default::default(), |ctx| {
+            ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         std::thread::sleep(std::time::Duration::from_millis(3));
     }
@@ -164,7 +164,7 @@ fn actual_folder_rows_and_long_pins_fit_each_monitor_without_text_overlap() {
         settle(&mut app.explorer);
         app.explorer.pin(temp.path().join("a-long-frequent-survey-folder-name-that-must-elide"));
         let rendered = crate::test_mods::ui_snapshot_support::render([width, height], |ctx| {
-            eframe::egui::CentralPanel::default().show(ctx, |ui| app.render_home_tab_ui(ui));
+            ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.render_home_tab_ui(ui)));
         });
         let glyphs = rendered.text_clips().into_iter().filter(|(_, r, c)| r.intersects(*c)).map(|(text, rect, clip)| (text, rect.intersect(clip), clip)).collect::<Vec<_>>();
         for (text, rect, clip) in &glyphs {

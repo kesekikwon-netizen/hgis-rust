@@ -123,12 +123,15 @@ fn opening_another_survey_discards_the_old_style_session() {
         .insert("feature_poly".into(), original);
     h.open();
     h.click("시대색·종류 무늬");
-    let _ = h.ctx.run(
+    #[derive(Debug)]
+    struct TestDrop(std::path::PathBuf);
+    impl eframe::egui::DroppedFile for TestDrop {
+        fn path(&self) -> &std::path::Path { &self.0 }
+        fn bytes(&self) -> Result<Vec<u8>, String> { std::fs::read(&self.0).map_err(|e| e.to_string()) }
+    }
+    let _ = h.ctx.run_pass(
         eframe::egui::RawInput {
-            dropped_files: vec![eframe::egui::DroppedFile {
-                path: Some(next.clone()),
-                ..Default::default()
-            }],
+            dropped_files: vec![std::sync::Arc::new(TestDrop(next.clone()))],
             ..Default::default()
         },
         |ctx| h.app.handle_dropped_files(ctx),

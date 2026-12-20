@@ -107,12 +107,12 @@ impl StrataAppState {
     /// The menu of 「도면 목록」 at `at` (`fillMenu`, :131-162); a click elsewhere closes it.
     pub(crate) fn render_sheet_set_menu(&mut self, ctx: &egui::Context, at: Pos2) {
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ka_sheet_set_menu"));
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("ka_sheet_set_menu"));
         // The release opening QMenu cannot also dismiss it (target/cpp-ref/src/app/KaDrawingSheetSet.cpp:135-160).
         let fresh = !ctx.memory(|m| m.areas().visible_last_frame(&layer));
         let rows = self.sheet_set_rows();
         let mut chosen: Option<SheetAsk> = None;
-        let area = egui::Area::new(egui::Id::new("ka_sheet_set_menu")).order(egui::Order::Foreground).fixed_pos(at);
+        let area = egui::Area::new(egui::Id::unique("ka_sheet_set_menu")).order(egui::Order::Foreground).fixed_pos(at);
         let shown = area.show(ctx, |ui| {
             ui_colors::active_window_frame(ui.style())
                 .fill(ui_colors::surface())
@@ -137,7 +137,7 @@ impl StrataAppState {
                         for title in &rows {
                             if ui.button(title).clicked() {
                                 chosen = Some(SheetAsk::Remove(title.clone()));
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });
@@ -184,12 +184,12 @@ impl StrataAppState {
             String::new()
         };
         egui::Window::new(title)
-            .id(egui::Id::new("ka_sheet_set_ask"))
+            .id(egui::Id::unique("ka_sheet_set_ask"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .frame(
-                ui_colors::active_window_frame(&ctx.style())
+                ui_colors::active_window_frame(&ctx.global_style())
                     .fill(ui_colors::surface())
                     .corner_radius(ui_colors::RADIUS_MODAL)
                     .inner_margin(egui::Margin::same(14)),

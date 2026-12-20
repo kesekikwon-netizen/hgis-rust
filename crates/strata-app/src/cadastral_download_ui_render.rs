@@ -32,7 +32,7 @@ pub fn render_cadastral_download(app: &mut StrataAppState, ctx: &egui::Context, 
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .default_width(540.0)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             // C++ `MainWindowCadastral.cpp:122-123` 창 제목·부제
             render_strata_modal_header(ui, "지적도 다운로드 - Strata", open);

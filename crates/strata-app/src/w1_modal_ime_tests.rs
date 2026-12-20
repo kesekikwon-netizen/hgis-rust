@@ -18,15 +18,16 @@ fn run_step(
     modifiers: Modifiers,
 ) -> egui::FullOutput {
     *time += 0.05;
+    let mut evs = vec![Event::ModifiersChanged(modifiers)];
+    evs.extend(events);
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
         time: Some(*time),
-        events,
-        modifiers,
+        events: evs,
         ..Default::default()
     };
-    ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    ctx.run_ui(raw, |ui| {
+        let _ = app.render_workspace_egui(ui);
     })
 }
 
@@ -181,8 +182,7 @@ fn korean_ime_enter_during_composition_preserves_last_syllable_in_rename_dialog(
         &ctx,
         &mut time,
         vec![
-            Event::Ime(ImeEvent::Enabled),
-            Event::Ime(ImeEvent::Preedit("지".to_owned())),
+            Event::Ime(ImeEvent::Preedit { text: "지".to_owned(), active_range_chars: None }),
         ],
         Modifiers::NONE,
     );

@@ -29,10 +29,10 @@ pub(crate) fn render_survey_contour(
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .fixed_size([
-            440.0_f32.min(ctx.screen_rect().width() - 32.0),
-            290.0_f32.min(ctx.screen_rect().height() - 32.0),
+            440.0_f32.min(ctx.content_rect().width() - 32.0),
+            290.0_f32.min(ctx.content_rect().height() - 32.0),
         ])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "측량 등고선 - Strata", open);
             if !*open {

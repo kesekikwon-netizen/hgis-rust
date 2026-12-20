@@ -23,7 +23,9 @@ impl StrataAppState {
             }
         }
         if spin.hovered() {
-            let scroll = ui.input(|i| i.raw_scroll_delta.y);
+            let scroll: f32 = ui.input(|i| {
+                i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, .. } => Some(delta.y), _ => None }).sum()
+            });
             if scroll.abs() > 0.0 {
                 *tolerance = (*tolerance + f64::from(scroll.signum())).clamp(4.0, 64.0);
                 changed = true;
@@ -40,9 +42,9 @@ impl StrataAppState {
         let current_only = self.home_map.cad.snap_target_current_only;
         let text = if current_only { "현재 레이어" } else { "모든 조사 레이어" };
         let combo = ui.add(tool_button(text)).on_hover_text("조사 도형과 지적 선에 붙습니다. 위성 그림은 제외");
-        let popup_id = ui.id().with("ka_draw_combo_popup");
+        let popup_id = ui.scope_id().with("ka_draw_combo_popup");
         if combo.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(popup_id));
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
         }
         crate::gui_shell::native_popup_below_widget(ui, popup_id, &combo, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.set_min_width(combo.rect.width());

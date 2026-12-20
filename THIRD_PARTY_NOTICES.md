@@ -147,3 +147,17 @@ OFL 글꼴(있으면 Noto Sans KR, 아니면 `data/fonts/IBMPlexSansKR-Regular.t
 | 크레이트 | 판 | 라이선스 | 하는 일 |
 | --- | --- | --- | --- |
 | `ttf-parser` | `=0.25.1` (2025-01-10) | MIT 또는 Apache-2.0 | TrueType 표(cmap, glyf, loca, hmtx)를 읽어 부분집합을 만든다. 네이티브 코드 없음 | https://github.com/harfbuzz/ttf-parser |
+
+## Rust 앱(hgis-rust) 화면 UI·글자 렌더러 — `crates/strata-app` (U4-3)
+
+`eframe`·`egui`·`epaint` 를 `0.31.1` → `=0.37.0` (2026-10-15 배포, `default-features = false` 로 `wgpu`·`system_fonts` 제외, `glow`·`accesskit`·`clipboard`·`default_fonts`·`links` 만 사용)으로 올려 RustGIS 와 `epaint_default_fonts 0.37.0` 을 공유한다.
+
+| 구성 | 판 | 라이선스 | 공식 근거 |
+| --- | --- | --- | --- |
+| `eframe` · `egui` · `epaint` · `emath` · `ecolor` · `egui-winit` · `egui_glow` | `=0.37.0` (2026-10-15) | MIT 또는 Apache-2.0 | https://github.com/emilk/egui |
+| `epaint_default_fonts` (RustGIS 와 단일 판 공유) | 0.37.0 (2026-10-15) | `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0` | https://github.com/emilk/egui |
+| `glow` | 0.17.0 (2026-03-07) | MIT 또는 Apache-2.0 또는 Zlib | https://github.com/grovesNL/glow |
+| `skrifa` 0.44.0 · `read-fonts` 0.41.0 · `font-types` 0.12.7 · `harfrust` 0.12.0 (`MIT`) · `vello_cpu` 0.2.0 · `vello_common` 0.2.0 · `glifo` 0.3.0 · `guillotiere` 0.7.0 · `kurbo` 0.13.1 · `peniko` 0.6.1 · `color` 0.3.3 · `fearless_simd` 0.4.1 · `linebender_resource_handle` 0.1.1 · `polycool` 0.4.0 · `unicode-general-category` 1.1.0 (`Apache-2.0`) · `itertools` 0.15.0 · `send_wrapper` 0.6.0 · `arrayvec` 0.7.9 | Cargo.lock 기록 판 (모두 2026-12-06 이전 배포) | MIT 또는 Apache-2.0 (단독 표기 별도 기재) | https://github.com/linebender/vello · https://github.com/googlefonts/fontations |
+| `self_cell` | 1.3.0 (2026-07-16) | **Apache-2.0** (`Apache-2.0 OR GPL-2.0-only` 이중 라이선스 중 Apache-2.0 선택) | https://github.com/Voultapher/self_cell |
+| `accesskit` 0.25.2 · `accesskit_consumer` 0.39.3 · `accesskit_windows` 0.35.3 · `accesskit_winit` 0.34.3 (`Apache-2.0`) | Cargo.lock 기록 판 (2026-12-06 이전 배포) | MIT 또는 Apache-2.0 / Apache-2.0 | https://github.com/AccessKit/accesskit |
+| 비 Windows 타깃 전용 전이 의존(`Cargo.lock` 기록용, Windows 빌드 미포함): `accesskit_atspi_common` 0.21.2 · `accesskit_ios` 0.3.0 · `accesskit_macos` 0.27.3 · `accesskit_unix` 0.24.2 · `atspi` 0.29.0 · `atspi-common` 0.13.0 · `atspi-proxies` 0.13.0 · `phf` / `phf_*` 0.14.0 · `zbus` / `zbus_*` 5.19.0 / 4.3.5 / 5.2.1 · `zbus-lockstep*` 0.5.2 · `zcheapstr` 1.4.0 · `zvariant*` 5.15.1 / 4.2.0 | Cargo.lock 기록 판 (모두 2026-12-06 이전 배포) | MIT 또는 Apache-2.0 (GPL·AGPL·LGPL·MPL 없음) | 각 크레이트 crates.io 기록 |

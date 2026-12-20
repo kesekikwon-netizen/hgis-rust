@@ -51,8 +51,8 @@ impl UxBench {
             ..Default::default()
         };
         let app = &mut self.app;
-        let _ = self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let _ = self.ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
     }
 
@@ -180,7 +180,7 @@ fn map_context_menu_and_submenu_stay_inside_screen_bounds_at_bottom_right() {
     b.app.map_context_menu_pos = [SCREEN_W - 12.0, SCREEN_H - 12.0];
     b.frame(vec![]);
     b.frame(vec![]);
-    let main_rect = b.ctx.memory(|m| m.area_rect(egui::Id::new("ka_map_context_menu"))).expect("main menu rect");
+    let main_rect = b.ctx.memory(|m| m.area_rect(egui::Id::unique("ka_map_context_menu"))).expect("main menu rect");
     assert!(
         main_rect.left() >= bounds.left() - 0.5
             && main_rect.top() >= bounds.top() - 0.5
@@ -192,7 +192,7 @@ fn map_context_menu_and_submenu_stay_inside_screen_bounds_at_bottom_right() {
     b.app.map_menu_sub_open = true;
     b.frame(vec![]);
     b.frame(vec![]);
-    let sub_rect = b.ctx.memory(|m| m.area_rect(egui::Id::new("ka_map_context_submenu"))).expect("submenu rect");
+    let sub_rect = b.ctx.memory(|m| m.area_rect(egui::Id::unique("ka_map_context_submenu"))).expect("submenu rect");
     assert!(
         sub_rect.left() >= bounds.left() - 0.5
             && sub_rect.top() >= bounds.top() - 0.5
@@ -219,7 +219,7 @@ fn vertex_menu_stays_inside_screen_bounds_at_bottom_right() {
     b.app.store_select_context_menu(&b.ctx, [SCREEN_W - 8.0, SCREEN_H - 8.0], items);
     b.frame(vec![]);
     b.frame(vec![]);
-    let menu_rect = b.ctx.memory(|m| m.area_rect(egui::Id::new("ka_select_context_menu"))).expect("select context menu rect");
+    let menu_rect = b.ctx.memory(|m| m.area_rect(egui::Id::unique("ka_select_context_menu"))).expect("select context menu rect");
     assert!(
         menu_rect.left() >= bounds.left() - 0.5
             && menu_rect.top() >= bounds.top() - 0.5

@@ -19,7 +19,7 @@ fn legend_frame_print_renderer_retains_curved_contours_at_native_double_dpi() {
             ..Default::default()
         };
         input.viewports.get_mut(&egui::ViewportId::ROOT).expect("native viewport").native_pixels_per_point = Some(2.0);
-        output = ctx.run(input, |ctx| h.app.paint_sheet_for_print(ctx, paper, scale));
+        output = ctx.run_pass(input, |ctx| h.app.paint_sheet_for_print(ctx, paper, scale));
         textures.apply(&output.textures_delta);
     }
     assert_eq!(output.pixels_per_point, 2.0);

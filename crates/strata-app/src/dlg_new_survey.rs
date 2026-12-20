@@ -22,10 +22,10 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .fixed_size([
-            460.0_f32.min(ctx.screen_rect().width() - 32.0),
-            440.0_f32.min(ctx.screen_rect().height() - 32.0),
+            460.0_f32.min(ctx.content_rect().width() - 32.0),
+            440.0_f32.min(ctx.content_rect().height() - 32.0),
         ])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "새 조사 - Strata", open);
             ui.label(egui::RichText::new("조사명").strong().size(13.0));

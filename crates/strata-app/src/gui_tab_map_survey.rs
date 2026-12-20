@@ -49,7 +49,7 @@ fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode,
         (&t.table, t.srs_id, &t.geometry_type, &t.columns, t.layer.features.revision()).hash(&mut h);
     }
     let sig = h.finish();
-    let id = egui::Id::new("ka_survey_paint_layers");
+    let id = egui::Id::unique("ka_survey_paint_layers");
     if let Some(c) = ctx.data(|d| d.get_temp::<Cached>(id)).filter(|c| c.0 == sig) {
         return c;
     }

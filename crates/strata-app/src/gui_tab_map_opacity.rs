@@ -44,8 +44,8 @@ pub(super) fn opacity_card_fill() -> Color32 {
 
 fn slider_id(ui: &egui::Ui, kind: RailKind, row_i: usize) -> egui::Id {
     match kind {
-        RailKind::Map => ui.id().with(("ka_opacity_slider", row_i)),
-        RailKind::Drawing => ui.id().with(("ka_drawing_opacity_slider", row_i)),
+        RailKind::Map => ui.scope_id().with(("ka_opacity_slider", row_i)),
+        RailKind::Drawing => ui.scope_id().with(("ka_drawing_opacity_slider", row_i)),
     }
 }
 

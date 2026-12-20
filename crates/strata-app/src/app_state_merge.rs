@@ -151,7 +151,7 @@ impl StrataAppState {
         use eframe::egui;
         let Some(words) = self.home_map.merge_ask.clone() else { return };
         let (mut yes, mut no) = (false, false);
-        egui::Window::new("폴리곤 묶기").id(egui::Id::new("ka_merge_ask")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+        egui::Window::new("폴리곤 묶기").id(egui::Id::unique("ka_merge_ask")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
             ui.set_max_width(440.0);
             ui.label(words);
             ui.add_space(6.0);

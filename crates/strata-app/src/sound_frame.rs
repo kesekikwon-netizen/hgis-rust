@@ -33,19 +33,16 @@ impl SoundController {
     }
 }
 
-/// Central end-of-frame click check using `egui 0.31.1`:
-/// 1. `Context::output` (`egui-0.31.1/src/context.rs:981`) -> `PlatformOutput::events`
-///    (`egui-0.31.1/src/data/output.rs:132-133`) -> `OutputEvent::Clicked(WidgetInfo)`
-///    (`egui-0.31.1/src/data/output.rs:469-471`) for standard controls.
-/// 2. `Context::interaction_snapshot` (`egui-0.31.1/src/context.rs:3743`,
-///    `InteractionSnapshot::clicked` at `egui-0.31.1/src/interaction.rs:14-15`) +
-///    `Context::read_response` (`egui-0.31.1/src/context.rs:1200`) for custom-painted studio
+/// Central end-of-frame click check using `egui 0.37.0`:
+/// 1. `Context::output` -> `PlatformOutput::events` -> `OutputEvent::Clicked(WidgetInfo)`
+///    (`egui-0.37.0/src/data/output.rs:572-575`, `Role` re-export of `accesskit::Role`).
+/// 2. `Context::interaction_snapshot` + `Context::read_response` for custom-painted studio
 ///    tabs, ribbon chips, and popup menu items (`Sense::click()` without `senses_drag()`),
 ///    excluding map/terrain canvases (`Sense::click_and_drag()`), text edits, sliders, and drags.
 #[must_use]
 pub fn frame_had_button_click(ctx: &egui::Context) -> bool {
     use egui::output::OutputEvent;
-    use egui::WidgetType;
+    use egui::Role;
 
     let std_event = ctx.output(|o| {
         let mut any_clicked = false;
@@ -55,17 +52,15 @@ pub fn frame_had_button_click(ctx: &egui::Context) -> bool {
                 any_clicked = true;
                 if info.enabled
                     && matches!(
-                        info.typ,
-                        WidgetType::Button
-                            | WidgetType::Checkbox
-                            | WidgetType::RadioButton
-                            | WidgetType::RadioGroup
-                            | WidgetType::SelectableLabel
-                            | WidgetType::ComboBox
-                            | WidgetType::ColorButton
-                            | WidgetType::ImageButton
-                            | WidgetType::CollapsingHeader
-                            | WidgetType::Link
+                        info.role,
+                        Role::Button
+                            | Role::CheckBox
+                            | Role::RadioButton
+                            | Role::RadioGroup
+                            | Role::ComboBox
+                            | Role::ColorWell
+                            | Role::DisclosureTriangle
+                            | Role::Link
                     )
                 {
                     button_like = true;
@@ -86,7 +81,7 @@ pub fn frame_had_button_click(ctx: &egui::Context) -> bool {
 }
 
 fn controller_id() -> egui::Id {
-    egui::Id::new("ka_sound_controller")
+    egui::Id::unique("ka_sound_controller")
 }
 
 pub fn attach_controller_for_test(ctx: &egui::Context, controller: SoundController) {

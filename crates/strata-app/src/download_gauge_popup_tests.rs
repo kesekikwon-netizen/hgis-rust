@@ -35,8 +35,8 @@ impl Dl1bHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        self.ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         })
     }
 
@@ -236,6 +236,7 @@ fn snap_apply_action_has_no_duplicate_gauge_route_while_snap_tick_runs_presets()
         }],
         settle: 0,
         waiting: false,
+        ..Default::default()
     });
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 900.0))),
@@ -243,7 +244,7 @@ fn snap_apply_action_has_no_duplicate_gauge_route_while_snap_tick_runs_presets()
         ..Default::default()
     };
     let app = &mut h.app;
-    let _ = h.ctx.run(raw, |ctx| {
+    let _ = h.ctx.run_pass(raw, |ctx| {
         app.snap_tick(ctx);
     });
     assert_eq!(h.app.download_jobs.len(), 1);

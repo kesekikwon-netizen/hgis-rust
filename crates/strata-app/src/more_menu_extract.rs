@@ -242,9 +242,9 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
         return;
     };
     let mut action: Option<bool> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(false);
-    egui::Modal::new(egui::Id::new("ka_more_menu_extract_modal"))
+    egui::Modal::new(egui::Id::unique("ka_more_menu_extract_modal"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(egui::Frame::window(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(360.0);
             ui.heading("참조 벡터를 조사 파일 밖으로");

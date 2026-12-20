@@ -31,12 +31,12 @@ fn idle_home_frame_requests_no_5hz_remote_debug_repaint() {
     let mut app = StrataAppState::new_startup();
     app.home_map.facts_probed = true;
     let ctx = egui::Context::default();
-    let mut out = ctx.run(raw_frame(0.1), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let mut out = ctx.run_pass(raw_frame(0.1), |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     for step in 2..=6 {
-        out = ctx.run(raw_frame(f64::from(step) * 0.1), |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        out = ctx.run_pass(raw_frame(f64::from(step) * 0.1), |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
     }
     assert!(
@@ -45,7 +45,7 @@ fn idle_home_frame_requests_no_5hz_remote_debug_repaint() {
         root_repaint_delay(&out)
     );
 
-    let out_enabled = ctx.run(raw_frame(0.8), |ctx| {
+    let out_enabled = ctx.run_pass(raw_frame(0.8), |ctx| {
         app.poll_debug_remote_commands_when(ctx, true);
     });
     assert!(
@@ -61,11 +61,11 @@ fn pdf_preparing_dialog_throttles_repaint_instead_of_zero_delay_spin() {
     let mut app = StrataAppState::new_startup();
     app.modals.active = Some(ActiveModalDialog::PdfPreparing);
     let ctx = egui::Context::default();
-    let mut out = ctx.run(raw_frame(0.1), |ctx| {
+    let mut out = ctx.run_pass(raw_frame(0.1), |ctx| {
         crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
     });
     for step in 2..=6 {
-        out = ctx.run(raw_frame(f64::from(step) * 0.1), |ctx| {
+        out = ctx.run_pass(raw_frame(f64::from(step) * 0.1), |ctx| {
             crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
         });
     }

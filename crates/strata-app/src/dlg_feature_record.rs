@@ -34,7 +34,7 @@ fn word(ui: &mut egui::Ui, text: &str, top: bool) {
 
 /// 칸의 글 상자 id(시험·글쇠 옮기기용).
 pub(crate) fn record_box_id(field: &str) -> egui::Id {
-    egui::Id::new(("ka_record_box", field))
+    egui::Id::unique(("ka_record_box", field))
 }
 
 /// 칸 하나의 편집기. 비고(여러 줄)에 글쇠가 있으면 `lines_focus`.
@@ -49,7 +49,7 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
     match row.editor {
         RecordEditor::Lines => {
             let r = frame.show(ui, |ui| {
-                ui.add_sized([width - FRAME_PAD, 72.0 - 8.0], egui::TextEdit::multiline(&mut row.text).id(id).frame(false))
+                ui.add_sized([width - FRAME_PAD, 72.0 - 8.0], egui::TextEdit::multiline(&mut row.text).id(id).frame(egui::Frame::NONE))
             });
             *lines_focus |= r.inner.has_focus();
         }
@@ -57,7 +57,7 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 frame.show(ui, |ui| {
-                    let edit = egui::TextEdit::singleline(&mut row.text).id(id).hint_text(placeholder_for(&row.field)).desired_width(width - BOX_PAD - 26.0).frame(false);
+                    let edit = egui::TextEdit::singleline(&mut row.text).id(id).hint_text(placeholder_for(&row.field)).desired_width(width - BOX_PAD - 26.0).frame(egui::Frame::NONE);
                     let resp = ui.add(edit).on_hover_text(placeholder_for(&row.field));
                     crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
                 });
@@ -66,11 +66,11 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
                 let ink = egui::Stroke::new(1.5, ui_colors::glyph_idle());
                 ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
                 ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
-                let popup = ui.id().with(("ka_record_choice", row.field.as_str()));
+                let popup = ui.scope_id().with(("ka_record_choice", row.field.as_str()));
                 if button.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(popup));
+                    egui::Popup::toggle_id(ui.ctx(), popup);
                 }
-                egui::popup::popup_below_widget(ui, popup, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                egui::Popup::from_response(&button).id(popup).open_memory(None).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
                     ui.set_min_width(width);
                     egui::ScrollArea::vertical().max_height(14.0 * 22.0).show(ui, |ui| {
                         for item in items {
@@ -84,10 +84,10 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
         }
         _ => {
             frame.show(ui, |ui| {
-                let mut edit = egui::TextEdit::singleline(&mut row.text).id(id).hint_text(placeholder_for(&row.field)).frame(false);
+                let mut edit = egui::TextEdit::singleline(&mut row.text).id(id).hint_text(placeholder_for(&row.field)).frame(egui::Frame::NONE);
                 if metres {
                     // 표고 칸(metreBox): 고정폭 숫자, 오른쪽 맞춤, 칸 안 오른쪽에 「m」.
-                    edit = edit.font(FontId::new(13.0, FontFamily::Monospace)).horizontal_align(egui::Align::Max).desired_width(width - BOX_PAD - 18.0);
+                    edit = edit.font(FontId::new(13.0, FontFamily::Monospace)).align(egui::Align2::RIGHT_CENTER).desired_width(width - BOX_PAD - 18.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let resp = ui.add(edit);
@@ -118,19 +118,19 @@ impl StrataAppState {
     /// 열려 있으면 그린다.
     pub(crate) fn render_feature_record(&mut self, ctx: &egui::Context) {
         let Some(mut form) = self.home_map.feature_record.clone() else { return };
-        let list_open = ctx.memory(|m| m.any_popup_open());
+        let list_open = egui::Popup::is_any_open(ctx);
         let was_armed = form.keys_armed;
         form.keys_armed = true;
         let (mut save, mut cancel) = (false, false);
         let mut lines_focus = false;
-        let room = (ctx.screen_rect().height() - 180.0).max(200.0);
+        let room = (ctx.content_rect().height() - 180.0).max(200.0);
         egui::Window::new(form.title())
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(CONTENT_W + 16.0)
             .max_width(CONTENT_W + 16.0)
-            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 8, top: 24, bottom: 16 }))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()).inner_margin(egui::Margin { left: 24, right: 8, top: 24, bottom: 16 }))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
                     ui.set_width(CONTENT_W);

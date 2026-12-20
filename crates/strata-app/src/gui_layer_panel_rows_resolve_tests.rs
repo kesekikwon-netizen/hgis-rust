@@ -8,7 +8,7 @@ use strata_types::schema::DomainLayerKey;
 use crate::app_state::StrataAppState;
 
 fn run_panel_frame(app: &mut StrataAppState, ctx: &egui::Context, time: f64, events: Vec<Event>) -> egui::FullOutput {
-    ctx.run(
+    ctx.run_pass(
         RawInput {
             time: Some(time),
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))),
@@ -16,9 +16,9 @@ fn run_panel_frame(app: &mut StrataAppState, ctx: &egui::Context, time: f64, eve
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 app.paint_layer_rows(ui, 300.0);
-            });
+            }));
         },
     )
 }

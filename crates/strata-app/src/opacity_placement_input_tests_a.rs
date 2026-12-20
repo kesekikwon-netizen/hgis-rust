@@ -7,7 +7,7 @@ fn rail_blank_drag_keeps_search_focus_before_slider_takes_it() {
     h.app.right_inspector.selected_layer_key = Some("위성지도 (VWorld)".to_owned());
     let search = h.point_at("     레이어 찾기");
     h.press(search, PointerButton::Primary);
-    assert!(h.ctx.wants_keyboard_input(), "actual search lacks focus");
+    assert!(h.ctx.egui_wants_keyboard_input(), "actual search lacks focus");
     let owner = h.ctx.memory(|m| m.focused());
     let (_, card) = rectangles(&mut h);
     drag(&mut h, card.min + Vec2::splat(5.0), Vec2::new(80.0, -40.0));

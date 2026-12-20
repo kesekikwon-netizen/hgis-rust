@@ -26,7 +26,7 @@ fn survey_polygon_style_opens_vector_controls() {
     let ctx = egui::Context::default();
     let mut text = String::new();
     for _ in 0..3 {
-        let out = ctx.run(
+        let out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 850.0))),
                 ..Default::default()
@@ -186,12 +186,12 @@ fn period_look_reaches_real_map_and_reclassifies_changed_attributes() {
     h.open();
     h.click("시대색·종류 무늬");
     crate::test_mods::ui_snapshot_support::render([1100, 850], |ctx| {
-        let _ = h.app.render_workspace_egui(ctx);
+        let _ = ctx.root_ui(|ui| h.app.render_workspace_egui(ui));
     })
     .save_if_requested("wu15-preset-dialog");
     h.click("적용");
     let colours = |h: &Harness| {
-        let output = h.ctx.run(RawInput::default(), |ctx| {
+        let output = h.ctx.run_pass(RawInput::default(), |ctx| {
             let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 500.0));
             h.app
                 .paint_survey_tables(ctx, &ctx.layer_painter(egui::LayerId::background()), rect);

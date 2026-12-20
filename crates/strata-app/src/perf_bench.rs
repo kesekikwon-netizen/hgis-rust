@@ -156,7 +156,7 @@ pub fn tick_snap_perf_step(
     }
 
     let tail = &samples[samples.len() - run.target_frames..];
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let report = summarize_samples(tail, [screen.width(), screen.height()], ctx.pixels_per_point());
     if let Some(snap) = app.snap.as_ref() {
         let mut out_path = snap.prefix.clone();
@@ -263,8 +263,8 @@ pub fn run_perf1_gate() -> GateResult {
         let win = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
         let mut central = egui::Rect::NOTHING;
         for _ in 0..2 {
-            let _ = ctx.run(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ctx| {
-                central = state.render_workspace_egui(ctx);
+            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
+                central = state.render_workspace_egui(ui);
             });
         }
         if central.width() < 100.0 || central.height() < 100.0 {
@@ -277,8 +277,8 @@ pub fn run_perf1_gate() -> GateResult {
         set_enabled(true);
         for step in 0..DEFAULT_PERF_FRAMES {
             apply_step_view(&mut state, korea, site, step, DEFAULT_PERF_FRAMES);
-            let _ = ctx.run(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ctx| {
-                let _ = state.render_workspace_egui(ctx);
+            let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(win), ..Default::default() }, |ui| {
+                let _ = state.render_workspace_egui(ui);
             });
         }
         let samples = snapshot_global();

@@ -70,14 +70,14 @@ pub(super) fn drawing_primary_gold_button(
 impl StrataAppState {
     /// 오른쪽 「도면 항목」 패널 껍데기(폭 268) — 원문 `SidePanel::right` 블록.
     pub(crate) fn paint_drawing_right_panel(&mut self, ui: &mut egui::Ui) {
-        egui::SidePanel::right("ka_drawing_right_panel")
+        egui::Panel::right("ka_drawing_right_panel")
             .resizable(true)
-            .default_width(286.0)
-            .width_range(200.0_f32.min(ui.available_width())..=360.0_f32.min(ui.available_width()))
-            .show_inside(ui, |ui| {
+            .default_size(286.0)
+            .size_range(200.0_f32.min(ui.available_width())..=360.0_f32.min(ui.available_width()))
+            .show(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.spacing_mut().interact_size.y = 28.0;
-                egui::TopBottomPanel::bottom("drawing_output_actions").exact_height(48.0).show_inside(ui, |ui| self.paint_drawing_output_actions(ui));
+                egui::Panel::bottom("drawing_output_actions").exact_size(48.0).show(ui, |ui| self.paint_drawing_output_actions(ui));
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     self.paint_drawing_right_items(ui);
                     self.paint_drawing_right_items_b(ui);

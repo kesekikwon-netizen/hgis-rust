@@ -16,7 +16,7 @@ fn dashed(painter: &egui::Painter, a: Pos2, b: Pos2) {
 pub(crate) fn elevation_figure(ui: &mut egui::Ui, top: &str, bottom: &str, depth: &str) {
     let (rect, response) = ui.allocate_exact_size(FIGURE_SIZE, Sense::hover());
     let name = elevation_accessible_name(top, bottom, depth);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, name.clone()));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name.clone()));
     let p = ui.painter_at(rect);
     let at = |x: f32, y: f32| rect.min + Vec2::new(x, y);
     dashed(&p, at(8.0, 18.5), at(196.0, 18.5)); // 상면

@@ -32,9 +32,9 @@ fn alignment_image_paints_the_real_pixels_read_by_the_shared_region_worker() {
     let mut shapes = Vec::new();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while std::time::Instant::now() < deadline {
-        let output = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 240.0))), ..Default::default() }, |ctx| {
+        let output = ctx.run_pass(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 240.0))), ..Default::default() }, |ctx| {
             let p = ctx.layer_painter(egui::LayerId::background());
-            p.rect_filled(ctx.screen_rect(), 0.0, egui::Color32::WHITE);
+            p.rect_filled(ctx.content_rect(), 0.0, egui::Color32::WHITE);
             view.paint(ctx, &p, rect);
         });
         textures.apply(&output.textures_delta);
@@ -148,7 +148,7 @@ fn pixel_view_clear_error_unlatches_failed_reader() {
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 200.0));
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while pv.error.is_none() && std::time::Instant::now() < end {
-        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        let _ = ctx.run_pass(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
             pv.paint(ctx, &ctx.layer_painter(egui::LayerId::background()), rect);
         });
         std::thread::sleep(std::time::Duration::from_millis(5));

@@ -48,8 +48,8 @@ fn title_format(app: &mut StrataAppState) -> TextFormat {
     let mut found = None;
     // The fonts are taken at the start of the next pass.
     for _ in 0..2 {
-        let out = ctx.run(raw.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+        let out = ctx.run_pass(raw.clone(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
         });
         let title = app.drawing.sheet.legend_title.clone();
         found = out.shapes.iter().find_map(|clipped| match &clipped.shape {
@@ -240,8 +240,8 @@ fn oc1_legend_frame_keeps_6pt_rounded_corners_on_white_sheet() {
     app.left_layers.ensure_domain_layer(DomainLayerKey::SurveyArea);
     let ctx = egui::Context::default();
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), ..Default::default() };
-    let out = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+    let out = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
     });
     let fill_rect = out.shapes.iter().find_map(|c| match &c.shape {
         egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgba_unmultiplied(255, 255, 255, 245) => Some(r.clone()),

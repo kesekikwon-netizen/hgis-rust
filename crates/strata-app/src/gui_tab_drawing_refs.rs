@@ -88,7 +88,7 @@ impl StrataAppState {
         let ctx = f.map_p.ctx().clone();
         let numbered = self.sheet_heritage_badges_async(&ctx, sheet_box);
         // The letters of a name, measured at a size of 100 and carried to 2.2 mm (`nameBoxMm`, `:117-123`).
-        let letters_mm = |name: &str| f64::from(ctx.fonts(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::new(100.0, FontFamily::Proportional), Color32::BLACK)).size().x / 100.0 * NAME_MM);
+        let letters_mm = |name: &str| f64::from(ctx.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::new(100.0, FontFamily::Proportional), Color32::BLACK)).size().x / 100.0 * NAME_MM);
         let letters: Option<Vec<f64>> = names.then(|| numbered.iter().map(|badge| letters_mm(&badge.name)).collect());
         // The paper in millimetres from the sheet's corner: the map frame, and the legend card over it.
         let numbered = legend_site_rows(&numbered, names);

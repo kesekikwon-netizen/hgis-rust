@@ -50,13 +50,13 @@ impl StrataAppState {
                 p.text(r.center(), egui::Align2::CENTER_CENTER, lbl, FontId::proportional(12.5), ink);
             }
             if ui
-                .interact(t1, ui.id().with("m_tab_dist"), egui::Sense::click())
+                .interact(t1, ui.scope_id().with("m_tab_dist"), egui::Sense::click())
                 .clicked()
             {
                 self.home_map.real_survey.measure_area_tab = false;
             }
             if ui
-                .interact(t2, ui.id().with("m_tab_area"), egui::Sense::click())
+                .interact(t2, ui.scope_id().with("m_tab_area"), egui::Sense::click())
                 .clicked()
             {
                 self.home_map.real_survey.measure_area_tab = true;
@@ -138,7 +138,7 @@ impl StrataAppState {
                     Pos2::new(mr.left() + 12.0 + (bi as f32) * 64.0, mr.top() + 110.0),
                     Vec2::new(60.0, 28.0),
                 );
-                let b_resp = ui.interact(br, ui.id().with(("m_btn", bi)), egui::Sense::click());
+                let b_resp = ui.interact(br, ui.scope_id().with(("m_btn", bi)), egui::Sense::click());
                 let (fill, stroke, ink) = if b_resp.is_pointer_button_down_on() {
                     (ui_colors::gold_wash(), ui_colors::active_window_stroke(), ui_colors::gold_bright())
                 } else if b_resp.hovered() {

@@ -25,12 +25,12 @@ pub(crate) fn render_geotiff_exporting(
     let canceling = app.modals.geotiff_export.cancel.load(Ordering::Acquire);
     let mut cancel_clicked = false;
     let size = [
-        440.0_f32.min(ctx.screen_rect().width() - 32.0),
-        132.0_f32.min(ctx.screen_rect().height() - 32.0),
+        440.0_f32.min(ctx.content_rect().width() - 32.0),
+        132.0_f32.min(ctx.content_rect().height() - 32.0),
     ];
-    egui::Modal::new(egui::Id::new("ka_modal_geotiff_export"))
+    egui::Modal::new(egui::Id::unique("ka_modal_geotiff_export"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             ui.set_min_height(size[1]);

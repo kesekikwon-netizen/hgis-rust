@@ -39,7 +39,7 @@ pub(super) fn selected(legend: bool) -> Harness {
         assert!(h.app.home_map.selected_shape.is_some());
         assert!(!h.app.home_map.legend_focus);
     }
-    assert!(!h.ctx.wants_keyboard_input());
+    assert!(!h.ctx.egui_wants_keyboard_input());
     h
 }
 

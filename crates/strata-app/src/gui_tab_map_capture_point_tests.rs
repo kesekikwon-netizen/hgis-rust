@@ -53,8 +53,8 @@ impl PointHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        self.ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         })
     }
 
@@ -79,7 +79,7 @@ impl PointHarness {
         self.frame(vec![]);
         self.frame(vec![]);
         let response = self.ctx.read_response(crate::gui_ribbon_bar::context_tool_id(icon))?;
-        (response.enabled() && self.ctx.screen_rect().contains_rect(response.rect)).then_some(response.rect.center())
+        (response.enabled() && self.ctx.content_rect().contains_rect(response.rect)).then_some(response.rect.center())
     }
 
     fn artifact_count(&self) -> usize {

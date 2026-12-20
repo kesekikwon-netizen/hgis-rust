@@ -19,13 +19,14 @@ struct Bench {
 }
 
 impl Bench {
-    fn frame(&mut self, events: Vec<Event>, shift: bool) {
+    fn frame(&mut self, mut events: Vec<Event>, shift: bool) {
         self.time += 0.3;
         let modifiers = if shift { Modifiers::SHIFT } else { Modifiers::default() };
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(self.time), events, modifiers, ..Default::default() };
+        events.insert(0, Event::ModifiersChanged(modifiers));
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(self.time), events, ..Default::default() };
         let app = &mut self.app;
-        let _ = self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let _ = self.ctx.run_ui(raw, |ui| {
+            let _ = app.render_workspace_egui(ui);
         });
     }
 

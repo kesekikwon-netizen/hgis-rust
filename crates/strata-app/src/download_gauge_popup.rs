@@ -64,7 +64,7 @@ impl StrataAppState {
         let PopupAnchor { parent_id, anchor_x, bar_top_y, gauge_rect, toggled, now } = anchor;
         let jobs = self.download_jobs.jobs().to_vec();
         let est_h = estimate_popup_height(&jobs);
-        let max_x = (ctx.screen_rect().right() - 368.0).max(8.0);
+        let max_x = (ctx.content_rect().right() - 368.0).max(8.0);
         let popup_pos = Pos2::new(anchor_x.min(max_x), (bar_top_y - 8.0 - est_h).max(44.0));
         let mut cancel_ids = Vec::new();
         let mut dismiss_ids = Vec::new();

@@ -84,10 +84,13 @@ impl Runner {
 }
 
 impl eframe::App for Runner {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.label(format!("strata-ngii-run portal: case {} of {}", self.at + 1, self.cases.len()));
         });
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(30));
         while self.live.is_none() && self.at < self.cases.len() && self.only.is_some_and(|only| only != self.at + 1) {
             self.at += 1;

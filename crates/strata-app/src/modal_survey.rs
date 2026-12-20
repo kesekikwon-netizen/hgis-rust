@@ -10,7 +10,7 @@ use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 
 pub(crate) fn render_survey_area(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     // KaSurveyAreaDialog.cpp:45-160 — 조사구역 그리기 설정
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     // screen_rect is already logical points (Task D7)
     let (vis_w, vis_h) = (full.width(), full.height());
     let modal_w = 500.0_f32.min(vis_w - 40.0);
@@ -24,7 +24,7 @@ pub(crate) fn render_survey_area(app: &mut StrataAppState, ctx: &egui::Context, 
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 20.0);
             ui.set_max_width(modal_w - 20.0);

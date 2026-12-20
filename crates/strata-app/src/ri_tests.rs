@@ -46,8 +46,8 @@ fn test_style_tab_automatic_mode_note_and_ash_gold_theme_chrome() {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))),
             ..RawInput::default()
         };
-        ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.render_cpp_right_inspector(ui));
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_cpp_right_inspector(ui)));
         })
         .shapes
     };

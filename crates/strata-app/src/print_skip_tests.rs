@@ -94,9 +94,9 @@ fn print_skip_file_output_errors_and_field_error_on_print_failure() {
 
     // 600 DPI label must match C++ wording.
     let rendered = crate::test_mods::ui_snapshot_support::render([360, 760], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             super::dlg_drawing_print_options::render_print_options(&mut app, ui);
-        });
+        }));
     });
     assert!(
         rendered.texts().iter().any(|t| t.contains("600 DPI (가는 선이 많은 실측도)")),
@@ -212,12 +212,12 @@ fn print_preview_overlap_click_toggles_topmost_tile_and_narrow_footer_keeps_rest
             events,
             ..RawInput::default()
         };
-        ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
+        ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
+                .show(root_ui, |ui| {
                     super::dlg_drawing_print_preview::render_print_preview(app, ui, h);
-                });
+                }));
         })
     };
     let _ = panel_rect;

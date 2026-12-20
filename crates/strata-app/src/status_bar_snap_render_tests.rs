@@ -91,8 +91,8 @@ impl StatusMapHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        self.ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         })
     }
 
@@ -210,7 +210,7 @@ fn status_bar_snap_chip_toggles_snap_enabled_and_clears_marker() {
     let texts_on = collect_texts(&out_on.shapes);
     assert!(texts_on.iter().any(|t| t == "자석 켬"), "status bar must show 자석 켬 chip: {texts_on:?}");
 
-    let chip_rect = h.ctx.read_response(egui::Id::new("ka_status_snap_chip")).expect("snap chip id").rect;
+    let chip_rect = h.ctx.read_response(egui::Id::unique("ka_status_snap_chip")).expect("snap chip id").rect;
     let _ = h.click_pos(chip_rect.center());
     assert!(!h.app.home_map.cad.snap_enabled, "clicking chip must turn snap off");
     assert_eq!(h.app.home_map.scene.snap_marker_world, None, "turning snap off must clear marker");
@@ -235,7 +235,7 @@ fn map_rendering_paused_skips_canvas_layer_painting_and_resumes_on_toggle() {
     assert!(h.app.map_rendering_enabled);
     assert!(has_survey_area_stroke(&running_out.shapes), "survey_area must paint when rendering is enabled");
 
-    let toggle_rect = h.ctx.read_response(egui::Id::new("ka_status_render_toggle")).expect("render toggle id").rect;
+    let toggle_rect = h.ctx.read_response(egui::Id::unique("ka_status_render_toggle")).expect("render toggle id").rect;
     let paused_out = h.click_pos(toggle_rect.center());
     assert!(!h.app.map_rendering_enabled, "clicking 지도갱신 켜짐 must pause map rendering");
     assert!(!has_survey_area_stroke(&paused_out.shapes), "survey_area must NOT paint while rendering is paused");

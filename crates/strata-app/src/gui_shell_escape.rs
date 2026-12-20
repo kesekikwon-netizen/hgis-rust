@@ -115,13 +115,13 @@ impl StrataAppState {
                 && !self.local_popup_or_dialog_open()
                 && !self.app_popup_menu_open()
                 && !self.ribbon.app_bar.address_popup_open
-                && !ctx.memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ctx)
                 && ctx.input(|i| i.key_pressed(Key::Escape))
         });
         let escape = self.pending_canvas_escape(ctx).map(CanvasAction::Escape);
         let action = if ctx.input(|i| i.key_pressed(Key::Escape)) {
             escape
-        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && !self.canvas_overlay_open() {
+        } else if !ctx.egui_wants_keyboard_input() && self.modals.active.is_none() && !self.canvas_overlay_open() {
             ctx.input(|i| {
                 if self.capture_active() {
                     if i.key_pressed(Key::Enter) {
@@ -163,15 +163,15 @@ impl StrataAppState {
         // target/cpp-ref/src/app/KaRegionLocator.cpp:106-120: popup/modal Escape never reaches the canvas.
         if !ctx.input(|i| i.key_pressed(Key::Escape)) || self.modals.active.is_some() || self.canvas_overlay_open() {
             None
-        } else if !ctx.wants_keyboard_input() && self.active_tool == MapToolKind::GeorefAlign {
+        } else if !ctx.egui_wants_keyboard_input() && self.active_tool == MapToolKind::GeorefAlign {
             Some(EscapeAction::AlignPoint)
-        } else if !ctx.wants_keyboard_input() && self.modals.active.is_none() && self.capture_active() {
+        } else if !ctx.egui_wants_keyboard_input() && self.modals.active.is_none() && self.capture_active() {
             Some(EscapeAction::Capture)
         } else if self.home_map.held_vertex.is_some() || self.home_map.select_box.is_some() {
             Some(EscapeAction::DragCancel)
-        } else if !ctx.wants_keyboard_input() && self.home_map.active_vertex.is_some() {
+        } else if !ctx.egui_wants_keyboard_input() && self.home_map.active_vertex.is_some() {
             Some(EscapeAction::Vertex)
-        } else if !ctx.wants_keyboard_input() && self.home_map.inline_rename.is_none() {
+        } else if !ctx.egui_wants_keyboard_input() && self.home_map.inline_rename.is_none() {
             Some(EscapeAction::Tool)
         } else {
             None
@@ -182,7 +182,7 @@ impl StrataAppState {
 impl PendingCanvasInput {
     pub(super) fn with_history(mut self, app: &StrataAppState, ctx: &egui::Context, history: Option<HistoryAction>) -> Self {
         // target/cpp-ref/src/app/MainWindowUndo.cpp:325-484: keep the original shortcut routing and edit-before-history order.
-        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.wants_keyboard_input() && !app.canvas_overlay_open() {
+        if !ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.egui_wants_keyboard_input() && !app.canvas_overlay_open() {
             self.history = history;
         }
         self
@@ -200,7 +200,7 @@ impl PendingCanvasInput {
                 && !app.non_search_overlay_modal_open()
                 && !app.app_popup_menu_open()
                 && !app.ribbon.app_bar.address_popup_open
-                && !ctx.memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ctx)
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
             {
                 app.close_active_modal();

@@ -44,7 +44,7 @@ impl StrataAppState {
         if self.modal_window_open() || self.modals.active.is_some() {
             return pending;
         }
-        let wants_kb = ctx.wants_keyboard_input();
+        let wants_kb = ctx.egui_wants_keyboard_input();
         let mut save_requested: Option<bool> = None;
         let mut open_requested = false;
         let mut paper_requested = false;
@@ -140,14 +140,19 @@ impl eframe::App for StrataAppState {
         visuals.panel_fill.to_normalized_gamma_f32()
     }
 
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::gui_theme_fonts::poll_deferred_bold_font(ctx);
         self.poll_home_probe(ctx);
-        self.drive_topographic_download(frame, ctx.input(|i| i.time));
+        let now = ctx.input(|i| i.time);
+        self.drive_topographic_download(frame, now);
         self.drive_topographic_post(ctx);
-        self.drive_reference_maps(ctx, ctx.input(|i| i.time));
-        self.drive_cadastral(ctx, ctx.input(|i| i.time));
-        self.drive_heritage(ctx, frame, ctx.input(|i| i.time));
+        self.drive_reference_maps(ctx, now);
+        self.drive_cadastral(ctx, now);
+        self.drive_heritage(ctx, frame, now);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         // 첫 프레임에 창이 화면보다 크면 화면 안으로 줄인다.
         //
         // C++ `MainWindow.cpp:277` 은 `showMaximized()` 로 시작한다. 그런데 Windows
@@ -157,7 +162,7 @@ impl eframe::App for StrataAppState {
         // OS 최대화에 기대지 않고, 실제 모니터 작업영역 안으로 직접 맞춘다.
         if !self.startup_window_fitted {
             self.startup_window_fitted = true;
-            let full = ctx.screen_rect();
+            let full = ctx.content_rect();
             let dbg_mon = ctx.input(|i| i.viewport().monitor_size);
             if std::env::var("KA_HGIS_DEBUG_WIN").is_ok() {
                 eprintln!("[WIN] screen_rect={:.1}x{:.1} monitor={:?} ppp={:.3}", full.width(), full.height(), dbg_mon, ctx.pixels_per_point());
@@ -186,7 +191,7 @@ impl eframe::App for StrataAppState {
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &self.theme);
             self.theme_dirty = false;
         }
-        let _ = self.render_workspace_egui(ctx);
+        let _ = self.render_workspace_egui(ui);
         crate::sound::on_frame_end(ctx, self);
         // --snap 검증 모드: 액션→캡처를 프레임마다 하나씩 처리한다.
         self.snap_tick(ctx);

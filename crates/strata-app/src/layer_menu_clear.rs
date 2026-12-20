@@ -95,8 +95,8 @@ pub(crate) fn render_clear_ask(app: &mut StrataAppState, ctx: &egui::Context) {
     };
     let (mut yes, mut no) = (false, false);
     // target/cpp-ref/src/app/MainWindowEditing.cpp:1491-1497: modal question blocks underlying workspace.
-    egui::Modal::new(egui::Id::new("ka_layer_clear_ask")).show(ctx, |ui| {
-        ui.set_width((ctx.screen_rect().width() - 64.0).min(420.0));
+    egui::Modal::new(egui::Id::unique("ka_layer_clear_ask")).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 64.0).min(420.0));
         ui.label(RichText::new("그린 도형 삭제").size(14.0).strong());
         ui.add_space(4.0);
         ui.label(format!(

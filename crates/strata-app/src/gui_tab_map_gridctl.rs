@@ -17,7 +17,7 @@ impl StrataAppState {
     rect: Rect,
 ) {
     let mut cfg = ctx.data_mut(|d| {
-        d.get_temp::<ShellGridConfig>(egui::Id::new("ka_shell_grid_cfg"))
+        d.get_temp::<ShellGridConfig>(egui::Id::unique("ka_shell_grid_cfg"))
             .unwrap_or_default()
     });
     let enabled = self.home_map.grid_enabled;
@@ -143,7 +143,7 @@ impl StrataAppState {
         if enabled { ui_colors::gold_bright() } else { ui_colors::ink() },
     );
     if ui
-        .interact(chk_r, ui.id().with("map_grid_toggle"), egui::Sense::click())
+        .interact(chk_r, ui.scope_id().with("map_grid_toggle"), egui::Sense::click())
         .on_hover_text("지도에 좌표 격자를 켭니다. 켠 뒤 미터·경위도 격자를 고릅니다.")
         .clicked()
     {
@@ -151,7 +151,7 @@ impl StrataAppState {
     }
 
     ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::new("ka_shell_grid_cfg"), cfg);
+        d.insert_temp(egui::Id::unique("ka_shell_grid_cfg"), cfg);
     });
     }
 }

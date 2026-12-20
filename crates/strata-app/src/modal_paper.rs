@@ -65,7 +65,7 @@ impl PaperDialogDraft {
 }
 
 pub(crate) fn render_paper_setup(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
-    let draft_id = egui::Id::new("ka_paper_dialog_draft");
+    let draft_id = egui::Id::unique("ka_paper_dialog_draft");
     let pass = ctx.cumulative_pass_nr();
     let mut draft = match layout::take_entry(ctx) {
         Some(layout::Entry::Clicked(source)) => PaperDialogDraft::new_default(pass, Some(source)),
@@ -78,12 +78,12 @@ pub(crate) fn render_paper_setup(app: &mut StrataAppState, ctx: &egui::Context, 
     draft.last_pass = pass;
     let placement = layout::Placement::new(ctx, draft.origin);
     let mut clear_draft = false;
-    let frame = ui_colors::active_window_frame(&ctx.style())
+    let frame = ui_colors::active_window_frame(&ctx.global_style())
         .corner_radius(ui_colors::RADIUS_MODAL)
         .inner_margin(12);
     let (fill, edge) = (frame.fill, frame.stroke);
-    let response = egui::Modal::new(egui::Id::new("ka_modal_paper_setup"))
-        .area(placement.area(egui::Id::new("ka_modal_paper_setup")))
+    let response = egui::Modal::new(egui::Id::unique("ka_modal_paper_setup"))
+        .area(placement.area(egui::Id::unique("ka_modal_paper_setup")))
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_width((placement.width - 26.0).max(1.0));

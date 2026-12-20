@@ -253,7 +253,7 @@ impl StrataAppState {
         if !self.align_split_shown() { return; }
         let Some(ui) = self.align.ui_ref() else { return };
         let (Some(source), Some(map)) = (ui.source_rect, ui.map_rect) else { return };
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("alignment_links"))).with_clip_rect(source.union(map));
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("alignment_links"))).with_clip_rect(source.union(map));
         let preview = self.align_target_preview(map);
         for (index, pair) in self.align.pairs.iter().enumerate() {
             let target = if ui.drag == Some((false, index)) { preview.map_or(pair.map, |(point, _)| point) } else { pair.map };

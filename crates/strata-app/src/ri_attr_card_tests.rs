@@ -21,8 +21,8 @@ fn opened_demo(dir: &Path) -> StrataAppState {
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), events, ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 
@@ -40,7 +40,7 @@ fn memo_commits_when_the_box_loses_focus() {
     app.home_map.selected_shape = Some(("feature_poly".to_owned(), 1));
     app.sync_card_with_selection();
     frame(&mut app, &ctx, vec![]);
-    let id = egui::Id::new(("ka_card_box", "note"));
+    let id = egui::Id::unique(("ka_card_box", "note"));
     ctx.memory_mut(|m| m.request_focus(id));
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![Event::Text("북서쪽 모서리".to_owned())]);
@@ -83,10 +83,10 @@ fn line_draw_tool_holds_card_and_shows_drawing_sentence() {
     assert!(app.home_map.card.is_none(), "no selection follow while drawing a line");
 
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.render_ri_attribute_card(ui);
-        });
+        }));
     });
     let texts: String = out
         .shapes
@@ -109,10 +109,10 @@ fn line_draw_tool_holds_card_and_shows_drawing_sentence() {
 
 fn rendered_card_texts(app: &mut StrataAppState) -> String {
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let out = ctx.run_pass(RawInput::default(), |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.render_ri_attribute_card(ui);
-        });
+        }));
     });
     out.shapes
         .iter()

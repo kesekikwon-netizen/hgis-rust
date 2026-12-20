@@ -50,7 +50,7 @@ impl PictureLayer {
 
     pub(crate) fn inject_stale_reading_for_test(&mut self, want: Wanted, brightness: i32, stale_gen: u64) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let payload = ReadPayload { image: egui::ColorImage::new(want.size, Color32::GRAY), overview: None, paper_scan: false };
+        let payload = ReadPayload { image: egui::ColorImage::filled(want.size, Color32::GRAY), overview: None, paper_scan: false };
         let _ = tx.send(Ok(Some(payload)));
         self.cache.slots[SLOT_MAP].reading = Some(Reading {
             want,
@@ -76,12 +76,12 @@ fn make_tif(dir: &Path, name: &str) -> PathBuf {
 
 fn paint_once(app: &mut StrataAppState, ctx: &egui::Context) -> egui::FullOutput {
     let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0));
-    ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    ctx.run_pass(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let r = ui.max_rect();
             app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
             app.paint_picture_layers(ctx, &ui.painter_at(r), r);
-        });
+        }));
     })
 }
 

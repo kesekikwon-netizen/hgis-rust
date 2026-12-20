@@ -176,7 +176,7 @@ impl StrataAppState {
         let available = ui.available_width();
         let is_vector = self.align.vector.is_some();
         let mut source_error = None;
-        egui::SidePanel::left("align_source_pane").default_width(available * 0.5).width_range(150.0..=(available - 150.0).max(150.0)).show_inside(ui, |ui| {
+        egui::Panel::left("align_source_pane").default_size(available * 0.5).size_range(150.0..=(available - 150.0).max(150.0)).show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.strong(if is_vector { "왼쪽 · CAD — 여기를 먼저 찍기" } else { "왼쪽 · 그림 — 여기를 먼저 찍기" });
             ui.horizontal_wrapped(|ui| {
@@ -196,7 +196,7 @@ impl StrataAppState {
                     ui.label("도면을 정리하는 중…");
                 }
             });
-            egui::TopBottomPanel::bottom("align_pairs").max_height((ui.available_height() * 0.35).min(150.0)).show_inside(ui, |ui| {
+            egui::Panel::bottom("align_pairs").max_size((ui.available_height() * 0.35).min(150.0)).show(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("align_pair_list").auto_shrink([false, false]).show(ui, |ui| {
                     let report = self.align.report();
                     for index in 0..self.align.pairs.len() {
@@ -223,7 +223,7 @@ impl StrataAppState {
             *s.source_rect = Some(rect);
             if response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-                let wheel = ui.input(|i| i.raw_scroll_delta.y);
+                let wheel: f32 = ui.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, .. } => Some(delta.y), _ => None }).sum());
                 if let Some(at) = response.hover_pos().filter(|_| wheel != 0.0) {
                     s.view.zoom_at(rect, at, wheel);
                 }

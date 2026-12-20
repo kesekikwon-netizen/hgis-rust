@@ -57,7 +57,7 @@ fn find_text(h: &mut Harness, title: &str) -> Option<Pos2> {
     output.shapes.iter().find_map(|s| match &s.shape {
         eframe::egui::Shape::Text(t) if t.galley.text() == title => {
             let rect = t.galley.rect.translate(t.pos.to_vec2());
-            (h.ctx.screen_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect))
+            (h.ctx.content_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect))
                 .then_some(rect.center())
         }
         _ => None,
@@ -184,7 +184,7 @@ fn about_blocks_map_clicks() {
     let outside = Pos2::new(12.0, 420.0);
     assert_eq!(
         h.ctx.layer_id_at(outside),
-        Some(eframe::egui::LayerId::new(eframe::egui::Order::Foreground, eframe::egui::Id::new("ka_modal_about"))),
+        Some(eframe::egui::LayerId::new(eframe::egui::Order::Foreground, eframe::egui::Id::unique("ka_modal_about"))),
         "a click outside the box reaches the map"
     );
     h.app.active_tool = MapToolKind::TrenchPlace;

@@ -103,7 +103,7 @@ fn menu_capture_actual_layer_search_owns_text_edit_keys() {
         h.press(at, PointerButton::Primary);
         h.frame(vec![Event::Text("ab".to_owned())]);
         assert_eq!(h.app.home_map.layer_filter, "ab", "actual search field did not receive text");
-        assert!(h.ctx.wants_keyboard_input(), "actual text control lacks focus");
+        assert!(h.ctx.egui_wants_keyboard_input(), "actual text control lacks focus");
         key(&mut h, key_code);
         h.save(&format!("menu-capture-search-{key_code:?}"));
         assert_eq!(h.app.draw_sketch.points, points, "search {key_code:?} changed draft");

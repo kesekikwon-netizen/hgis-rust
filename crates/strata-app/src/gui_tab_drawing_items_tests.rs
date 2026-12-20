@@ -12,8 +12,8 @@ const ALL: [SheetItem; 6] = [SheetItem::Legend, SheetItem::TitleBlock, SheetItem
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
-    let _ = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+    let _ = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
     });
 }
 
@@ -73,8 +73,8 @@ fn a_moved_item_is_painted_at_its_new_place() {
     let at = place(&app, SheetItem::Legend);
     drag(&mut app, &ctx, at.center(), vec2(-60.0, 45.0));
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), ..Default::default() };
-    let out = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+    let out = ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
     });
     let wanted = at.translate(vec2(-60.0, 45.0));
     let frames: Vec<Rect> = out.shapes.iter().filter_map(|clipped| if let egui::Shape::Rect(rect) = &clipped.shape { Some(rect.rect) } else { None }).collect();
@@ -170,7 +170,7 @@ fn drawing_properties_do_not_extend_past_their_available_width() {
     for width in [230, 268, 320] {
         let mut app = StrataAppState::new_startup();
         let rendered = crate::test_mods::ui_snapshot_support::render([width, 720], |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_right_panel(ui));
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_right_panel(ui)));
         });
         for (text, rect) in rendered.text_rects() {
             assert!(rect.left() >= -0.5 && rect.right() <= width as f32 + 0.5, "{width}px: {text} extends outside panel: {rect:?}");
@@ -189,7 +189,7 @@ fn legend_letters_fit_the_resized_box_and_grow_with_it() {
     for size in [[30.0, 18.0], [80.0, 60.0]] {
         app.drawing.legend_size_mm = Some(size);
         let rendered = crate::test_mods::ui_snapshot_support::render([1200, 900], |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
         });
         let card = place(&app, SheetItem::Legend);
         let (title, title_rect) = rendered.text_rects().into_iter().find(|(text, _)| text == "범례").expect("real legend title");

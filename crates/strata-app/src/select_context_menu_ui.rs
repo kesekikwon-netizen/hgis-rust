@@ -17,7 +17,7 @@ struct OpenSelectMenu {
 }
 
 fn menu_id() -> egui::Id {
-    egui::Id::new("ka_select_context_menu_state")
+    egui::Id::unique("ka_select_context_menu_state")
 }
 
 impl StrataAppState {
@@ -49,7 +49,7 @@ impl StrataAppState {
             ctx.data_mut(|d| d.remove::<OpenSelectMenu>(menu_id()));
             return;
         }
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let bounds = if screen.width() > 8.0 && screen.height() > 8.0 {
             screen.shrink(4.0)
         } else {
@@ -57,7 +57,7 @@ impl StrataAppState {
         };
         let mut chosen: Option<SelectMenuAction> = None;
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let area = egui::Area::new(egui::Id::new("ka_select_context_menu"))
+        let area = egui::Area::new(egui::Id::unique("ka_select_context_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(open.pos[0], open.pos[1]))
             .constrain_to(bounds)

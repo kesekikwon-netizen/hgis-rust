@@ -169,7 +169,7 @@ pub(crate) fn cached_label_galley(ctx: &egui::Context, text: &str, font: &FontId
         ink: ink.to_array(),
         ppp_bits: ctx.pixels_per_point().to_bits(),
     };
-    let id = egui::Id::new("ka_survey_label_galleys");
+    let id = egui::Id::unique("ka_survey_label_galleys");
     let cache = ctx.data_mut(|d| {
         d.get_temp_mut_or_insert_with::<GalleyCache>(id, || Arc::new(Mutex::new(HashMap::new())))
             .clone()
@@ -181,7 +181,7 @@ pub(crate) fn cached_label_galley(ctx: &egui::Context, text: &str, font: &FontId
     }
     let mut job = LayoutJob::simple(text.to_owned(), font.clone(), ink, f32::INFINITY);
     job.halign = Align::Center;
-    let galley = ctx.fonts(|fonts| fonts.layout_job(job));
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
     if let Ok(mut map) = cache.lock() {
         if map.len() >= MAX_GALLEY_CACHE {
             map.clear();

@@ -54,7 +54,7 @@ pub(super) fn run_export_and_wait(app: &mut StrataAppState, key: &str, out: &Pat
     let ctx = egui::Context::default();
     let step = |app: &mut StrataAppState| {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
-        let _ = ctx.run(raw, |ctx| app.render_layer_context_menu(ctx));
+        let _ = ctx.run_pass(raw, |ctx| app.render_layer_context_menu(ctx));
     };
     let deadline = Instant::now() + Duration::from_secs(15);
     while is_export5179_running(app) && Instant::now() < deadline {

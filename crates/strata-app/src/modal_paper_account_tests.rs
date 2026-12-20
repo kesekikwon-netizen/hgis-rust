@@ -48,7 +48,7 @@ fn run_frame(
         events,
         ..RawInput::default()
     };
-    let out = ctx.run(raw, |ctx| {
+    let out = ctx.run_pass(raw, |ctx| {
         render_active_modal_dialogs(app, ctx);
     });
     let mut texts = Vec::new();

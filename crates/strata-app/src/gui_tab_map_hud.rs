@@ -226,7 +226,7 @@ impl StrataAppState {
             );
             let tp = ui.ctx().layer_painter(egui::LayerId::new(
                 egui::Order::Tooltip,
-                egui::Id::new("ka_draw_tip"),
+                egui::Id::unique("ka_draw_tip"),
             ));
             tp.rect_filled(tip_r, ui_colors::RADIUS_MARK, ui_colors::surface());
             tp.rect_stroke(

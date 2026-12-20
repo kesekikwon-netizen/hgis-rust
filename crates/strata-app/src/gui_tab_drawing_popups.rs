@@ -41,7 +41,7 @@ impl StrataAppState {
                 Vec2::new(56.0, 22.0),
             );
             let done_resp = ui
-                .interact(done_r, ui.id().with("drawing_adjust_done"), egui::Sense::click())
+                .interact(done_r, ui.scope_id().with("drawing_adjust_done"), egui::Sense::click())
                 .on_hover_text("지도 조정을 끝냅니다.");
             let done_bg = if done_resp.is_pointer_button_down_on() {
                 ui_colors::gold_deep()
@@ -66,7 +66,7 @@ impl StrataAppState {
             );
             // KaDrawingStudio.cpp:835, :838 — the bar's own 「레이어를 가운데」 (centerSurveyInMap).
             let centre_r = Rect::from_min_size(Pos2::new(done_r.left() - 104.0, done_r.top()), Vec2::new(98.0, 22.0));
-            let centre_resp = ui.interact(centre_r, ui.id().with("drawing_adjust_centre"), egui::Sense::click());
+            let centre_resp = ui.interact(centre_r, ui.scope_id().with("drawing_adjust_centre"), egui::Sense::click());
             let (centre_bg, centre_border, centre_ink) = if centre_resp.is_pointer_button_down_on() {
                 (ui_colors::gold_wash(), Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_bright())
             } else if centre_resp.hovered() {

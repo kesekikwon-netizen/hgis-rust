@@ -47,16 +47,17 @@ impl Harness {
     /// egui 는 단축키의 Ctrl 을 RawInput.modifiers 에서 읽는다.
     fn frame_with(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.05;
+        let mut evs = vec![Event::ModifiersChanged(modifiers)];
+        evs.extend(events);
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: evs,
             ..Default::default()
         };
         let app = &mut self.app;
-        let _ = self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let _ = self.ctx.run_ui(raw, |ui| {
+            let _ = app.render_workspace_egui(ui);
         });
     }
 

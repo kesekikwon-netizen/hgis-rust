@@ -121,7 +121,7 @@ fn map_frame_and_standard_chrome_have_zero_vertical_shift() {
         eframe::egui::vec2(paper_mm[0] as f32, paper_mm[1] as f32) * px_per_mm,
     );
     let ctx = eframe::egui::Context::default();
-    let out = ctx.run(
+    let out = ctx.run_pass(
         eframe::egui::RawInput { screen_rect: Some(paper), ..Default::default() },
         |ctx| {
             let f = app.sheet_frame_for(

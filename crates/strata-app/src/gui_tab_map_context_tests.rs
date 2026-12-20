@@ -14,8 +14,8 @@ fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
         events,
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
 }
 

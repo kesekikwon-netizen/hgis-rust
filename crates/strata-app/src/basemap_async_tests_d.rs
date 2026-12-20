@@ -44,12 +44,12 @@ pub(super) fn run_frame_events_at(
 ) -> egui::FullOutput {
     let mut f = Some(f);
     let raw = RawInput { screen_rect: Some(rect), time, events, predicted_dt: 0.0, ..Default::default() };
-    ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    ctx.run_pass(raw, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if let Some(cb) = f.take() {
                 cb(ctx, &ui.painter_at(rect));
             }
-        });
+        }));
     })
 }
 
@@ -65,7 +65,7 @@ pub(super) fn trigger_context_menu_refresh(app: &mut StrataAppState, ctx: &egui:
         vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }],
         vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }],
     ] {
-        let _ = ctx.run(RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ctx| {
+        let _ = ctx.run_pass(RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ctx| {
             app.render_map_context_menu(ctx);
         });
     }

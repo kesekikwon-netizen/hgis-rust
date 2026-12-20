@@ -16,7 +16,7 @@ struct ImeGuardState {
 }
 
 fn state_id() -> egui::Id {
-    egui::Id::new("ka_ime_guard_state")
+    egui::Id::unique("ka_ime_guard_state")
 }
 
 /// Synchronizes per-pass IME composition tracking once per `ctx.cumulative_pass_nr()`.
@@ -39,7 +39,7 @@ pub(crate) fn sync(ctx: &egui::Context) {
                 Event::Ime(ime) => {
                     saw_ime = true;
                     match ime {
-                        ImeEvent::Preedit(text) => {
+                        ImeEvent::Preedit { text, .. } => {
                             composing = !text.is_empty();
                             saw_ime_text = true;
                         }
@@ -47,10 +47,7 @@ pub(crate) fn sync(ctx: &egui::Context) {
                             composing = false;
                             saw_ime_text = true;
                         }
-                        ImeEvent::Disabled => {
-                            composing = false;
-                        }
-                        ImeEvent::Enabled => {}
+                        _ => {}
                     }
                 }
                 Event::Text(_) => {
@@ -62,7 +59,7 @@ pub(crate) fn sync(ctx: &egui::Context) {
         (composing, saw_ime_text, saw_ime, saw_text)
     });
     // Clear stale composition state when focus is gone or plain text arrived without Event::Ime.
-    if !saw_any_ime && (!ctx.wants_keyboard_input() || saw_plain_text) {
+    if !saw_any_ime && (!ctx.egui_wants_keyboard_input() || saw_plain_text) {
         prev_composing = false;
         next_composing = false;
     }
@@ -70,7 +67,7 @@ pub(crate) fn sync(ctx: &egui::Context) {
         last_pass: Some(pass),
         focused_id: cur_focused,
         composing: next_composing,
-        blocked_this_pass: (prev_composing && (saw_any_ime || ctx.wants_keyboard_input()))
+        blocked_this_pass: (prev_composing && (saw_any_ime || ctx.egui_wants_keyboard_input()))
             || next_composing
             || had_preedit_or_commit,
     };

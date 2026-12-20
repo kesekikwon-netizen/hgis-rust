@@ -55,9 +55,9 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
         .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         .then_some(false);
     let mb = pending.total_bytes as f64 / (1024.0 * 1024.0);
-    egui::Modal::new(egui::Id::new("ka_more_menu_hygiene_modal"))
+    egui::Modal::new(egui::Id::unique("ka_more_menu_hygiene_modal"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(egui::Frame::window(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(360.0);
             ui.heading("임시 자료 정리");

@@ -95,7 +95,7 @@ fn actual_alignment_split_keeps_source_and_map_visible_on_small_monitors() {
         let temp = tempfile::tempdir().expect("temporary pixels");
         let (mut app, _) = app_for(&temp.path().join("scan.png"));
         let rendered = crate::test_mods::ui_snapshot_support::render([width, height], |ctx| {
-            eframe::egui::CentralPanel::default().show(ctx, |ui| app.render_map_tab_ui(ctx, ui));
+            ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
         });
         assert!(rendered.texts().iter().any(|s| s.contains("왼쪽 · 그림")), "actual alignment still has no source pane");
         for (text, rect) in rendered.text_rects() {
@@ -111,7 +111,7 @@ fn alignment_escape_cancels_only_the_pending_source_and_keeps_the_session() {
     let (mut app, _) = app_for(&temp.path().join("scan.png"));
     app.align.set_source([10.0, 10.0]);
     let ctx = eframe::egui::Context::default();
-    let _ = ctx.run(
+    let _ = ctx.run_pass(
         eframe::egui::RawInput {
             events: vec![eframe::egui::Event::Key { key: eframe::egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
             ..Default::default()
@@ -139,8 +139,8 @@ fn actual_alignment_pointer_clicks_pair_original_pixels_with_work_crs_map_points
     let ctx = egui::Context::default();
     crate::gui_theme_fonts::configure_korean_fonts_and_theme(&ctx, &Default::default());
     let frame = |app: &mut StrataAppState, events: Vec<Event>| {
-        ctx.run(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 700.0))), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.render_map_tab_ui(ctx, ui));
+        ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 700.0))), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
         })
     };
     for _ in 0..3 {
@@ -186,7 +186,7 @@ fn source_corner_pair_numbers_remain_inside_the_actual_painter_clip() {
     let temp = tempfile::tempdir().expect("temporary pixels");
     let (mut app, _) = app_for(&temp.path().join("scan.png"));
     let rendered = crate::test_mods::ui_snapshot_support::render([640, 480], |ctx| {
-        eframe::egui::CentralPanel::default().show(ctx, |ui| app.render_map_tab_ui(ctx, ui));
+        ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
     });
     let source = app.align.raster.as_ref().and_then(|s| s.source_rect).expect("real source pane");
     for (text, bounds, clip) in rendered.text_clips() {
@@ -215,7 +215,7 @@ fn applied_picture_is_brought_into_view_after_the_split_closes() {
     app.apply_align_move().expect("real fit");
     settle(&mut app, |a| a.align.applied);
     let rendered = crate::test_mods::ui_snapshot_support::render([1280, 720], |ctx| {
-        eframe::egui::CentralPanel::default().show(ctx, |ui| app.render_map_tab_ui(ctx, ui));
+        ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| app.render_map_tab_ui(ctx, ui)));
     });
     // Fixed C++200x100m extent in EPSG5187;1e-6m is the C++ affine test tolerance.
     let centre = app.home_map.viewport.center_xy;

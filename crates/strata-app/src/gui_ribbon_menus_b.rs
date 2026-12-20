@@ -170,12 +170,12 @@ impl StrataAppState {
         if !self.theme_menu_open {
             return;
         }
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let pos = Pos2::new(
             anchor.x.clamp(screen.left() + 8.0, (screen.right() - 224.0).max(screen.left() + 8.0)),
             anchor.y.clamp(screen.top() + 8.0, (screen.bottom() - 160.0).max(screen.top() + 8.0)),
         );
-        let id = egui::Id::new("ka_theme_menu_popup");
+        let id = egui::Id::unique("ka_theme_menu_popup");
         let area = egui::Area::new(id)
             .kind(egui::UiKind::Modal)
             .sense(egui::Sense::hover())

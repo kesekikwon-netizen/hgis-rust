@@ -88,12 +88,12 @@ impl StrataAppState {
         self.active_tab == MainTab::Map
             && self.active_tool == MapToolKind::Select
             && self.map_rendering_enabled
-            && !ctx.wants_keyboard_input()
+            && !ctx.egui_wants_keyboard_input()
             && !self.modal_window_open()
             && self.modals.active.is_none()
             && !self.app_popup_menu_open()
             && !self.ribbon.app_bar.address_popup_open
-            && !ctx.memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ctx)
             && !self.home_map.legend_focus
             && !self.home_map.select_menu_open
             && !self.home_map.section_split_open

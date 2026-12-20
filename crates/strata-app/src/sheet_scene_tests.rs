@@ -115,10 +115,10 @@ fn sheet_scene_settles_despite_in_flight_screen_ref_vector_and_hidden_loading_la
     app.show_reference_vector_layer("ref_topographic", "수치지형도", topo_spec(topo_copy(dir.path(), "topo.gpkg")));
     let screen_ctx = egui::Context::default();
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
-    let _ = screen_ctx.run(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = screen_ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect);
-        });
+        }));
     });
 
     // 2. Inject a blocked background runner for the screen, pan far away to spawn an in-flight
@@ -139,10 +139,10 @@ fn sheet_scene_settles_despite_in_flight_screen_ref_vector_and_hidden_loading_la
     }));
     app.home_map.viewport.center_xy = [CENTRE[0] + 5_000.0, CENTRE[1]];
     app.show_reference_vector_layer("ref_geology", "숨긴지질도", topo_spec(topo_copy(dir.path(), "geo.gpkg")));
-    let _ = screen_ctx.run(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    let _ = screen_ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect);
-        });
+        }));
     });
     assert!(app.ref_vectors.is_busy(), "screen ref-vector job should now be in flight");
     // Uncheck the second layer while its `Shapes::Loading` worker is still blocked.

@@ -11,7 +11,7 @@ use crate::app_state::StrataAppState;
 
 pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     // KaLineColorDialog.cpp:25-75 — 선 색 및 선 굵기 다이얼로그
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     // screen_rect is already logical points (Task D7)
     let (vis_w, vis_h) = (full.width(), full.height());
     let modal_w = 430.0_f32.min(vis_w - 40.0);
@@ -25,7 +25,7 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 20.0);
             ui.set_max_width(modal_w - 20.0);

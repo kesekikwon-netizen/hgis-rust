@@ -61,10 +61,10 @@ impl StrataAppState {
         let redo_r = Rect::from_min_max(Pos2::new(ur_r.center().x, ur_r.min.y), ur_r.max);
 
         let undo_resp = ui
-            .interact(undo_r, ui.id().with("ka_canvas_undo_btn"), egui::Sense::click())
+            .interact(undo_r, ui.scope_id().with("ka_canvas_undo_btn"), egui::Sense::click())
             .on_hover_text("마지막 그리기·정점·삭제를 되돌립니다 (Ctrl+Z)");
         let redo_resp = ui
-            .interact(redo_r, ui.id().with("ka_canvas_redo_btn"), egui::Sense::click())
+            .interact(redo_r, ui.scope_id().with("ka_canvas_redo_btn"), egui::Sense::click())
             .on_hover_text("다시 실행 (Ctrl+Y) — 되돌린 편집을 다시 적용합니다");
 
         paint_floating_arrow_button(

@@ -42,7 +42,7 @@ impl StrataAppState {
                 width <= ribbon_chip_base_width(g, label) * h_scale
             })
         });
-        if ui.available_width() < 1240.0 || ctx.screen_rect().height() < 600.0 || !captions_fit {
+        if ui.available_width() < 1240.0 || ctx.content_rect().height() < 600.0 || !captions_fit {
             self.paint_compact_ribbon(ui);
             self.paint_ribbon_sub_toolbar(ctx, ui);
             self.paint_ribbon_tab_bar_row(ctx, ui);
@@ -69,7 +69,7 @@ impl StrataAppState {
 
         // KA_HGIS_DEBUG_RIBBON=1 이면 첫 프레임의 실제 배치 값을 찍는다.
         if std::env::var("KA_HGIS_DEBUG_RIBBON").is_ok() {
-            let full = ui.ctx().screen_rect();
+            let full = ui.ctx().content_rect();
             eprintln!(
                 "[RIBBON] screen={:.1}x{:.1} ppp={:.4} avail={:.1} h_scale={:.4} ribbon_rect.l={:.1} w={:.1}",
                 full.width(),

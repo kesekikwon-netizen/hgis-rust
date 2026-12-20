@@ -123,7 +123,7 @@ impl StrataAppState {
             return 0.0;
         }
         let text_w = |s: &str, sz: f32| -> f32 {
-            ui.fonts(|f| f.layout_no_wrap(s.to_owned(), FontId::proportional(sz), ui_colors::ink()).size().x)
+            ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.to_owned(), FontId::proportional(sz), ui_colors::ink()).size().x)
         };
         let mut w = 18.0;
         if jobs.len() == 1 {
@@ -282,7 +282,7 @@ impl StrataAppState {
             self.render_download_popup(
                 ctx,
                 download_gauge_popup::PopupAnchor {
-                    parent_id: ui.id(),
+                    parent_id: ui.scope_id(),
                     anchor_x,
                     bar_top_y,
                     gauge_rect,

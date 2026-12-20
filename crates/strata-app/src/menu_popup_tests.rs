@@ -30,8 +30,8 @@ impl Harness {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| {
-            let (pick, rects) = show_menu(ctx, egui::Id::new("context_menu_bounds_test"), &self.entries, self.position, &mut self.path, 0);
+        let output = self.ctx.run_pass(input, |ctx| {
+            let (pick, rects) = show_menu(ctx, egui::Id::unique("context_menu_bounds_test"), &self.entries, self.position, &mut self.path, 0);
             self.rects = rects;
             if pick.is_some() {
                 self.selected = pick;
@@ -49,7 +49,7 @@ impl Harness {
         output.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == title => {
                 let rect = t.galley.rect.translate(t.pos.to_vec2());
-                (self.ctx.screen_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect)
+                (self.ctx.content_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect)
             }
             _ => None,
         })
@@ -75,7 +75,7 @@ impl Harness {
         crate::test_mods::ui_snapshot_support::save_frame_if_requested(&self.ctx, &output, &self.textures, self.size, name);
     }
     fn assert_panels_fit(&self) {
-        assert!(self.rects.iter().all(|r| self.ctx.screen_rect().contains_rect(*r)), "menu panel outside actual screen: {:?}", self.rects);
+        assert!(self.rects.iter().all(|r| self.ctx.content_rect().contains_rect(*r)), "menu panel outside actual screen: {:?}", self.rects);
     }
 }
 
@@ -100,7 +100,7 @@ fn context_menu_bounds_scrolls_to_the_real_last_action_on_a_small_screen() {
     let mut reached = false;
     for _ in 0..30 {
         let output =
-            h.frame(vec![Event::PointerMoved(anchor), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -160.0), modifiers: Default::default() }]);
+            h.frame(vec![Event::PointerMoved(anchor), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -160.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() }]);
         if h.visible_text(&output, "레이어 삭제").is_some() {
             reached = true;
             break;
@@ -158,7 +158,7 @@ fn context_menu_bounds_long_field_stays_selectable_without_losing_its_value() {
         discovered = output.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == field && !t.galley.elided => {
                 let rect = t.galley.rect.translate(t.pos.to_vec2());
-                h.ctx.screen_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)
+                h.ctx.content_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)
             }
             _ => false,
         });

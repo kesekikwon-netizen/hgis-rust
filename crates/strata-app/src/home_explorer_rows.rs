@@ -139,7 +139,7 @@ impl StrataAppState {
                     response.context_menu(|ui| {
                         if ui.button("목록에서 제거").clicked() {
                             forget = Some(row.path.display().to_string());
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                 }
@@ -156,7 +156,7 @@ impl StrataAppState {
             self.forget_recent_survey(&path);
             self.explorer.selected = None;
         }
-        if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && selected_before.is_some() {
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && selected_before.is_some() {
             activate = true;
         }
         if activate {

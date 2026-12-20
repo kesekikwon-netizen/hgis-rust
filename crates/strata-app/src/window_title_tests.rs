@@ -29,13 +29,13 @@ fn viewport_title_command_is_emitted_only_when_title_changes() {
         ..Default::default()
     };
 
-    let out1 = ctx.run(input.clone(), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out1 = ctx.run_pass(input.clone(), |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert_eq!(title_commands(&out1), vec!["Strata".to_owned()]);
 
-    let out2 = ctx.run(input.clone(), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out2 = ctx.run_pass(input.clone(), |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert!(
         title_commands(&out2).is_empty(),
@@ -43,13 +43,13 @@ fn viewport_title_command_is_emitted_only_when_title_changes() {
     );
 
     app.is_dirty = true;
-    let out3 = ctx.run(input.clone(), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out3 = ctx.run_pass(input.clone(), |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert_eq!(title_commands(&out3), vec!["Strata *".to_owned()]);
 
-    let out4 = ctx.run(input, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let out4 = ctx.run_pass(input, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert!(
         title_commands(&out4).is_empty(),

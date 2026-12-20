@@ -68,16 +68,16 @@ fn review_context_menu_keeps_four_pixel_viewport_margin() {
         for _ in 0..3 {
             h.frame(vec![]);
         }
-        h.app.drawing.context_menu_pos = Some(h.ctx.screen_rect().max - egui::vec2(1.0, 1.0));
+        h.app.drawing.context_menu_pos = Some(h.ctx.content_rect().max - egui::vec2(1.0, 1.0));
         for _ in 0..3 {
             h.frame(vec![]);
         }
         let rect = h
             .ctx
-            .memory(|m| m.area_rect(egui::Id::new("drawing_map_context_menu").with(0)))
+            .memory(|m| m.area_rect(egui::Id::unique("drawing_map_context_menu").with(0)))
             .expect("common popup's rendered area");
         assert!(
-            h.ctx.screen_rect().shrink(4.0).contains_rect(rect),
+            h.ctx.content_rect().shrink(4.0).contains_rect(rect),
             "menu exceeded the four-pixel inset: {rect:?}"
         );
         h.save(&format!("wu14-review-edge-{width}"));

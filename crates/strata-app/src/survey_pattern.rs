@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, Pos2, Shape};
 
 // O(64^2) per pattern, one texture lookup per fragment; target/cpp-ref/src/core/FeatureRecordStyle.cpp:36-57.
 fn tile(pattern: Pattern) -> egui::ColorImage {
-    let mut image = egui::ColorImage::new([64, 64], Color32::TRANSPARENT);
+    let mut image = egui::ColorImage::filled([64, 64], Color32::TRANSPARENT);
     let side = tile_mm(pattern);
     let ink = qt_premultiplied([31, 41, 55, 200]);
     let line = |v: f32| {
@@ -61,7 +61,7 @@ pub(super) fn hatch_projected(
     if pattern == Pattern::None || opacity <= 0.0 || !zoom.is_finite() || zoom <= 0.0 || screen_verts.is_empty() || indices.is_empty() {
         return;
     }
-    let id = egui::Id::new(("ka_feature_hatch", pattern));
+    let id = egui::Id::unique(("ka_feature_hatch", pattern));
     let texture = p
         .ctx()
         .data(|d| d.get_temp::<egui::TextureHandle>(id))

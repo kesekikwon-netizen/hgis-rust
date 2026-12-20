@@ -92,7 +92,7 @@ impl StrataAppState {
                     for (sort, label) in [(Sort::Name, "이름"), (Sort::Size, "크기"), (Sort::Modified, "수정한 날짜"), (Sort::Kind, "종류")] {
                         if ui.selectable_label(self.explorer.sort == sort, label).clicked() {
                             self.explorer.set_sort(sort, self.explorer.descending);
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     let mut descending = self.explorer.descending;
@@ -139,7 +139,7 @@ impl StrataAppState {
                     }
                 }
             });
-            egui::TopBottomPanel::bottom("home_explorer_footer").exact_height(36.0).show_inside(ui, |ui| {
+            egui::Panel::bottom("home_explorer_footer").exact_size(36.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if primary_gold_button(ui, self.explorer.selected.is_some(), "열기", Vec2::new(88.0, 32.0)).clicked() {
                         self.activate_explorer_selection();
@@ -156,11 +156,11 @@ impl StrataAppState {
                 });
             });
             if wide {
-                egui::SidePanel::left("home_explorer_places").default_width(206.0).width_range(160.0..=260.0).show_inside(ui, |ui| {
+                egui::Panel::left("home_explorer_places").default_size(206.0).size_range(160.0..=260.0).show(ui, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| self.render_explorer_places(ui, short_height));
                 });
             }
-            egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(ui, |ui| self.render_explorer_entries(ui));
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.render_explorer_entries(ui));
         });
     }
 
@@ -183,7 +183,7 @@ impl StrataAppState {
                 .clicked()
             {
                 self.explorer.navigate(location);
-                ui.close_menu();
+                ui.close();
             }
         }
         ui.separator();
@@ -195,7 +195,7 @@ impl StrataAppState {
                 let enter = (address.has_focus() || address.lost_focus()) && crate::ime_guard::enter_confirmed(ui.ctx());
                 if ui.add_sized([48.0, 32.0], Button::new("열기")).clicked() || enter {
                     self.open_explorer_address();
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }
@@ -203,7 +203,7 @@ impl StrataAppState {
         ui.label(egui::RichText::new("폴더").strong().color(ui_colors::ink_muted()));
         if ui.add_sized([ui.available_width(), 32.0], Button::new("폴더 직접 찾기").truncate()).clicked() {
             self.explorer.pick_folders();
-            ui.close_menu();
+            ui.close();
         }
         for path in self.explorer.pins.clone() {
             let title = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -215,12 +215,12 @@ impl StrataAppState {
                 .on_hover_text(path.display().to_string());
             if response.clicked() {
                 self.explorer.navigate(Location::Folder(path.clone()));
-                ui.close_menu();
+                ui.close();
             }
             response.context_menu(|ui| {
                 if ui.button("고정 해제").clicked() {
                     self.explorer.unpin(&path);
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }

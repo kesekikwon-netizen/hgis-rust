@@ -51,16 +51,17 @@ impl LineHarness {
 
     fn frame_with(&mut self, events: Vec<Event>, modifiers: Modifiers) -> egui::FullOutput {
         self.time += 0.05;
+        let mut evs = vec![Event::ModifiersChanged(modifiers)];
+        evs.extend(events);
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: evs,
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        self.ctx.run_ui(raw, |ui| {
+            let _ = app.render_workspace_egui(ui);
         })
     }
 
@@ -105,7 +106,7 @@ impl LineHarness {
         self.frame(vec![]);
         self.frame(vec![]);
         let response = self.ctx.read_response(crate::gui_ribbon_bar::context_tool_id(icon))?;
-        (response.enabled() && self.ctx.screen_rect().contains_rect(response.rect)).then_some(response.rect.center())
+        (response.enabled() && self.ctx.content_rect().contains_rect(response.rect)).then_some(response.rect.center())
     }
 }
 
@@ -197,8 +198,8 @@ fn draw_row_buttons_work_and_line_sketch_paints_open_polyline_without_fill() {
     // Paint sketch directly into a layer painter to inspect shapes: open polyline + cursor, no fill.
     let rect = Rect::from_min_size(Pos2::new(300.0, 200.0), egui::vec2(800.0, 500.0));
     let cursor = Pos2::new(920.0, 520.0);
-    let out = h.ctx.run(RawInput::default(), |ctx| {
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("test_sketch")));
+    let out = h.ctx.run_pass(RawInput::default(), |ctx| {
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("test_sketch")));
         h.app.paint_polygon_sketch(&p, rect, Some(cursor));
     });
     let shapes: Vec<&Shape> = out.shapes.iter().map(|c| &c.shape).collect();

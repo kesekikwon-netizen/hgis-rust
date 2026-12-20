@@ -14,7 +14,7 @@ enum CloseAnswer {
 impl StrataAppState {
     /// `MainWindowFiles.cpp:252-258` `tryAddDroppedUrls` — 창에 끌어 놓은 파일(user_files.rs).
     pub(crate) fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if !dropped.is_empty() {
             self.drop_paths(&dropped);
         }
@@ -57,10 +57,10 @@ impl StrataAppState {
         }
         let mut answer = None;
         // target/cpp-ref/src/app/KaClosePrompt.cpp:52-56: the question blocks the underlying workspace.
-        egui::Modal::new(egui::Id::new("ka_close_prompt"))
-            .frame(ui_colors::active_window_frame(&ctx.style()))
+        egui::Modal::new(egui::Id::unique("ka_close_prompt"))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()))
             .show(ctx, |ui| {
-                ui.set_width((ctx.screen_rect().width() - 64.0).min(420.0));
+                ui.set_width((ctx.content_rect().width() - 64.0).min(420.0));
                 ui.label(egui::RichText::new("저장하지 않은 편집이 있습니다").size(14.0).strong().color(ui_colors::ink()));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new("끝내기 전에 지금까지 그린 조사 내용을 저장할까요?").size(12.0).color(ui_colors::ink_muted()));

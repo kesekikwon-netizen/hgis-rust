@@ -18,9 +18,9 @@ fn an_arrow_key_on_the_map_moves_no_trench() {
     let ctx = egui::Context::default();
     for (key, modifiers) in [(Key::ArrowRight, Modifiers::default()), (Key::ArrowUp, Modifiers::SHIFT)] {
         let press = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
-        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), events: vec![press], modifiers, ..Default::default() };
-        let _ = ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), events: vec![Event::ModifiersChanged(modifiers), press], ..Default::default() };
+        let _ = ctx.run_ui(raw, |ui| {
+            let _ = app.render_workspace_egui(ui);
         });
     }
     assert_eq!(app.home_map.real_survey.trenches[0].ring, ring);
@@ -43,8 +43,7 @@ fn press(
     };
     let mut raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))),
-        events: vec![press],
-        modifiers,
+        events: vec![Event::ModifiersChanged(modifiers), press],
         ..Default::default()
     };
     if let Some(on) = fullscreen {
@@ -53,8 +52,8 @@ fn press(
             .unwrap()
             .fullscreen = Some(on);
     }
-    ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     })
 }
 
@@ -125,7 +124,7 @@ fn ctrl_f_focuses_the_search_field_and_selects_its_text() {
         range.primary.index.min(range.secondary.index),
         range.primary.index.max(range.secondary.index),
     );
-    assert_eq!((start, end), (0, "하회종가길 40".chars().count()));
+    assert_eq!((start.0, end.0), (0, "하회종가길 40".chars().count()));
     assert_eq!(app.ribbon.app_bar.query, "하회종가길 40");
 }
 

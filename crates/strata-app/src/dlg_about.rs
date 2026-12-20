@@ -38,9 +38,9 @@ pub(crate) fn render_about(ctx: &egui::Context, open: &mut bool) {
     // QMessageBox::about is application-modal: a click outside does not reach the map and does not
     // dismiss the box. Escape closes it (the OK button is the default). No shade: the C++ box does not dim the app.
     let mut dismiss = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    egui::Modal::new(egui::Id::new("ka_modal_about"))
+    egui::Modal::new(egui::Id::unique("ka_modal_about"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_min_width(420.0);
             render_strata_modal_header(ui, "정보", open);

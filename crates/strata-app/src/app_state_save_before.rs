@@ -88,10 +88,10 @@ impl StrataAppState {
         let Some(words) = self.save_before_words() else { return };
         let mut answer = None;
         // target/cpp-ref/src/app/MainWindowSession.cpp:1186-1190: QMessageBox blocks the underlying workspace.
-        egui::Modal::new(egui::Id::new("ka_save_before"))
-            .frame(ui_colors::active_window_frame(&ctx.style()))
+        egui::Modal::new(egui::Id::unique("ka_save_before"))
+            .frame(ui_colors::active_window_frame(&ctx.global_style()))
             .show(ctx, |ui| {
-                ui.set_width((ctx.screen_rect().width() - 64.0).min(440.0));
+                ui.set_width((ctx.content_rect().width() - 64.0).min(440.0));
                 ui.label(egui::RichText::new(words).size(13.0).color(ui_colors::ink()));
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {

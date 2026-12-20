@@ -129,8 +129,8 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
         }],
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert!(!app.home_map.section_split_open, "Escape closes section split dialog");
     assert_eq!(app.home_map.active_vertex, Some(0), "Escape must not leak to active_vertex");
@@ -145,8 +145,8 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))),
             ..Default::default()
         };
-        let out = ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let out = ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
         out.shapes
             .iter()
@@ -169,8 +169,8 @@ fn section_split_dialog_consumes_escape_and_warns_field_on_same_layer() {
             }],
             ..Default::default()
         };
-        let _ = ctx.run(raw, |ctx| {
-            let _ = app.render_workspace_egui(ctx);
+        let _ = ctx.run_pass(raw, |ctx| {
+            let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
         });
     }
     let err = app.field_error.as_ref().expect("FieldError::warn must open on clip failure");

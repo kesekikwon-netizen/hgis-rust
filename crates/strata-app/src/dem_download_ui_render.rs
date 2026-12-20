@@ -28,7 +28,7 @@ pub fn render_dem_download(app: &mut StrataAppState, ctx: &egui::Context, open: 
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .default_width(510.0)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "국토지리정보원 DEM 다운로드 - Strata", open);
             ui.label(

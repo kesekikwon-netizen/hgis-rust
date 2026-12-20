@@ -68,7 +68,7 @@ impl StrataAppState {
         // Reuse the app's flat rows and four-pixel inset (target/cpp-ref/src/app/KaDrawingStudio.cpp:330-350).
         let (pick, rects) = crate::menu_popup::show_menu(
             ui.ctx(),
-            egui::Id::new("drawing_map_context_menu"),
+            egui::Id::unique("drawing_map_context_menu"),
             &entries,
             at,
             &mut Vec::new(),

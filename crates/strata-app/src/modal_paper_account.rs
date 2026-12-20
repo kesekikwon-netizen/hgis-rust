@@ -14,7 +14,7 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .default_width(520.0)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "API 키 · 사이트 계정 설정 - Strata", open);
             ui.label(
@@ -144,7 +144,7 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
                 });
             });
         });
-    if !ctx.memory(|m| m.any_popup_open())
+    if !egui::Popup::is_any_open(ctx)
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
         *open = false;

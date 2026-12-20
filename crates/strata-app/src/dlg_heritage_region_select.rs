@@ -20,7 +20,7 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, [-12.0, 4.0])
         .default_width(480.0)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "주변유적 받을 시·군 선택 - Strata", open);
             ui.label(egui::RichText::new(app.heritage_region_words()).size(14.5).color(ui_colors::ink()));

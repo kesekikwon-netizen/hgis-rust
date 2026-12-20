@@ -126,7 +126,7 @@ impl StrataAppState {
 /// The dialog 「지적도 선 색·지번」 (`:61-75`): the colour of the outline of 0.2 mm, 「지번 표시」, what the
 /// dialog says about the scale, 확인 and 취소.
 pub(crate) fn render_cadastral_style(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     let (modal_w, modal_h) = (360.0_f32.min(full.width() - 40.0), 150.0_f32.min(full.height() - 40.0));
     let modal_pos = Pos2::new(((full.width() - modal_w) * 0.5).max(16.0), ((full.height() - modal_h) * 0.5).max(16.0));
     egui::Window::new("ka_modal_cadastral_style").title_bar(false).resizable(false).fixed_pos(modal_pos).fixed_size([modal_w, modal_h]).show(ctx, |ui| {

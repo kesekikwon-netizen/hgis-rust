@@ -22,7 +22,7 @@ fn old_map_menu_opens_both_choices_without_selecting_a_map() {
 fn inspector_keeps_its_card_without_the_duplicate_basemap_strip() {
     let mut app = StrataAppState::new_startup();
     let rendered = render([280, 720], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.render_ri_body(ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.render_ri_body(ui)));
     });
     let painted = rendered.texts();
     assert!(painted.iter().any(|text| text.contains("선택한 유구")), "actual inspector card missing: {painted:?}");
@@ -47,7 +47,7 @@ fn print_preview_draws_the_current_sheet_instead_of_fabricated_geometry() {
     let mut app = StrataAppState::new_startup();
     app.drawing.sheet.legend_title = "REAL-SHEET-PRINT-301".to_owned();
     let rendered = render([1200, 900], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui)));
     });
     let texts = rendered.texts();
     assert!(texts.iter().any(|text| text == "REAL-SHEET-PRINT-301"), "preview does not use the actual sheet: {texts:?}");
@@ -60,7 +60,7 @@ fn print_tab_controls_fit_narrow_and_wide_screens() {
     for [width, height] in [[640, 480], [900, 600], [1920, 1080]] {
         let mut app = StrataAppState::new_startup();
         let rendered = render([width, height], |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui));
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui)));
         });
         for (text, rect) in rendered.text_rects() {
             assert!(rect.left() >= -0.5 && rect.right() <= width as f32 + 0.5, "{width}: {text} spills horizontally: {rect:?}");
@@ -74,7 +74,7 @@ fn compact_print_tab_keeps_the_actual_sheet_visible_next_to_settings() {
     let mut app = StrataAppState::new_startup();
     app.drawing.sheet.legend_title = "VISIBLE-SHEET-640".to_owned();
     let rendered = render([640, 480], |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui));
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| crate::dlg_drawing_print::render_drawing_print(&mut app, ui)));
     });
     let (_, title) = rendered.text_rects().into_iter().find(|(text, _)| text == "VISIBLE-SHEET-640").expect("actual sheet preview must be visible before scrolling");
     assert!(title.top() >= 0.0 && title.bottom() <= 480.0, "preview fell below the screen: {title:?}");

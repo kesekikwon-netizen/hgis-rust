@@ -15,11 +15,11 @@ pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context
     let title = app.drawing.pdf.0.as_ref().map_or("PDF 내보내기", |job| job.title());
     let words = app.drawing.pdf.0.as_ref().map_or_else(|| "준비하는 중…".to_owned(), |job| job.words());
     let mut cancel = false;
-    let size = [440.0_f32.min(ctx.screen_rect().width() - 32.0), 132.0_f32.min(ctx.screen_rect().height() - 32.0)];
+    let size = [440.0_f32.min(ctx.content_rect().width() - 32.0), 132.0_f32.min(ctx.content_rect().height() - 32.0)];
     // No shade behind it: the C++ window does not darken the app.
-    egui::Modal::new(egui::Id::new("ka_modal_pdf_prep"))
+    egui::Modal::new(egui::Id::unique("ka_modal_pdf_prep"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             ui.set_min_height(size[1]);

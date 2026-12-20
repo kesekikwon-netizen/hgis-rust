@@ -106,7 +106,7 @@ impl StrataAppState {
                 self.resize_legend_handles(ui, now, moved, px_per_mm);
             }
             // Drags only: a drag starts at the press, so a click selects and a move is followed at once.
-            let response = ui.interact(now, ui.id().with(("sheet_item", item)), egui::Sense::drag());
+            let response = ui.interact(now, ui.scope_id().with(("sheet_item", item)), egui::Sense::drag());
             if response.drag_started() {
                 self.drawing.selected_item = Some(item);
             }
@@ -137,7 +137,7 @@ impl StrataAppState {
     fn resize_legend_handles(&mut self, ui: &egui::Ui, now: Rect, moved: Vec2, px_per_mm: f32) {
         for (index, corner) in [now.left_top(), now.right_top(), now.left_bottom(), now.right_bottom()].into_iter().enumerate() {
             let sign = Vec2::new(if index % 2 == 0 { -1.0 } else { 1.0 }, if index < 2 { -1.0 } else { 1.0 });
-            let response = ui.interact(Rect::from_center_size(corner + sign * 3.0, Vec2::splat(12.0)), ui.id().with(("legend_resize", index)), egui::Sense::drag());
+            let response = ui.interact(Rect::from_center_size(corner + sign * 3.0, Vec2::splat(12.0)), ui.scope_id().with(("legend_resize", index)), egui::Sense::drag());
             if response.hovered() || response.dragged() {
                 ui.ctx().set_cursor_icon(if index == 0 || index == 3 { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw });
             }

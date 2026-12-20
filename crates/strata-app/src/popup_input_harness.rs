@@ -45,12 +45,14 @@ impl Harness {
     pub(super) fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.frame_with_modifiers(events, egui::Modifiers::default())
     }
-    pub(super) fn frame_with_modifiers(&mut self, events: Vec<Event>, modifiers: egui::Modifiers) -> egui::FullOutput {
-        self.frame_input(RawInput { events, modifiers, ..Default::default() })
+    pub(super) fn frame_with_modifiers(&mut self, mut events: Vec<Event>, modifiers: egui::Modifiers) -> egui::FullOutput {
+        events.insert(0, Event::ModifiersChanged(modifiers));
+        self.frame_input(RawInput { events, ..Default::default() })
     }
-    pub(super) fn frame_with_close_request(&mut self, events: Vec<Event>, modifiers: egui::Modifiers) -> egui::FullOutput {
+    pub(super) fn frame_with_close_request(&mut self, mut events: Vec<Event>, modifiers: egui::Modifiers) -> egui::FullOutput {
         // target/cpp-ref/src/app/MainWindow.cpp:333-352: closeEvent is a request, not a direct prompt-state assignment.
-        let mut input = RawInput { events, modifiers, ..Default::default() };
+        events.insert(0, Event::ModifiersChanged(modifiers));
+        let mut input = RawInput { events, ..Default::default() };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
         self.frame_input(input)
     }
@@ -58,8 +60,8 @@ impl Harness {
         self.time += 0.05;
         input.time = Some(self.time);
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.size[0] as f32, self.size[1] as f32)));
-        let output = self.ctx.run(input, |ctx| {
-            self.app.render_workspace_egui(ctx);
+        let output = self.ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|ui| self.app.render_workspace_egui(ui));
         });
         self.textures.apply(&output.textures_delta);
         output
@@ -69,7 +71,7 @@ impl Harness {
         self.frame(vec![]);
     }
     pub(super) fn press_output(&mut self, at: Pos2, button: PointerButton) -> egui::FullOutput {
-        assert!(self.ctx.screen_rect().contains(at), "click outside app");
+        assert!(self.ctx.content_rect().contains(at), "click outside app");
         self.time += 0.5;
         self.frame(vec![Event::PointerMoved(at)]);
         self.frame(vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: Default::default() }]);
@@ -83,7 +85,7 @@ impl Harness {
             .find_map(|s| match &s.shape {
                 egui::Shape::Text(t) if t.galley.text() == title => {
                     let rect = t.galley.rect.translate(t.pos.to_vec2());
-                    (self.ctx.screen_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect.center())
+                    (self.ctx.content_rect().contains_rect(rect) && s.clip_rect.contains_rect(rect)).then_some(rect.center())
                 }
                 _ => None,
             })

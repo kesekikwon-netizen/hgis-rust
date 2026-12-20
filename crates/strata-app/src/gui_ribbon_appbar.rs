@@ -37,7 +37,7 @@ impl StrataAppState {
                         .id(search_id)
                         .margin(search_margin)
                         .hint_text("주소·지번 찾기")
-                        .vertical_align(egui::Align::Center),
+                        .align(egui::Align2::LEFT_CENTER),
                 )
                 .on_hover_text("도로명·지번으로 찾습니다 (예: 하회종가길 40) · Ctrl+F");
             // KaAppBar::focusSearch (KaAppBar.cpp:84-87): focus and selectAll.

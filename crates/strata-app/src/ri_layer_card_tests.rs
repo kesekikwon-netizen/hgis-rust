@@ -36,8 +36,8 @@ impl Harness {
 
     fn run(&mut self, events: Vec<Event>) -> Vec<egui::epaint::ClippedShape> {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))), events, ..RawInput::default() };
-        self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| self.app.render_cpp_right_inspector(ui));
+        self.ctx.run_pass(raw, |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| self.app.render_cpp_right_inspector(ui)));
         }).shapes
     }
 

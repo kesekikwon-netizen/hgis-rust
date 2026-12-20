@@ -11,7 +11,7 @@ fn drawn(size: [f32; 2], scale: f32, mut draw: impl FnMut(&egui::Context, &egui:
     let ctx = egui::Context::default();
     let mut raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1]))), ..Default::default() };
     raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
-    let out = ctx.run(raw, |ctx| draw(ctx, &ctx.layer_painter(LayerId::background())));
+    let out = ctx.run_pass(raw, |ctx| draw(ctx, &ctx.layer_painter(LayerId::background())));
     assert!((out.pixels_per_point - scale).abs() < 1e-6, "the page is painted at the scale asked for");
     let mut textures = Textures::default();
     textures.apply(&out.textures_delta);
@@ -29,7 +29,7 @@ const WHITE: [u8; 3] = [255, 255, 255];
 #[test]
 fn repeated_hatch_texture_keeps_repeating_on_paper() {
     let picture = drawn([24.0, 8.0], 1.0, |ctx, p| {
-        let image = egui::ColorImage { size: [2, 1], pixels: vec![Color32::BLACK, Color32::WHITE] };
+        let image = egui::ColorImage::new([2, 1], vec![Color32::BLACK, Color32::WHITE]);
         let texture = ctx.load_texture("repeat", image, TextureOptions::NEAREST_REPEAT);
         p.image(texture.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(24.0, 8.0)), Rect::from_min_max(pos2(-1.0, 0.0), pos2(2.0, 1.0)), Color32::WHITE);
     });
@@ -40,7 +40,7 @@ fn repeated_hatch_texture_keeps_repeating_on_paper() {
 #[test]
 fn a_print_region_keeps_its_source_position_and_clip_without_a_whole_page_buffer() {
     let ctx = egui::Context::default();
-    let out = ctx.run(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(80.0, 40.0))), ..Default::default() }, |ctx| {
+    let out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(80.0, 40.0))), ..Default::default() }, |ctx| {
         let p = ctx.layer_painter(LayerId::background()).with_clip_rect(Rect::from_min_max(pos2(32.0, 6.0), pos2(62.0, 26.0)));
         p.rect_filled(Rect::from_min_max(pos2(30.0, 4.0), pos2(65.0, 30.0)), 0.0, Color32::from_rgb(200, 30, 30));
     });
@@ -100,7 +100,7 @@ fn the_two_halves_of_a_box_meet_without_a_seam() {
 /// filter the middle is a mix of both.
 #[test]
 fn a_picture_is_stretched_over_its_box() {
-    let two = egui::ColorImage { size: [2, 1], pixels: vec![Color32::from_rgb(250, 0, 0), Color32::from_rgb(0, 0, 250)] };
+    let two = egui::ColorImage::new([2, 1], vec![Color32::from_rgb(250, 0, 0), Color32::from_rgb(0, 0, 250)]);
     let shown = |options: TextureOptions| {
         let two = two.clone();
         drawn([20.0, 10.0], 1.0, move |ctx, p| {

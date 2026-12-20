@@ -45,7 +45,7 @@ fn restore_keyboard_focus(ctx: &egui::Context, kind: super::RailKind) {
 }
 
 fn state_id(kind: super::RailKind) -> Id {
-    Id::new(match kind {
+    Id::unique(match kind {
         super::RailKind::Map => "ka_map_opacity_placement",
         super::RailKind::Drawing => "ka_drawing_opacity_placement",
     })
@@ -244,7 +244,7 @@ impl StrataAppState {
             super::RailKind::Drawing => "ka_drawing_opacity_card",
         };
         // Register before sliders: blank background owns input without keyboard focus (:18-28,229-260).
-        let card_resp = ui.interact(card, ui.id().with(card_id), egui::Sense::CLICK | egui::Sense::DRAG);
+        let card_resp = ui.interact(card, ui.scope_id().with(card_id), egui::Sense::CLICK | egui::Sense::DRAG);
         let title = self.rail_title(kind);
         let slider_focused = |row| ui.memory(|m| m.has_focus(super::slider_id(ui, kind, row)));
         let has_slider_focus = title

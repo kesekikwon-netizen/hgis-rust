@@ -218,7 +218,7 @@ impl StrataAppState {
         card: &LabelCardState,
         border_color: Color32,
     ) {
-        let draft_id = egui::Id::new(SIZE_DRAFT_ID);
+        let draft_id = egui::Id::unique(SIZE_DRAFT_ID);
         let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let stored_draft = ui.ctx().data(|d| d.get_temp::<(String, f64)>(draft_id));
         let mut pt = match stored_draft {

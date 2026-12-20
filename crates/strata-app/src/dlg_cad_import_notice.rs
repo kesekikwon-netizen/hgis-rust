@@ -13,7 +13,7 @@ pub(crate) fn render_cad_import_notice(
     ctx: &egui::Context,
     open: &mut bool,
 ) {
-    let full = ctx.screen_rect();
+    let full = ctx.content_rect();
     let w = 460.0_f32.min(full.width() - 32.0);
     let h = 260.0_f32.min(full.height() - 32.0);
     let pos = Pos2::new(
@@ -25,7 +25,7 @@ pub(crate) fn render_cad_import_notice(
         .resizable(false)
         .fixed_pos(pos)
         .fixed_size([w, h])
-        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.global_style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "CAD 도면 좌표계 확인", open);
             ui.label(

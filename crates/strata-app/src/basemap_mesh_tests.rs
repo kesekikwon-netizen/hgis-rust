@@ -229,7 +229,7 @@ fn test_cadastral_fetch_runs_once_and_failures_wait() {
     // 성공하면 그림이 넘어온다.
     let ok = (17_u8, 3_u32, 4_u32);
     assert!(f.request_with(ok, None, || {
-        Some(eframe::egui::ColorImage::new(
+        Some(eframe::egui::ColorImage::filled(
             [1, 1],
             eframe::egui::Color32::WHITE,
         ))

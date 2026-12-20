@@ -26,13 +26,13 @@ fn closing_without_saving_lets_the_window_close() {
     app.is_dirty = true;
     let ctx = egui::Context::default();
 
-    let asked = ctx.run(closing(), |ctx| app.render_close_prompt(ctx));
+    let asked = ctx.run_pass(closing(), |ctx| app.render_close_prompt(ctx));
     assert!(app.close_prompt_open && held_back(&asked), "the X of the window opens the prompt and the close waits");
 
-    let chosen = ctx.run(egui::RawInput::default(), |ctx| app.close_without_saving(ctx));
+    let chosen = ctx.run_pass(egui::RawInput::default(), |ctx| app.close_without_saving(ctx));
     assert!(chosen.viewport_output.values().any(|viewport| viewport.commands.contains(&egui::ViewportCommand::Close)));
 
-    let closed = ctx.run(closing(), |ctx| app.render_close_prompt(ctx));
+    let closed = ctx.run_pass(closing(), |ctx| app.render_close_prompt(ctx));
     assert!(!app.close_prompt_open, "the prompt does not come back");
     assert!(!held_back(&closed), "the close is let through");
     assert!(app.is_dirty, "nothing was saved");
@@ -44,8 +44,8 @@ fn a_cancelled_close_asks_again_the_next_time() {
     let mut app = StrataAppState::new_startup();
     app.is_dirty = true;
     let ctx = egui::Context::default();
-    let _ = ctx.run(closing(), |ctx| app.render_close_prompt(ctx));
+    let _ = ctx.run_pass(closing(), |ctx| app.render_close_prompt(ctx));
     app.close_prompt_open = false;
-    let again = ctx.run(closing(), |ctx| app.render_close_prompt(ctx));
+    let again = ctx.run_pass(closing(), |ctx| app.render_close_prompt(ctx));
     assert!(app.close_prompt_open && held_back(&again));
 }

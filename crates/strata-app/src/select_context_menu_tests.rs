@@ -192,8 +192,8 @@ fn select_menu_consumes_escape_without_clearing_active_vertex_or_tool() {
         }],
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
+    let _ = ctx.run_pass(raw, |ctx| {
+        let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
     });
     assert!(!app.home_map.select_menu_open, "Escape closes select menu");
     assert_eq!(app.home_map.active_vertex, Some(0), "Escape must not leak to active_vertex");

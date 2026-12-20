@@ -176,9 +176,9 @@ impl Terrain3dSessionState {
 }
 
 fn read_wheel_notches(ctx: &egui::Context) -> f32 {
-    let line_speed = ctx.options(|o| o.line_scroll_speed).max(1.0);
+    let line_speed = ctx.options(|o| o.input_options.line_scroll_speed).max(1.0);
     ctx.input(|i| {
-        let page_h = i.screen_rect.height().max(1.0);
+        let page_h = i.content_rect().height().max(1.0);
         i.events.iter().filter_map(|ev| match ev {
             Event::MouseWheel { unit: MouseWheelUnit::Line, delta, .. } => Some(delta.y),
             Event::MouseWheel { unit: MouseWheelUnit::Point, delta, .. } => Some(delta.y / line_speed),
@@ -261,7 +261,7 @@ impl StrataAppState {
 
     /// Right 3D viewport (`KaTerrain3dView.cpp:42-88`, `Terrain3dService.cpp:237-242`).
     pub(crate) fn render_terrain3d_view(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::WHITE)).show_inside(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::WHITE)).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 0.0, Color32::WHITE);

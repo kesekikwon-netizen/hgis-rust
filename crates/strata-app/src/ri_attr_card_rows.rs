@@ -35,7 +35,7 @@ fn frame(focused: bool) -> egui::Frame {
 }
 
 fn box_id(field: &str) -> egui::Id {
-    egui::Id::new(("ka_card_box", field))
+    egui::Id::unique(("ka_card_box", field))
 }
 
 impl StrataAppState {
@@ -44,7 +44,7 @@ impl StrataAppState {
         let mut text = self.home_map.card_drafts.get(field).cloned().unwrap_or_else(|| value.to_owned());
         let focused = ui.memory(|m| m.has_focus(box_id(field)));
         let r = frame(focused).show(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut text).id(box_id(field)).hint_text(placeholder).desired_width(width - 22.0).frame(false))
+            ui.add(egui::TextEdit::singleline(&mut text).id(box_id(field)).hint_text(placeholder).desired_width(width - 22.0).frame(egui::Frame::NONE))
         });
         if r.inner.changed() {
             self.card_draft(field, text);
@@ -75,12 +75,12 @@ impl StrataAppState {
             let ink = Stroke::new(1.5, ui_colors::glyph_idle());
             ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
             ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
-            let popup = ui.id().with(("ka_card_choice", field));
+            let popup = ui.scope_id().with(("ka_card_choice", field));
             if button.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(popup));
+                egui::Popup::toggle_id(ui.ctx(), popup);
             }
             let mut picked = None;
-            egui::popup::popup_below_widget(ui, popup, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            egui::Popup::from_response(&button).id(popup).open_memory(None).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
                 ui.set_min_width(160.0);
                 egui::ScrollArea::vertical().max_height(14.0 * 22.0).show(ui, |ui| {
                     for item in items {
@@ -128,7 +128,7 @@ impl StrataAppState {
             let w = ui.available_width();
             let focused = ui.memory(|m| m.has_focus(box_id("note")));
             let r = frame(focused).show(ui, |ui| {
-                let edit = egui::TextEdit::multiline(&mut text).id(box_id("note")).hint_text("현장 메모 (두 줄)").frame(false);
+                let edit = egui::TextEdit::multiline(&mut text).id(box_id("note")).hint_text("현장 메모 (두 줄)").frame(egui::Frame::NONE);
                 ui.add_sized([w - 14.0, 56.0], edit)
             });
             if r.inner.changed() {
@@ -161,7 +161,7 @@ pub(crate) fn ledger(ui: &mut egui::Ui, v: &CardView) {
         p.text(Pos2::new(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, word, FontId::proportional(12.0), INK);
         p.text(Pos2::new(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, value, FontId::new(16.0, FontFamily::Monospace), INK);
         p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, RULE));
-        ui.interact(r, egui::Id::new(("ka_card_measure", word)), Sense::hover()).on_hover_text("자동 계산 — 도형에서 바로 잰 값이라 고칠 수 없습니다");
+        ui.interact(r, egui::Id::unique(("ka_card_measure", word)), Sense::hover()).on_hover_text("자동 계산 — 도형에서 바로 잰 값이라 고칠 수 없습니다");
     }
 }
 

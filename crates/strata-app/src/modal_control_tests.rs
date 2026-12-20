@@ -28,7 +28,7 @@ fn painted_texts(app: &mut StrataAppState) -> Vec<String> {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))),
             ..RawInput::default()
         };
-        let out = ctx.run(raw, |ctx| {
+        let out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             super::render_control_point(app, ctx, &mut open);
         });

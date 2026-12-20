@@ -39,8 +39,8 @@ fn the_title_block_uses_malgun_gothic_when_the_face_is_registered() {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..Default::default() };
     let mut family = None;
     for _ in 0..2 {
-        let out = ctx.run(raw.clone(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui));
+        let out = ctx.run_pass(raw.clone(), |ctx| {
+            ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
         });
         family = out.shapes.iter().find_map(|clipped| match &clipped.shape {
             egui::Shape::Text(text) if text.galley.text().starts_with("도면명") => Some(text.galley.job.sections[0].format.font_id.family.clone()),

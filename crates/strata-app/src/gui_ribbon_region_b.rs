@@ -28,7 +28,7 @@ impl StrataAppState {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(460.0)
-                .frame(ui_colors::active_window_frame(&ctx.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
+                .frame(ui_colors::active_window_frame(&ctx.global_style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
                 .show(ctx, |ui| {
                     ui.label(format!(
                         "검색 결과 {}건 — 이동할 위치를 선택하세요",
@@ -81,7 +81,7 @@ impl StrataAppState {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .default_width(380.0)
-                .frame(ui_colors::active_window_frame(&ctx.style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
+                .frame(ui_colors::active_window_frame(&ctx.global_style()).fill(ui_colors::surface()).corner_radius(ui_colors::RADIUS_MODAL).inner_margin(egui::Margin::same(14)))
                 .show(ctx, |ui| {
                     ui.label(&err_msg);
                     ui.add_space(10.0);
@@ -124,7 +124,7 @@ impl StrataAppState {
                 &self.ribbon.app_bar.city_input,
             );
 
-            egui::Area::new(egui::Id::new("ka_region_address_popup"))
+            egui::Area::new(egui::Id::unique("ka_region_address_popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(popup_pos)
                 .show(ctx, |ui| {
