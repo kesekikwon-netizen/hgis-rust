@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_map_consts::{
     ShellGridConfig, SHELL_GRID_DASH_LABELS, SHELL_GRID_SWATCHES,
@@ -29,17 +30,18 @@ impl StrataAppState {
         Pos2::new(rect.right() - bar_w - 12.0, rect.bottom() - bar_h - 10.0),
         Vec2::new(bar_w, bar_h),
     );
+    let surf = ui_colors::surface();
     p.rect_filled(
         bar_r,
-        6.0,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 246),
+        ui_colors::RADIUS_CTRL,
+        Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246),
     );
-    p.rect_stroke(
-        bar_r,
-        6.0,
-        Stroke::new(1.0, Color32::from_rgb(185, 182, 172)),
-        egui::StrokeKind::Middle,
-    );
+    let bar_stroke = if enabled {
+        ui_colors::active_window_stroke()
+    } else {
+        Stroke::new(1.0, ui_colors::border_strong())
+    };
+    p.rect_stroke(bar_r, ui_colors::RADIUS_CTRL, bar_stroke, egui::StrokeKind::Middle);
 
     let detail_r = Rect::from_min_size(bar_r.min, Vec2::new(bar_w, detail_h));
     if enabled {
@@ -103,7 +105,7 @@ impl StrataAppState {
                         p.rect_stroke(
                             sr,
                             3.0,
-                            Stroke::new(1.5, Color32::from_rgb(38, 37, 34)),
+                            Stroke::new(2.0, ui_colors::gold_bright()),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -138,7 +140,7 @@ impl StrataAppState {
         egui::Align2::CENTER_CENTER,
         chk_lbl,
         FontId::proportional(11.5),
-        Color32::from_rgb(28, 25, 23),
+        if enabled { ui_colors::gold_bright() } else { ui_colors::ink() },
     );
     if ui
         .interact(chk_r, ui.id().with("map_grid_toggle"), egui::Sense::click())

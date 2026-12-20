@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 const BAND_MARGIN: f32 = 12.0;
 const BAND_HEIGHT: f32 = 36.0;
@@ -131,9 +132,10 @@ impl StrataAppState {
         let Some(spec) = spec.filter(|s| !s.title.trim().is_empty()) else {
             return BAND_MARGIN;
         };
-        let accent = Color32::from_rgb(181, 87, 58);
-        let title_ink = Color32::from_rgb(28, 25, 23);
-        let hint_ink = Color32::from_rgb(87, 83, 78);
+        let accent = ui_colors::gold_solid();
+        let title_ink = ui_colors::gold_bright();
+        let hint_ink = ui_colors::ink_muted();
+        let measure_ink = ui_colors::ink();
         let has_glyph = !spec.icon_id.is_empty() && crate::ribbon_icon_svg::svg_parts(spec.icon_id).is_some();
 
         let title_galley = p.layout_no_wrap(spec.title.trim().to_owned(), FontId::proportional(12.0), title_ink);
@@ -144,7 +146,7 @@ impl StrataAppState {
             .measure
             .as_deref()
             .filter(|m| !m.is_empty())
-            .map(|m| p.layout_no_wrap(m.to_owned(), FontId::monospace(12.0), title_ink));
+            .map(|m| p.layout_no_wrap(m.to_owned(), FontId::monospace(12.0), measure_ink));
 
         let mut content_w = title_galley.size().x;
         if has_glyph {
@@ -160,8 +162,13 @@ impl StrataAppState {
             rect.min + Vec2::new(BAND_MARGIN, BAND_MARGIN),
             Vec2::new(PILL_PAD_X + content_w + PILL_PAD_X, BAND_HEIGHT),
         );
-        p.rect_filled(pill_r, 6.0, Color32::from_rgba_unmultiplied(255, 255, 255, 248));
-        p.rect_stroke(pill_r, 6.0, Stroke::new(1.2, accent), egui::StrokeKind::Middle);
+        let surf = ui_colors::surface();
+        p.rect_filled(
+            pill_r,
+            ui_colors::RADIUS_CTRL,
+            Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246),
+        );
+        p.rect_stroke(pill_r, ui_colors::RADIUS_CTRL, Stroke::new(1.2, accent), egui::StrokeKind::Middle);
 
         let mut x = pill_r.left() + PILL_PAD_X;
         if has_glyph {
@@ -169,7 +176,7 @@ impl StrataAppState {
                 Pos2::new(x, pill_r.center().y - BAND_GLYPH_PX * 0.5),
                 Vec2::splat(BAND_GLYPH_PX),
             );
-            let _ = crate::svg_path_paint::paint_svg_icon(p, glyph_r, spec.icon_id, accent);
+            let _ = crate::svg_path_paint::paint_svg_icon(p, glyph_r, spec.icon_id, title_ink);
             x += BAND_GLYPH_PX + PILL_ITEM_GAP;
         }
         let title_w = title_galley.size().x;
@@ -183,7 +190,7 @@ impl StrataAppState {
         }
         if let Some(mg) = measure_galley {
             x += PILL_ITEM_GAP;
-            p.galley(Pos2::new(x, pill_r.center().y - mg.size().y * 0.5), mg, title_ink);
+            p.galley(Pos2::new(x, pill_r.center().y - mg.size().y * 0.5), mg, measure_ink);
         }
 
         self.paint_undo_redo_pill(ui, p, Pos2::new(pill_r.right() + BAND_BUTTON_GAP, pill_r.top()));
@@ -221,13 +228,19 @@ impl StrataAppState {
                 egui::Order::Tooltip,
                 egui::Id::new("ka_draw_tip"),
             ));
-            tp.rect_filled(tip_r, 5.0, Color32::from_rgb(35, 34, 32));
+            tp.rect_filled(tip_r, ui_colors::RADIUS_MARK, ui_colors::surface());
+            tp.rect_stroke(
+                tip_r,
+                ui_colors::RADIUS_MARK,
+                Stroke::new(1.0, ui_colors::border_strong()),
+                egui::StrokeKind::Middle,
+            );
             tp.text(
                 tip_r.center(),
                 egui::Align2::CENTER_CENTER,
                 "그리기 — 조사구역·유구 면과 선을 그립니다. 다시 누르면 도구를 닫고 이동합니다",
                 FontId::proportional(11.5),
-                Color32::WHITE,
+                ui_colors::ink(),
             );
         }
         if is_measure {

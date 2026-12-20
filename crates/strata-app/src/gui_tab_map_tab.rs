@@ -1,11 +1,12 @@
 //! 지도 탭 본문 — 좌우 패널·중앙 캔버스·HUD 구간 호출.
 
-use eframe::egui::{self, Color32};
+use eframe::egui;
 
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
+use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::InspectorCardTab;
 
 use super::gui_tab_map_canvas::MapFrameInput;
@@ -51,7 +52,7 @@ impl StrataAppState {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(243, 241, 232))
+                    .fill(ui_colors::chrome())
                     .inner_margin(egui::Margin {
                         left: 9,
                         right: right_pad,

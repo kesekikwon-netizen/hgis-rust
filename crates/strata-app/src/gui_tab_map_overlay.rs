@@ -6,6 +6,7 @@
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_map_geom::{scale_bar_metres, scale_bar_tick_text};
 
@@ -19,15 +20,20 @@ impl StrataAppState {
         rect: Rect,
     ) {
         // KaMapControls.cpp:70-109 — 우상단 + / − / 맞춤 버튼
+        let surf = ui_colors::surface();
         let zoom_r = Rect::from_min_size(
             Pos2::new(rect.right() - 44.0, rect.top() + 12.0),
             Vec2::new(32.0, 96.0),
         );
-        p.rect_filled(zoom_r, 5.0, Color32::WHITE);
+        p.rect_filled(
+            zoom_r,
+            ui_colors::RADIUS_CTRL,
+            Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246),
+        );
         p.rect_stroke(
             zoom_r,
-            5.0,
-            Stroke::new(1.0, Color32::from_rgb(190, 188, 178)),
+            ui_colors::RADIUS_CTRL,
+            Stroke::new(1.0, ui_colors::border_strong()),
             egui::StrokeKind::Middle,
         );
         for (i, (sym, tip)) in [
@@ -42,13 +48,22 @@ impl StrataAppState {
                 Pos2::new(zoom_r.left(), zoom_r.top() + (i as f32) * 32.0),
                 Vec2::new(32.0, 32.0),
             );
+            let resp = ui
+                .interact(zr, ui.id().with(("map_zoom_btn", i)), egui::Sense::click())
+                .on_hover_text(tip);
+            let pressed = resp.is_pointer_button_down_on();
+            if pressed {
+                p.rect_filled(zr.shrink(1.0), ui_colors::RADIUS_MARK, ui_colors::gold_wash());
+            } else if resp.hovered() {
+                p.rect_filled(zr.shrink(1.0), ui_colors::RADIUS_MARK, ui_colors::hover());
+            }
             if i > 0 {
                 p.line_segment(
                     [
                         Pos2::new(zr.left() + 4.0, zr.top()),
                         Pos2::new(zr.right() - 4.0, zr.top()),
                     ],
-                    Stroke::new(1.0, Color32::from_rgb(220, 218, 210)),
+                    Stroke::new(1.0, ui_colors::border()),
                 );
             }
             p.text(
@@ -56,13 +71,9 @@ impl StrataAppState {
                 egui::Align2::CENTER_CENTER,
                 sym,
                 FontId::proportional(15.0),
-                Color32::from_rgb(45, 44, 40),
+                if pressed { ui_colors::gold_bright() } else { ui_colors::ink() },
             );
-            if ui
-                .interact(zr, ui.id().with(("map_zoom_btn", i)), egui::Sense::click())
-                .on_hover_text(tip)
-                .clicked()
-            {
+            if resp.clicked() {
                 let center_px = [
                     f64::from(rect.width()) * 0.5,
                     f64::from(rect.height()) * 0.5,
@@ -79,22 +90,38 @@ impl StrataAppState {
 
         // KaMapScaleBar (KaMapControls.cpp:138-260) — 좌하단 도북 화살표 · 1·2·5 decade 축척 막대
         let bl = Pos2::new(rect.left() + 18.0, rect.bottom() - 20.0);
+        let scale_bar = scale_bar_metres(self.home_map.viewport.meters_per_pixel).map(|round_m| {
+            let per_pixel = self.home_map.viewport.meters_per_pixel.max(1e-6);
+            let pixels = (round_m / per_pixel).clamp(40.0, 220.0) as f32;
+            let sb = Rect::from_min_size(Pos2::new(bl.x + 48.0, bl.y - 4.0), Vec2::new(pixels, 6.0));
+            (round_m, sb)
+        });
+        let pill_right = scale_bar.map_or(bl.x + 44.0, |(_, sb)| sb.right() + 10.0);
+        let scale_pill = Rect::from_min_max(
+            Pos2::new(rect.left() + 12.0, rect.bottom() - 40.0),
+            Pos2::new(pill_right, rect.bottom() - 10.0),
+        );
+        p.rect_filled(
+            scale_pill,
+            ui_colors::RADIUS_CTRL,
+            Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 236),
+        );
+        p.rect_stroke(
+            scale_pill,
+            ui_colors::RADIUS_CTRL,
+            Stroke::new(1.0, ui_colors::border_strong()),
+            egui::StrokeKind::Middle,
+        );
+        let ink = ui_colors::ink();
         p.text(
             bl,
             egui::Align2::LEFT_CENTER,
             "▲ 도북",
             FontId::proportional(11.0),
-            Color32::from_rgb(45, 44, 40),
+            ink,
         );
-        if let Some(round_m) = scale_bar_metres(self.home_map.viewport.meters_per_pixel) {
-            let per_pixel = self.home_map.viewport.meters_per_pixel.max(1e-6);
-            let pixels = (round_m / per_pixel).clamp(40.0, 220.0) as f32;
-            let sb = Rect::from_min_size(
-                Pos2::new(bl.x + 48.0, bl.y - 4.0),
-                Vec2::new(pixels, 6.0),
-            );
-            // 인쇄 축척 막대처럼 진한 칸·흰 칸을 번갈아 네 칸
-            let ink = Color32::from_rgb(35, 35, 32);
+        if let Some((round_m, sb)) = scale_bar {
+            // 인쇄 축척 막대처럼 진한 칸·밝은 칸을 번갈아 네 칸
             let quarter = sb.width() / 4.0;
             for i in 0..4 {
                 p.rect_filled(
@@ -103,7 +130,7 @@ impl StrataAppState {
                         Vec2::new(quarter, sb.height()),
                     ),
                     0.0,
-                    if i % 2 == 0 { ink } else { Color32::WHITE },
+                    if i % 2 == 0 { ink } else { surf },
                 );
             }
             p.rect_stroke(sb, 0.0, Stroke::new(1.0, ink), egui::StrokeKind::Middle);
@@ -114,21 +141,21 @@ impl StrataAppState {
                 egui::Align2::LEFT_CENTER,
                 start_txt,
                 tick_font.clone(),
-                Color32::from_rgb(45, 44, 40),
+                ink,
             );
             p.text(
                 Pos2::new(sb.center().x, sb.top() - 7.0),
                 egui::Align2::CENTER_CENTER,
                 mid_txt,
                 tick_font.clone(),
-                Color32::from_rgb(45, 44, 40),
+                ink,
             );
             p.text(
                 Pos2::new(sb.right(), sb.top() - 7.0),
                 egui::Align2::RIGHT_CENTER,
                 end_txt,
                 tick_font,
-                Color32::from_rgb(45, 44, 40),
+                ink,
             );
         }
 

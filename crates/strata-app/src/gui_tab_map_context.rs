@@ -11,21 +11,28 @@ use strata_canvas2d::map_tools::MapToolKind;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::map_context_menu_model::{map_menu_entries, MapMenuAction, MapMenuEntry, MapMenuInput};
 
 const ROW_W: f32 = 216.0;
 const ROW_H: f32 = 22.0;
 
+fn style_popup_rows(ui: &mut egui::Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    w.inactive.bg_stroke = Stroke::NONE;
+    w.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
+    w.noninteractive.bg_stroke = Stroke::NONE;
+}
+
 /// 메뉴 한 줄(왼쪽 맞춤). 흐린 줄은 이유를, 켜진 줄은 도움말을 툴팁으로(`setToolTipsVisible(true)`).
 fn menu_row(ui: &mut egui::Ui, text: &str, enabled: bool, tooltip: &str, arrow: bool) -> egui::Response {
     let button = egui::Button::new(egui::RichText::new(text).size(12.0))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
         .min_size(Vec2::new(ROW_W, ROW_H));
     let mut resp = ui.add_enabled(enabled, button);
     if arrow {
         let at = Pos2::new(resp.rect.right() - 10.0, resp.rect.center().y);
-        let ink = ui.visuals().text_color();
+        let ink = if enabled { ui_colors::ink_muted() } else { ui_colors::ink_disabled() };
         ui.painter().text(at, egui::Align2::CENTER_CENTER, "⏵", egui::FontId::proportional(11.0), ink);
     }
     if !tooltip.is_empty() {
@@ -183,7 +190,8 @@ impl StrataAppState {
             .fixed_pos(pos)
             .constrain_to(bounds)
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                egui::Frame::popup(ui.style()).stroke(ui_colors::active_window_stroke()).show(ui, |ui| {
+                    style_popup_rows(ui);
                     ui.set_width(ROW_W);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for e in &entries {
@@ -224,7 +232,8 @@ impl StrataAppState {
                 .fixed_pos(Pos2::new(sub_x, row.top() - frame_pad))
                 .constrain_to(bounds)
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    egui::Frame::popup(ui.style()).stroke(ui_colors::active_window_stroke()).show(ui, |ui| {
+                        style_popup_rows(ui);
                         ui.set_width(ROW_W);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for a in sub_items {

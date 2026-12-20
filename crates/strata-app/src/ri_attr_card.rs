@@ -6,12 +6,12 @@ use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
 use crate::feature_card::{CardState, CardView};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ri_attr_card_rows::{control_rows, ledger, period_band, INK, MUTED};
 
-/// 「저장 안 됨」 점 #D97757, 못 바꿈 빨강.
-const CLAY: Color32 = Color32::from_rgb(0xD9, 0x77, 0x57);
-const DANGER: Color32 = Color32::from_rgb(0xB4, 0x23, 0x18);
-const ACCENT: Color32 = Color32::from_rgb(181, 87, 58);
+/// Unsaved indicator (`#E8C16A`) and error status (`#F85149`, §2.2–§2.3).
+const CLAY: Color32 = ui_colors::gold_bright();
+const DANGER: Color32 = ui_colors::danger();
 
 fn sentence(ui: &mut egui::Ui, text: &str) {
     ui.add_space(16.0);
@@ -57,7 +57,7 @@ impl StrataAppState {
             let rgba = |c: [u8; 4]| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
             ui.painter().rect_filled(r.shrink(3.0), 0.0, rgba(style.fill));
             ui.painter().rect_stroke(r.shrink(3.0), 0.0, Stroke::new(1.5, rgba(style.stroke)), egui::StrokeKind::Middle);
-            ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Inside);
             ui.add(egui::Label::new(RichText::new(&v.header).size(20.0).color(INK)).truncate());
         });
         if !v.sub_line.is_empty() {
@@ -107,8 +107,28 @@ impl StrataAppState {
         if v.state != CardState::Saved {
             chip.response.on_hover_text("「저장」 Ctrl+S로 파일에 씁니다.");
         }
-        let open = egui::Button::new(RichText::new("조사카드 열기").size(12.0).strong().color(Color32::WHITE)).fill(ACCENT).corner_radius(5.0).min_size(Vec2::new(ui.available_width(), 36.0));
-        if ui.add(open).on_hover_text("이 도형의 전체 조사카드(모든 칸)를 창으로 엽니다.").clicked() {
+        let open = egui::Button::new(
+            RichText::new("조사카드 열기").size(12.0).strong().color(ui_colors::gold_ink()),
+        )
+        .corner_radius(ui_colors::RADIUS_CTRL)
+        .min_size(Vec2::new(ui.available_width(), 36.0));
+        let open_resp = ui
+            .scope(|ui| {
+                let w = &mut ui.visuals_mut().widgets;
+                for (v, fill, sw) in [
+                    (&mut w.inactive, ui_colors::gold_solid(), 1.0),
+                    (&mut w.hovered, ui_colors::gold_hover(), 1.0),
+                    (&mut w.active, ui_colors::gold_deep(), 1.5),
+                ] {
+                    v.bg_fill = fill;
+                    v.weak_bg_fill = fill;
+                    v.bg_stroke = Stroke::new(sw, ui_colors::gold_bright());
+                    v.fg_stroke.color = ui_colors::gold_ink();
+                }
+                ui.add(open)
+            })
+            .inner;
+        if open_resp.on_hover_text("이 도형의 전체 조사카드(모든 칸)를 창으로 엽니다.").clicked() {
             // MainWindowFeatureCard.cpp:65-67 formRequested → 「도형 속성」.
             if let Some(c) = self.home_map.card.clone() {
                 self.open_feature_record(&c.table, c.fid);

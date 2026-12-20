@@ -1,6 +1,7 @@
 //! Map rail placement and pointer ownership, target/cpp-ref/src/app/KaLayerOpacityRail.cpp:205-260.
 use super::SliderControl;
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use eframe::egui::{self, Id, Pos2, Rect, Vec2};
 
 #[derive(Clone, Copy, Default)]
@@ -243,18 +244,36 @@ impl StrataAppState {
             super::RailKind::Drawing => "ka_drawing_opacity_card",
         };
         // Register before sliders: blank background owns input without keyboard focus (:18-28,229-260).
-        ui.interact(card, ui.id().with(card_id), egui::Sense::CLICK | egui::Sense::DRAG);
-        if let Some(title) = self.rail_title(kind) {
-            self.paint_opacity_card(ctx, ui, p, card, &title, kind);
+        let card_resp = ui.interact(card, ui.id().with(card_id), egui::Sense::CLICK | egui::Sense::DRAG);
+        let title = self.rail_title(kind);
+        let slider_focused = |row| ui.memory(|m| m.has_focus(super::slider_id(ui, kind, row)));
+        let has_slider_focus = title
+            .as_deref()
+            .is_some_and(|t| slider_focused(0) || (self.rail_brightness_enabled(kind, t) && slider_focused(1)));
+        let gesture_active = ctx.data(|d| d.get_temp::<Placement>(state_id(kind)).is_some_and(|s| s.gesture.is_some()));
+        let slider_requested = matches!(focus_request(ctx, kind), Some(FocusRequest::Slider(_)));
+        let card_active = ui.is_enabled()
+            && (gesture_active
+                || slider_requested
+                || has_slider_focus
+                || card_resp.is_pointer_button_down_on()
+                || card_resp.dragged());
+        if let Some(title) = title {
+            self.paint_opacity_card(ui, p, card, &title, kind, card_active);
         } else {
-            p.rect_filled(card, 6.0, egui::Color32::from_rgba_unmultiplied(252, 251, 247, 248));
-            p.rect_stroke(card, 6.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Middle);
+            p.rect_filled(card, ui_colors::RADIUS_CTRL, super::opacity_card_fill());
+            let stroke = if card_active {
+                ui_colors::active_window_stroke()
+            } else {
+                egui::Stroke::new(1.0, ui_colors::border_strong())
+            };
+            p.rect_stroke(card, ui_colors::RADIUS_CTRL, stroke, egui::StrokeKind::Middle);
             p.text(
                 card.min + Vec2::new(12.0, card.height() * 0.5),
                 egui::Align2::LEFT_CENTER,
                 "투명도·밝기: 조절할 레이어를 고르세요",
                 egui::FontId::proportional(11.5),
-                egui::Color32::from_rgb(65, 64, 60),
+                if card_active { ui_colors::gold_bright() } else { ui_colors::ink_muted() },
             );
         }
         restore_keyboard_focus(ctx, kind);
