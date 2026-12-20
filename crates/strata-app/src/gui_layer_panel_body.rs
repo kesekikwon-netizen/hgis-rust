@@ -1,7 +1,8 @@
 //! Shared layer contents, target/cpp-ref/src/app/MainWindow.cpp:798-811 and KaFileBrowserPanel.cpp:87-151.
 use super::gui_layer_panel_consts::{UX_FILE_DRAWER_HEIGHT, UX_LAYER_CARD_HEIGHT};
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Pos2, Rect, Vec2};
 impl StrataAppState {
     pub(crate) fn paint_compact_layer_menu(&mut self, ui: &mut egui::Ui, show_set_btn: bool) {
         crate::gui_shell::native_menu_button(ui, "레이어", |ui| {
@@ -40,7 +41,7 @@ impl StrataAppState {
                         egui::Align2::CENTER_CENTER,
                         *line,
                         egui::FontId::proportional(12.0),
-                        Color32::from_rgb(75, 74, 70),
+                        ui_colors::ink_muted(),
                     );
                 }
             } else {
@@ -50,7 +51,7 @@ impl StrataAppState {
         });
 
         let (div_r, _) = ui.allocate_exact_size(Vec2::new(panel_w, 3.0), egui::Sense::hover());
-        ui.painter().rect_filled(div_r, 0.0, Color32::from_rgb(135, 134, 127));
+        ui.painter().rect_filled(div_r, 0.0, ui_colors::border());
 
         // 2. 왼쪽 하단 파일함 카드 (w=351, h=168)
         self.paint_file_drawer(ui, panel_w);

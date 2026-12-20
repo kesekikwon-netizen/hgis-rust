@@ -1,8 +1,9 @@
 //! 왼쪽 레이어 카드의 바깥 틀과 머리줄.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_layer_panel_consts::UX_LEFT_PANEL_WIDTH;
 
@@ -16,8 +17,7 @@ impl StrataAppState {
             .exact_width(UX_LEFT_PANEL_WIDTH)
             .frame(
                 egui::Frame::NONE
-                    // C++ 실물 지도 탭 옆판 바탕(cpp-start-maptab.png 실측 245,244,237).
-                    .fill(Color32::from_rgb(245, 244, 237))
+                    .fill(ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(6, 0)),
             )
             .show_inside(ui, |ui| {
@@ -35,11 +35,20 @@ impl StrataAppState {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("레이어").size(13.0).strong());
             ui.add_space(8.0);
-            let f_btn = egui::Button::new(egui::RichText::new("파일함").size(12.0))
-                .fill(Color32::from_rgb(229, 224, 212))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(45, 44, 40)))
-                .corner_radius(5.0)
+            let files_open = self.home_map.files_open;
+            let f_lbl = if files_open {
+                egui::RichText::new("파일함").size(12.0).color(ui_colors::gold_bright())
+            } else {
+                egui::RichText::new("파일함").size(12.0)
+            };
+            let mut f_btn = egui::Button::new(f_lbl)
+                .corner_radius(ui_colors::RADIUS_MARK)
                 .min_size(Vec2::new(52.0, 24.0));
+            if files_open {
+                f_btn = f_btn
+                    .fill(ui_colors::gold_wash())
+                    .stroke(Stroke::new(1.0, ui_colors::gold_solid()));
+            }
             if ui.add(f_btn).clicked() {
                 self.home_map.files_open = !self.home_map.files_open;
             }
@@ -72,7 +81,11 @@ impl StrataAppState {
             );
             let sp = ui.painter();
             let c = Pos2::new(lf.rect.left() + 11.0, lf.rect.center().y - 1.0);
-            let ink = Color32::from_rgb(110, 108, 102);
+            let ink = if lf.has_focus() {
+                ui_colors::gold_bright()
+            } else {
+                ui_colors::ink_muted()
+            };
             sp.circle_stroke(c, 4.2, Stroke::new(1.4, ink));
             sp.line_segment(
                 [Pos2::new(c.x + 3.0, c.y + 3.0), Pos2::new(c.x + 6.4, c.y + 6.4)],
@@ -92,9 +105,9 @@ impl StrataAppState {
         let tree_box_h =
             (layer_card_rect.bottom() - ui.cursor().top() - reserve).max(120.0);
         egui::Frame::NONE
-            .fill(Color32::WHITE)
-            .stroke(Stroke::new(1.0, Color32::from_rgb(165, 162, 152)))
-            .corner_radius(4.0)
+            .fill(ui_colors::surface())
+            .stroke(Stroke::new(1.0, ui_colors::border_strong()))
+            .corner_radius(ui_colors::RADIUS_MARK)
             .inner_margin(egui::Margin::symmetric(4, 4))
             .show(ui, |ui| {
                 ui.set_min_height(tree_box_h - 8.0);
@@ -108,7 +121,7 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     "도면 · 레이어",
                     egui::FontId::proportional(11.0),
-                    Color32::from_rgb(95, 94, 88),
+                    ui_colors::ink_muted(),
                 );
                 hp.text(
                     Pos2::new(
@@ -118,14 +131,14 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     "글자",
                     egui::FontId::proportional(11.0),
-                    Color32::from_rgb(95, 94, 88),
+                    ui_colors::ink_muted(),
                 );
                 hp.line_segment(
                     [
                         Pos2::new(hdr_r.left(), hdr_r.bottom() - 1.0),
                         Pos2::new(hdr_r.right(), hdr_r.bottom() - 1.0),
                     ],
-                    Stroke::new(1.0, Color32::from_rgb(185, 182, 172)),
+                    Stroke::new(1.0, ui_colors::border()),
                 );
                 egui::ScrollArea::vertical()
                     .id_salt("ka_layer_rows_scroll")

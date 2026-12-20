@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, RichText, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::layer_menu_label::field_title;
 
 use super::gui_layer_panel_consts::{
@@ -44,8 +45,8 @@ impl StrataAppState {
         }
         let card = self.layer_label_card_state();
         let scroll_h = (ui.available_height() - 4.0).clamp(40.0, 170.0);
-        let weak_color = ui.visuals().weak_text_color();
-        let border_color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+        let weak_color = ui_colors::ink_muted();
+        let border_color = ui_colors::border_strong();
         egui::ScrollArea::vertical()
             .id_salt("ka_layer_display_settings_scroll")
             .max_height(scroll_h)
@@ -191,9 +192,7 @@ impl StrataAppState {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let up_b = egui::Button::new(egui::RichText::new("상위").size(11.5))
-                        .fill(Color32::from_rgb(229, 224, 212))
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-                        .corner_radius(5.0)
+                        .corner_radius(ui_colors::RADIUS_MARK)
                         .min_size(Vec2::new(42.0, 22.0));
                     if ui.add(up_b).on_hover_text(FILE_BTN_UP_TIP).clicked() {
                         if let Some(parent) = self
@@ -216,11 +215,11 @@ impl StrataAppState {
             // KaFileBrowserPanel.cpp:136 — 목록 칸에 끌어 넣으면 레이어가 된다
             box_resp.on_hover_text(FILE_LIST_TIP);
             let bp = ui.painter_at(box_r);
-            bp.rect_filled(box_r, 4.0, Color32::WHITE);
+            bp.rect_filled(box_r, ui_colors::RADIUS_MARK, ui_colors::surface());
             bp.rect_stroke(
                 box_r,
-                4.0,
-                Stroke::new(1.0, Color32::from_rgb(185, 182, 172)),
+                ui_colors::RADIUS_MARK,
+                Stroke::new(1.0, ui_colors::border_strong()),
                 egui::StrokeKind::Middle,
             );
             for (fi, (fname, fpath, is_dir)) in self
@@ -242,7 +241,7 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     format!("{prefix}{fname}"),
                     egui::FontId::proportional(11.0),
-                    Color32::from_rgb(45, 44, 41),
+                    ui_colors::ink(),
                 );
                 let row = ui.interact(row_r, ui.id().with(("fb_entry", fi)), egui::Sense::click());
                 if *is_dir && row.clicked() {

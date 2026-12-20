@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 #[path = "gui_tab_drawing_opacity.rs"]
 mod drawing_rail;
@@ -34,6 +35,18 @@ fn rail_index(kind: RailKind) -> usize {
 fn slider_rect(card: Rect, row: usize) -> Rect {
     let y = card.top() + 40.0 + row as f32 * 24.0;
     Rect::from_min_max(Pos2::new(card.left() + 52.0, y - 10.0), Pos2::new(card.right() - 42.0, y + 10.0))
+}
+
+pub(super) fn opacity_card_fill() -> Color32 {
+    let s = ui_colors::surface();
+    Color32::from_rgba_unmultiplied(s.r(), s.g(), s.b(), 246)
+}
+
+pub(super) fn slider_id(ui: &egui::Ui, kind: RailKind, row_i: usize) -> egui::Id {
+    match kind {
+        RailKind::Map => ui.id().with(("ka_opacity_slider", row_i)),
+        RailKind::Drawing => ui.id().with(("ka_drawing_opacity_slider", row_i)),
+    }
 }
 
 use super::gui_tab_map_format::BrightRow;
@@ -102,15 +115,28 @@ impl StrataAppState {
         }
     }
 
-    fn paint_opacity_card(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, p: &egui::Painter, card_r: Rect, title: &str, kind: RailKind) {
-        p.rect_filled(card_r, 6.0, Color32::from_rgba_unmultiplied(252, 251, 247, 248));
-        p.rect_stroke(card_r, 6.0, Stroke::new(1.0, Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Middle);
+    fn paint_opacity_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &egui::Painter,
+        card_r: Rect,
+        title: &str,
+        kind: RailKind,
+        card_active: bool,
+    ) {
+        p.rect_filled(card_r, ui_colors::RADIUS_CTRL, opacity_card_fill());
+        let card_stroke = if card_active {
+            ui_colors::active_window_stroke()
+        } else {
+            Stroke::new(1.0, ui_colors::border_strong())
+        };
+        p.rect_stroke(card_r, ui_colors::RADIUS_CTRL, card_stroke, egui::StrokeKind::Middle);
         p.text(
             Pos2::new(card_r.left() + 12.0, card_r.top() + 16.0),
             egui::Align2::LEFT_CENTER,
             title,
             FontId::proportional(12.0),
-            Color32::from_rgb(28, 25, 23),
+            if card_active { ui_colors::gold_bright() } else { ui_colors::ink() },
         );
 
         let opacity_val = self.rail_opacity(title).clamp(0.0, 1.0);
@@ -132,10 +158,10 @@ impl StrataAppState {
                 "투명도",
                 opacity_txt,
                 opacity_val,
-                Color32::from_rgb(181, 87, 58),
+                ui_colors::gold_solid(),
                 "선택한 레이어의 투명도. 오른쪽으로 밀면 진해집니다. 지도에서만 흐려지고 자료는 그대로입니다.",
             ),
-            ("밝기", bright_txt, bright_val, Color32::from_rgb(92, 90, 84), bright_tip),
+            ("밝기", bright_txt, bright_val, ui_colors::glyph_idle(), bright_tip),
         ]
         .into_iter()
         .enumerate()
@@ -156,25 +182,29 @@ impl StrataAppState {
                 egui::Align2::LEFT_CENTER,
                 lbl,
                 FontId::proportional(11.5),
-                Color32::from_rgb(65, 64, 60),
+                ui_colors::ink_muted(),
             );
             let (sx0, sx1) = (card_r.left() + 58.0, card_r.right() - 48.0);
             let kx = sx0 + (sx1 - sx0) * knob_t;
             // 벡터 레이어의 밝기 줄은 값 자리에 「그림만」만 두고 손잡이를 없앤다
             if !matches!(row_kind, BrightRow::Vector) {
                 p.line_segment([Pos2::new(sx0, y), Pos2::new(kx, y)], Stroke::new(3.5, col));
-                p.line_segment([Pos2::new(kx, y), Pos2::new(sx1, y)], Stroke::new(3.5, Color32::from_rgb(208, 205, 196)));
-                p.circle_filled(Pos2::new(kx, y), 6.0, Color32::WHITE);
+                p.line_segment([Pos2::new(kx, y), Pos2::new(sx1, y)], Stroke::new(3.5, ui_colors::border_strong()));
+                p.circle_filled(Pos2::new(kx, y), 6.0, ui_colors::ink());
                 p.circle_stroke(Pos2::new(kx, y), 6.0, Stroke::new(2.0, col));
             } else {
-                p.line_segment([Pos2::new(sx0, y), Pos2::new(sx1, y)], Stroke::new(3.5, Color32::from_rgb(208, 205, 196)));
+                p.line_segment([Pos2::new(sx0, y), Pos2::new(sx1, y)], Stroke::new(3.5, ui_colors::border()));
             }
             p.text(
                 Pos2::new(card_r.right() - 10.0, y),
                 egui::Align2::RIGHT_CENTER,
                 &pct_txt,
                 FontId::proportional(11.0),
-                Color32::from_rgb(45, 44, 40),
+                if matches!(row_kind, BrightRow::Vector) {
+                    ui_colors::ink_disabled()
+                } else {
+                    ui_colors::ink()
+                },
             );
 
             let track_r = slider_rect(card_r, row_i);
@@ -183,19 +213,16 @@ impl StrataAppState {
                 BrightRow::Raster => Some(SliderControl::Brightness),
                 BrightRow::Vector => None,
             };
-            let slider_id = match kind {
-                RailKind::Map => ui.id().with(("ka_opacity_slider", row_i)),
-                RailKind::Drawing => ui.id().with(("ka_drawing_opacity_slider", row_i)),
-            };
+            let id = slider_id(ui, kind, row_i);
             let resp = if matches!(row_kind, BrightRow::Vector) {
                 // 벡터 밝기는 끌 수 없다 (KaLayerOpacityRail.cpp:158-166). 안내말만 남긴다.
-                ui.interact(track_r, slider_id, egui::Sense::hover())
+                ui.interact(track_r, id, egui::Sense::hover())
             } else {
-                keys::interact(ui, track_r, slider_id, if row_i == 0 { SliderControl::Opacity } else { SliderControl::Brightness }, kind)
+                keys::interact(ui, track_r, id, if row_i == 0 { SliderControl::Opacity } else { SliderControl::Brightness }, kind)
             }
             .on_hover_text(tip);
             if resp.has_focus() {
-                p.rect_stroke(track_r.expand(2.0), 4.0, Stroke::new(1.0, Color32::from_rgb(181, 87, 58)), egui::StrokeKind::Inside);
+                p.rect_stroke(track_r.expand(2.0), ui_colors::RADIUS_MARK, Stroke::new(1.5, ui_colors::gold_bright()), egui::StrokeKind::Inside);
             }
             let pointer_t = (control.is_some() && (resp.clicked_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Primary)))
                 .then(|| resp.interact_pointer_pos())
@@ -203,7 +230,7 @@ impl StrataAppState {
                 .map(|pos| ((pos.x - sx0) / (sx1 - sx0).max(1.0)).clamp(0.0, 1.0));
             let keyboard_t = control.and_then(|control| keys::keyboard_value(ui, &resp, control, pointer_t.unwrap_or(knob_t)));
             if let Some(t) = keyboard_t.or(pointer_t) {
-                ctx.request_repaint();
+                ui.ctx().request_repaint();
                 match kind {
                     RailKind::Map => {
                         if row_i == 0 {

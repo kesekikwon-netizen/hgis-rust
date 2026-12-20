@@ -1,8 +1,9 @@
 //! 레이어 카드 스크롤 영역 안의 레이어 행들.
 
-use eframe::egui::{self, Color32, Pos2, Rect};
+use eframe::egui::{self, Pos2, Rect, Stroke};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_layer_panel_paint::{paint_checkbox_state, paint_symbol_swatch};
 use super::gui_layer_panel_row_spec::{layer_panel_empty_hint, layer_rows, LayerRowSpec};
@@ -16,8 +17,8 @@ impl StrataAppState {
             UX_LABEL_COLUMN_WIDTH, UX_LEGEND_ALT_ROW, UX_LEGEND_BAND_HEIGHT, UX_LEGEND_BAND_INK,
             UX_LEGEND_BAND_RULE, UX_LEGEND_ROW_HEIGHT,
         };
-        let dark = Color32::from_rgb(35, 35, 32);
-        let purple_leaf = Color32::from_rgb(112, 36, 138);
+        let dark = ui_colors::ink();
+        let purple_leaf = ui_colors::glyph_idle();
         let rows: Vec<LayerRowSpec> = layer_rows(&self.left_layers, dark, purple_leaf);
         let filter = self.home_map.layer_filter.trim().to_owned();
 
@@ -26,7 +27,7 @@ impl StrataAppState {
             ui.label(
                 egui::RichText::new(layer_panel_empty_hint())
                     .size(11.0)
-                    .color(Color32::from_rgb(125, 123, 116)),
+                    .color(ui_colors::ink_muted()),
             );
             return;
         }
@@ -84,13 +85,16 @@ impl StrataAppState {
             }
             painted += 1;
             if is_sel {
-                p.rect_filled(
-                    Rect::from_min_max(
-                        Pos2::new(full_r.left(), full_r.top() + band_h),
-                        full_r.max,
-                    ),
+                let sel_r = Rect::from_min_max(
+                    Pos2::new(full_r.left(), full_r.top() + band_h),
+                    full_r.max,
+                );
+                p.rect(
+                    sel_r,
                     0.0,
-                    Color32::from_rgb(219, 212, 196),
+                    ui_colors::gold_wash(),
+                    Stroke::new(1.0, ui_colors::gold_solid()),
+                    egui::StrokeKind::Inside,
                 );
             }
             // C++ `KaLayerSectionDelegate.cpp:87-106` paintBand — 1 px 윗줄과 왼쪽 6 px 의 제목.
@@ -123,7 +127,7 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     arr,
                     egui::FontId::proportional(10.0),
-                    Color32::from_rgb(95, 94, 88),
+                    ui_colors::ink_muted(),
                 );
             }
             let l_state = self.home_map.real_survey.layer_check_state(&spec.name);
@@ -141,7 +145,7 @@ impl StrataAppState {
                     egui::Align2::RIGHT_CENTER,
                     spec.count.to_string(),
                     egui::FontId::proportional(10.5),
-                    Color32::from_rgb(115, 113, 106),
+                    ui_colors::ink_muted(),
                 );
             }
             // 글자 칸은 그 레이어의 지금 라벨 글자(LayerLabelControls::describe — 메뉴로 항목·면적을 바꾸면 따라간다).
@@ -157,7 +161,7 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     rl,
                     egui::FontId::proportional(10.5),
-                    Color32::from_rgb(75, 74, 70),
+                    ui_colors::ink_muted(),
                 );
             } else {
                 p.text(
@@ -165,7 +169,7 @@ impl StrataAppState {
                     egui::Align2::LEFT_CENTER,
                     "—",
                     egui::FontId::proportional(10.5),
-                    Color32::from_rgb(135, 133, 126),
+                    ui_colors::ink_disabled(),
                 );
             }
             // DEM 줄 아래에는 그 색띠가 선다(`DemColorRampLegend.cpp`: 표고 (m), 눈금, 비선형 눈금).

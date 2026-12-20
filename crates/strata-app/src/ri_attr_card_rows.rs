@@ -8,13 +8,14 @@ use crate::app_state::StrataAppState;
 use crate::feature_card::{CardView, ControlRows};
 use crate::feature_form::period_key;
 use crate::feature_record::placeholder_for;
+use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::KA_BUILTIN_PERIODS;
 
-pub(crate) const MUTED: Color32 = Color32::from_rgb(105, 103, 96);
-pub(crate) const INK: Color32 = Color32::from_rgb(31, 35, 40);
-const RULE: Color32 = Color32::from_rgb(0xDE, 0xDC, 0xD1);
-const EDGE: Color32 = Color32::from_rgb(135, 134, 127);
-const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
+pub(crate) const MUTED: Color32 = ui_colors::ink_muted();
+pub(crate) const INK: Color32 = ui_colors::ink();
+const RULE: Color32 = ui_colors::border();
+const EDGE: Color32 = ui_colors::border_strong();
+const WARN: Color32 = ui_colors::warn();
 const LABEL_W: f32 = 58.0;
 
 fn label(ui: &mut egui::Ui, text: &str) {
@@ -24,8 +25,13 @@ fn label(ui: &mut egui::Ui, text: &str) {
     });
 }
 
-fn frame() -> egui::Frame {
-    egui::Frame::NONE.stroke(Stroke::new(1.0, EDGE)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 2)).fill(Color32::WHITE)
+fn frame(focused: bool) -> egui::Frame {
+    let stroke = if focused { ui_colors::active_window_stroke() } else { Stroke::new(1.0, EDGE) };
+    egui::Frame::NONE
+        .stroke(stroke)
+        .corner_radius(ui_colors::RADIUS_CARD)
+        .inner_margin(egui::Margin::symmetric(6, 2))
+        .fill(ui_colors::surface())
 }
 
 fn box_id(field: &str) -> egui::Id {
@@ -36,7 +42,8 @@ impl StrataAppState {
     /// 한 줄 글칸 — draft 가 있으면 그것(포커스 있는 칸은 새로 고침이 덮지 않는다).
     pub(crate) fn card_line(&mut self, ui: &mut egui::Ui, field: &str, value: &str, placeholder: &str, width: f32) {
         let mut text = self.home_map.card_drafts.get(field).cloned().unwrap_or_else(|| value.to_owned());
-        let r = frame().show(ui, |ui| {
+        let focused = ui.memory(|m| m.has_focus(box_id(field)));
+        let r = frame(focused).show(ui, |ui| {
             ui.add(egui::TextEdit::singleline(&mut text).id(box_id(field)).hint_text(placeholder).desired_width(width - 22.0).frame(false))
         });
         if r.inner.changed() {
@@ -65,7 +72,7 @@ impl StrataAppState {
             self.card_line(ui, field, value, placeholder_for(field), w);
             let button = ui.add(egui::Button::new("").min_size(Vec2::new(24.0, 24.0)));
             let c = button.rect.center();
-            let ink = Stroke::new(1.5, Color32::from_rgb(61, 61, 58));
+            let ink = Stroke::new(1.5, ui_colors::glyph_idle());
             ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
             ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
             let popup = ui.id().with(("ka_card_choice", field));
@@ -119,7 +126,8 @@ impl StrataAppState {
         ui.horizontal_top(|ui| {
             label(ui, "메모");
             let w = ui.available_width();
-            let r = frame().show(ui, |ui| {
+            let focused = ui.memory(|m| m.has_focus(box_id("note")));
+            let r = frame(focused).show(ui, |ui| {
                 let edit = egui::TextEdit::multiline(&mut text).id(box_id("note")).hint_text("현장 메모 (두 줄)").frame(false);
                 ui.add_sized([w - 14.0, 56.0], edit)
             });
@@ -144,7 +152,7 @@ pub(crate) fn ledger(ui: &mut egui::Ui, v: &CardView) {
         });
     });
     let y = head.response.rect.bottom() + 2.0;
-    ui.painter().line_segment([Pos2::new(head.response.rect.left(), y), Pos2::new(head.response.rect.right(), y)], Stroke::new(1.0, INK));
+    ui.painter().line_segment([Pos2::new(head.response.rect.left(), y), Pos2::new(head.response.rect.right(), y)], Stroke::new(1.0, EDGE));
     ui.add_space(4.0);
     let rows: Vec<(&str, String)> = v.area.iter().map(|a| ("면적", a.clone())).chain(v.perimeter.iter().map(|(w, s)| (*w, s.clone()))).collect();
     for (word, value) in rows {
@@ -191,8 +199,9 @@ pub(crate) fn period_band(ui: &mut egui::Ui, period: &str) {
         let key = period_key(period);
         if let Some(i) = KA_BUILTIN_PERIODS.iter().position(|(n, _)| !key.is_empty() && period_key(n) == key) {
             let c = at(i);
-            p.rect_stroke(c.shrink(0.5), 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Middle);
-            p.line_segment([Pos2::new(c.center().x, r.top() + 9.0), Pos2::new(c.center().x, r.top() + 13.0)], Stroke::new(1.0, INK));
+            let mark = Stroke::new(1.2, ui_colors::gold_bright());
+            p.rect_stroke(c.shrink(0.5), 0.0, mark, egui::StrokeKind::Middle);
+            p.line_segment([Pos2::new(c.center().x, r.top() + 9.0), Pos2::new(c.center().x, r.top() + 13.0)], mark);
         }
     });
 }
