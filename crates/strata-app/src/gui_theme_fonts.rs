@@ -80,12 +80,7 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     let ink = c(tokens.ink);
     let gold_bright = c(tokens.accent);
     let gold_wash = c(tokens.chosen_fill);
-    let selection_bg = egui::Color32::from_rgba_unmultiplied(
-        tokens.primary[0],
-        tokens.primary[1],
-        tokens.primary[2],
-        76,
-    );
+    let selection_bg = ui_colors::selection_fill();
     let widget_radius = egui::CornerRadius::same(ui_colors::RADIUS_MARK as u8);
     let menu_radius = egui::CornerRadius::same(ui_colors::RADIUS_CTRL as u8);
     let modal_radius = egui::CornerRadius::same(ui_colors::RADIUS_MODAL as u8);
@@ -111,7 +106,7 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
 
         let widgets = &mut visuals.widgets;
         // Keep `widgets.active.fg_stroke` on crisp `ink` because `Visuals::strong_text_color()`
-        // resolves to `widgets.active.text_color()` (`egui-0.31.1/src/style.rs:990`).
+        // resolves to `widgets.active.text_color()` (`egui-0.31.1/src/style.rs:995-997`).
         for (visual, fill, bg_w, stroke, fg_w, fg) in [
             (&mut widgets.noninteractive, chrome, 1.0, border, 1.0, ink),
             (&mut widgets.inactive, tile, 1.0, border_strong, 1.0, ink),
@@ -178,16 +173,16 @@ mod tests {
         assert_eq!(v.selection.bg_fill, ui_colors::selection_fill());
         assert_eq!(v.selection.stroke, Stroke::new(1.5, ui_colors::gold_bright()));
 
-        // Verify composited selection fill over surface keeps `ink` at WCAG AAA (>= 7.0:1).
+        // Verify actual egui premultiplied sRGB compositing (`Color32::blend`) over `surface`
+        // yields `#4C3F26` and keeps `ink` at WCAG AAA (>= 7.0:1, measured 9.19:1).
         let t = ThemeTokens::ash_gold();
-        let a = 76.0 / 255.0;
-        let comp = [
-            (f64::from(t.primary[0]) * a + f64::from(t.surface[0]) * (1.0 - a)).round() as u8,
-            (f64::from(t.primary[1]) * a + f64::from(t.surface[1]) * (1.0 - a)).round() as u8,
-            (f64::from(t.primary[2]) * a + f64::from(t.surface[2]) * (1.0 - a)).round() as u8,
-            255,
-        ];
-        assert!(ThemeTokens::compute_wcag_contrast_ratio(t.ink, comp) >= HGIS_WCAG_AAA_MIN_CONTRAST);
+        let blended = ui_colors::surface().blend(v.selection.bg_fill);
+        assert_eq!(blended, egui::Color32::from_rgb(0x4C, 0x3F, 0x26));
+        let ratio = ThemeTokens::compute_wcag_contrast_ratio(t.ink, blended.to_array());
+        assert!(
+            ratio >= HGIS_WCAG_AAA_MIN_CONTRAST,
+            "selection blend {blended:?} contrast {ratio:.2} < {HGIS_WCAG_AAA_MIN_CONTRAST}"
+        );
 
         let w = &v.widgets;
         let mark_r = CornerRadius::same(ui_colors::RADIUS_MARK as u8);

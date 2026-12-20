@@ -5,9 +5,7 @@
 //! (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2–§3) with zero hardcoded raw RGB literals.
 
 use eframe::egui::{self, Color32};
-use strata_types::theme_tokens::ThemeTokens;
-
-const ASH: ThemeTokens = ThemeTokens::ash_gold();
+use strata_types::theme_tokens::STRATA_ASH_GOLD;
 
 const fn opaque(rgba: [u8; 4]) -> Color32 {
     Color32::from_rgb(rgba[0], rgba[1], rgba[2])
@@ -20,63 +18,63 @@ pub fn token_color([r, g, b, a]: [u8; 4]) -> Color32 {
 }
 
 #[must_use]
-pub const fn abyss() -> Color32 { opaque(ASH.abyss) }
+pub const fn abyss() -> Color32 { opaque(STRATA_ASH_GOLD.abyss) }
 #[must_use]
-pub const fn chrome() -> Color32 { opaque(ASH.chrome) }
+pub const fn chrome() -> Color32 { opaque(STRATA_ASH_GOLD.chrome) }
 #[must_use]
-pub const fn surface() -> Color32 { opaque(ASH.surface) }
+pub const fn surface() -> Color32 { opaque(STRATA_ASH_GOLD.surface) }
 #[must_use]
-pub const fn alt_row() -> Color32 { opaque(ASH.alt_row) }
+pub const fn alt_row() -> Color32 { opaque(STRATA_ASH_GOLD.alt_row) }
 #[must_use]
-pub const fn tile() -> Color32 { opaque(ASH.tile) }
+pub const fn tile() -> Color32 { opaque(STRATA_ASH_GOLD.tile) }
 #[must_use]
-pub const fn hover() -> Color32 { opaque(ASH.hover) }
+pub const fn hover() -> Color32 { opaque(STRATA_ASH_GOLD.hover) }
 #[must_use]
-pub const fn disabled_surface() -> Color32 { opaque(ASH.disabled_surface) }
+pub const fn disabled_surface() -> Color32 { opaque(STRATA_ASH_GOLD.disabled_surface) }
 #[must_use]
-pub const fn border() -> Color32 { opaque(ASH.border) }
+pub const fn border() -> Color32 { opaque(STRATA_ASH_GOLD.border) }
 #[must_use]
-pub const fn border_strong() -> Color32 { opaque(ASH.border_strong) }
+pub const fn border_strong() -> Color32 { opaque(STRATA_ASH_GOLD.border_strong) }
 #[must_use]
-pub const fn border_hover() -> Color32 { opaque(ASH.border_hover) }
+pub const fn border_hover() -> Color32 { opaque(STRATA_ASH_GOLD.border_hover) }
 #[must_use]
-pub const fn ink() -> Color32 { opaque(ASH.ink) }
+pub const fn ink() -> Color32 { opaque(STRATA_ASH_GOLD.ink) }
 #[must_use]
-pub const fn ink_muted() -> Color32 { opaque(ASH.ink_muted) }
+pub const fn ink_muted() -> Color32 { opaque(STRATA_ASH_GOLD.ink_muted) }
 #[must_use]
-pub const fn ink_disabled() -> Color32 { opaque(ASH.ink_disabled) }
+pub const fn ink_disabled() -> Color32 { opaque(STRATA_ASH_GOLD.ink_disabled) }
 #[must_use]
-pub const fn glyph_idle() -> Color32 { opaque(ASH.glyph_idle) }
+pub const fn glyph_idle() -> Color32 { opaque(STRATA_ASH_GOLD.glyph_idle) }
 #[must_use]
-pub const fn gold_solid() -> Color32 { opaque(ASH.primary) }
+pub const fn gold_solid() -> Color32 { opaque(STRATA_ASH_GOLD.primary) }
 #[must_use]
-pub const fn gold_bright() -> Color32 { opaque(ASH.accent) }
+pub const fn gold_bright() -> Color32 { opaque(STRATA_ASH_GOLD.accent) }
 #[must_use]
-pub const fn gold_hover() -> Color32 { opaque(ASH.accent_hover) }
+pub const fn gold_hover() -> Color32 { opaque(STRATA_ASH_GOLD.accent_hover) }
 #[must_use]
-pub const fn gold_deep() -> Color32 { opaque(ASH.accent_deep) }
+pub const fn gold_deep() -> Color32 { opaque(STRATA_ASH_GOLD.accent_deep) }
 #[must_use]
-pub const fn gold_wash() -> Color32 { opaque(ASH.chosen_fill) }
+pub const fn gold_wash() -> Color32 { opaque(STRATA_ASH_GOLD.chosen_fill) }
 #[must_use]
-pub const fn gold_ink() -> Color32 { opaque(ASH.primary_text) }
+pub const fn gold_ink() -> Color32 { opaque(STRATA_ASH_GOLD.primary_text) }
 #[must_use]
-pub const fn ok() -> Color32 { opaque(ASH.ok) }
+pub const fn ok() -> Color32 { opaque(STRATA_ASH_GOLD.ok) }
 #[must_use]
-pub const fn ok_bg() -> Color32 { opaque(ASH.success_surface) }
+pub const fn ok_bg() -> Color32 { opaque(STRATA_ASH_GOLD.success_surface) }
 #[must_use]
-pub const fn warn() -> Color32 { opaque(ASH.warn) }
+pub const fn warn() -> Color32 { opaque(STRATA_ASH_GOLD.warn) }
 #[must_use]
-pub const fn warn_bg() -> Color32 { opaque(ASH.warn_surface) }
+pub const fn warn_bg() -> Color32 { opaque(STRATA_ASH_GOLD.warn_surface) }
 #[must_use]
-pub const fn danger() -> Color32 { opaque(ASH.danger) }
+pub const fn danger() -> Color32 { opaque(STRATA_ASH_GOLD.danger) }
 #[must_use]
-pub const fn danger_bg() -> Color32 { opaque(ASH.danger_surface) }
+pub const fn danger_bg() -> Color32 { opaque(STRATA_ASH_GOLD.danger_surface) }
 
-/// Translucent gold highlight for text/widget selection over `surface` (`#131317`).
-/// Composites to `#4D3F26` (1.81:1 over `surface`, 9.15:1 WCAG AAA for `ink`).
+/// Translucent sRGB-premultiplied gold highlight for text/widget selection over `surface` (`#131317`).
+/// Composites to `#4C3F26` via `egui_glow` / `Color32::blend` (1.81:1 over `surface`, 9.19:1 WCAG AAA with `ink`).
 #[must_use]
 pub fn selection_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(ASH.primary[0], ASH.primary[1], ASH.primary[2], 76)
+    gold_solid().gamma_multiply_u8(76)
 }
 
 /// Active/pressed modal, popup, and floating rail outline (`1.5px #E8C16A`, §3).
@@ -86,7 +84,7 @@ pub fn active_window_stroke() -> egui::Stroke {
 }
 
 /// Window frame with the `1.5px` gold active highlight for modals, active popups,
-/// and pressed floating rails (`egui-0.31.1/src/containers/frame.rs:197`).
+/// and pressed floating rails (`egui-0.31.1/src/containers/frame.rs:199`).
 pub fn active_window_frame(style: &egui::Style) -> egui::Frame {
     egui::Frame::window(style).stroke(active_window_stroke())
 }
