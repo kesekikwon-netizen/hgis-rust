@@ -7,10 +7,11 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Pos2, Stroke};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::render_strata_modal_header;
+use crate::gui_theme_fonts::ui_colors;
 use crate::modal_reference_data::{
     collect_reference_status_rows, ReferenceAvailability, ReferenceDownloadAction,
     ReferenceStatusEntry,
@@ -68,6 +69,7 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 24.0);
             ui.set_max_width(modal_w - 24.0);
@@ -83,20 +85,20 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                 egui::RichText::new(&summary_txt)
                     .size(15.0)
                     .strong()
-                    .color(Color32::from_rgb(0x16, 0x16, 0x16)),
+                    .color(ui_colors::ink()),
             );
             ui.label(
                 egui::RichText::new(
                     "조사에 올린 참조 자료가 현장에서 인터넷 없이 열리는지 확인하는 표입니다. 이 창은 자료를 새로 받거나 지우지 않습니다.\n인터넷이 필요한 배경은 레이어를 오른쪽 클릭해 「오프라인 저장」으로 직접 받아 두세요.",
                 )
                 .size(11.5)
-                .color(Color32::from_rgb(0x47, 0x55, 0x69)),
+                .color(ui_colors::ink_muted()),
             );
             ui.add_space(8.0);
 
             egui::Frame::NONE
-                .fill(Color32::from_rgb(232, 229, 220))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
+                .fill(ui_colors::tile())
+                .stroke(Stroke::new(1.0, ui_colors::border_strong()))
                 .inner_margin(egui::Margin::symmetric(8, 5))
                 .show(ui, |ui| {
                     egui::Grid::new("ka_ref_status_hdr")
@@ -122,10 +124,10 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for (idx, row) in rows.into_iter().enumerate() {
-                        let bg = if idx % 2 == 0 { Color32::from_rgb(252, 251, 247) } else { Color32::WHITE };
+                        let bg = if idx % 2 == 0 { ui_colors::alt_row() } else { ui_colors::surface() };
                         egui::Frame::NONE
                             .fill(bg)
-                            .stroke(Stroke::new(0.5, Color32::from_rgb(220, 218, 210)))
+                            .stroke(Stroke::new(0.5, ui_colors::border()))
                             .inner_margin(egui::Margin::symmetric(8, 4))
                             .show(ui, |ui| {
                                 egui::Grid::new(("ka_ref_status_row", idx))
@@ -140,8 +142,8 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
                                             ui.add_sized([60.0, 22.0], egui::Label::new(egui::RichText::new(row.size_text).monospace().size(11.5)));
                                         });
                                         let (prefix, col) = match row.availability {
-                                            ReferenceAvailability::Offline => ("● ", Color32::from_rgb(21, 128, 61)),
-                                            ReferenceAvailability::Online | ReferenceAvailability::Missing => ("▲ ", Color32::from_rgb(0x7A, 0x5A, 0x00)),
+                                            ReferenceAvailability::Offline => ("● ", ui_colors::ok()),
+                                            ReferenceAvailability::Online | ReferenceAvailability::Missing => ("▲ ", ui_colors::warn()),
                                         };
                                         ui.add_sized([150.0, 22.0], egui::Label::new(egui::RichText::new(format!("{prefix}{}", row.offline_text)).size(11.0).strong().color(col)).truncate());
                                         ui.horizontal(|ui| {

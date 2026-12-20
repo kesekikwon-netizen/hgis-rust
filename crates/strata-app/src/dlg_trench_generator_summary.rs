@@ -4,9 +4,10 @@
 //! 원래 창 안의 가운데 부분을 **그대로** 옮겼고, 순서·수치·문구는 하나도 바꾸지 않았다.
 //! `manual`·`kind` 는 앞부분(`render_trench_controls`)이 정한 값을 그대로 받는다.
 
-use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use eframe::egui::{self, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use super::dlg_trench_generator_controls::KIND_LABELS;
 
 /// 요약 상자와 목표 막대를 그린다. `manual`·`kind` 는 앞부분이 돌려준 값 그대로다.
@@ -32,16 +33,16 @@ if manual {
         count as f64 * one_area
     );
     egui::Frame::NONE
-        .fill(Color32::from_rgb(225, 240, 218))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(155, 195, 145)))
-        .corner_radius(6.0)
+        .fill(ui_colors::ok_bg())
+        .stroke(Stroke::new(1.0, ui_colors::ok()))
+        .corner_radius(ui_colors::RADIUS_CTRL)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(summary)
                     .size(12.5)
                     .strong()
-                    .color(Color32::from_rgb(28, 72, 32)),
+                    .color(ui_colors::ink()),
             );
         });
 } else {
@@ -68,16 +69,16 @@ if manual {
         eff_az
     );
     egui::Frame::NONE
-        .fill(Color32::from_rgb(225, 240, 218))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(155, 195, 145)))
-        .corner_radius(6.0)
+        .fill(ui_colors::ok_bg())
+        .stroke(Stroke::new(1.0, ui_colors::ok()))
+        .corner_radius(ui_colors::RADIUS_CTRL)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(summary_text)
                     .size(12.5)
                     .strong()
-                    .color(Color32::from_rgb(28, 72, 32)),
+                    .color(ui_colors::ink()),
             );
         });
     // 목표 눈금 막대: 0 .. target*2
@@ -85,19 +86,19 @@ if manual {
     let (bar_r, _) = ui
         .allocate_exact_size(Vec2::new(340.0, 6.0), egui::Sense::hover());
     ui.painter()
-        .rect_filled(bar_r, 3.0, Color32::from_rgb(222, 220, 210));
+        .rect_filled(bar_r, 3.0, ui_colors::tile());
     let top = target * 2.0;
     let fill_w = (340.0_f32 * (ratio_pct as f32 / top as f32))
         .clamp(12.0_f32, 340.0_f32);
     ui.painter().rect_filled(
         Rect::from_min_size(bar_r.min, Vec2::new(fill_w, 6.0)),
         3.0,
-        Color32::from_rgb(35, 35, 32),
+        ui_colors::gold_solid(),
     );
     ui.label(
         egui::RichText::new(format!("목표 {target:.0}%"))
             .size(11.5)
-            .color(Color32::from_rgb(95, 94, 88)),
+            .color(ui_colors::ink_muted()),
     );
     // KaTrenchDialog.cpp:114-135 — m_afterPlace (배치 후 편집)
     if trench_count > 0 {
@@ -107,7 +108,7 @@ if manual {
                 "깐 격자는 맵에서 끌어 옮깁니다. 개별 편집은 트렌치 하나 이동·삭제입니다.",
             )
             .size(11.5)
-            .color(Color32::from_rgb(95, 94, 88)),
+            .color(ui_colors::ink_muted()),
         );
         ui.horizontal(|ui| {
             if ui

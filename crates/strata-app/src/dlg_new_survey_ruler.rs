@@ -8,17 +8,19 @@
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use strata_storage::gpkg::KA_LONGITUDE_RULER_CITIES;
 
+use crate::gui_theme_fonts::ui_colors;
+
 /// 126°~130° 경도 자 (128° 중부|동부 경계 + 0.1° 눈금 + 8개 도시 + 지도 중심 표시).
 pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
     // C++ KaLongitudeRuler (126°~130°, 128° 중부|동부 경계 + 8개 도시 눈금)
     let (ruler_r, _) =
         ui.allocate_exact_size(Vec2::new(440.0, 62.0), egui::Sense::hover());
     let rp = ui.painter_at(ruler_r);
-    rp.rect_filled(ruler_r, 4.0, Color32::from_rgb(245, 241, 232));
+    rp.rect_filled(ruler_r, ui_colors::RADIUS_MARK, ui_colors::alt_row());
     rp.rect_stroke(
         ruler_r,
-        4.0,
-        Stroke::new(1.0, Color32::from_rgb(212, 204, 190)),
+        ui_colors::RADIUS_MARK,
+        Stroke::new(1.0, ui_colors::border_strong()),
         egui::StrokeKind::Middle,
     );
     let x_of = |lon: f64| -> f32 {
@@ -29,34 +31,34 @@ pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
     let mid_x = x_of(128.0);
     rp.line_segment(
         [Pos2::new(x_of(126.0), bar_y), Pos2::new(x_of(130.0), bar_y)],
-        Stroke::new(1.2, Color32::from_rgb(168, 160, 147)),
+        Stroke::new(1.2, ui_colors::border_hover()),
     );
     rp.line_segment(
         [
             Pos2::new(mid_x, ruler_r.top() + 4.0),
             Pos2::new(mid_x, bar_y + 8.0),
         ],
-        Stroke::new(1.5, Color32::from_rgb(180, 83, 9)),
+        Stroke::new(1.5, ui_colors::warn()),
     );
     rp.text(
         Pos2::new(mid_x, ruler_r.top() + 11.0),
         egui::Align2::CENTER_CENTER,
         "중부원점 | 동부원점",
         egui::FontId::proportional(10.0),
-        Color32::from_rgb(180, 83, 9),
+        ui_colors::warn(),
     );
     for deg in 126..=130 {
         let dx = x_of(f64::from(deg));
         rp.line_segment(
             [Pos2::new(dx, bar_y - 4.0), Pos2::new(dx, bar_y + 4.0)],
-            Stroke::new(1.2, Color32::from_rgb(90, 85, 76)),
+            Stroke::new(1.2, ui_colors::ink_muted()),
         );
         rp.text(
             Pos2::new(dx, bar_y + 13.0),
             egui::Align2::CENTER_CENTER,
             format!("{deg}°"),
             egui::FontId::proportional(10.0),
-            Color32::from_rgb(90, 85, 76),
+            ui_colors::ink_muted(),
         );
     }
     // KaLongitudeRuler.cpp:40-107 — 0.1° 눈금. 정수(7px, 진함),
@@ -73,9 +75,9 @@ pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
             3.0
         };
         let tick_c = if is_whole {
-            Color32::from_rgb(31, 35, 40)
+            ui_colors::ink()
         } else {
-            Color32::from_rgb(209, 205, 197)
+            ui_colors::border_strong()
         };
         let tx = x_of(deg);
         rp.line_segment(
@@ -89,13 +91,13 @@ pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
         map_lon.filter(|lon| lon.is_finite() && (126.0..=130.0).contains(lon))
     {
         let cx = x_of(center_lon);
-        let clay = Color32::from_rgb(181, 87, 58);
+        let mark = ui_colors::gold_bright();
         rp.line_segment(
             [
                 Pos2::new(cx, ruler_r.top() + 2.0),
                 Pos2::new(cx, bar_y + 2.0),
             ],
-            Stroke::new(1.5, clay),
+            Stroke::new(1.5, mark),
         );
         rp.add(egui::Shape::convex_polygon(
             vec![
@@ -103,12 +105,13 @@ pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
                 Pos2::new(cx - 4.0, bar_y - 6.0),
                 Pos2::new(cx + 4.0, bar_y - 6.0),
             ],
-            clay,
+            mark,
             Stroke::NONE,
         ));
     }
     for (city, lon) in KA_LONGITUDE_RULER_CITIES {
         let cx = x_of(lon);
+        // Preserve geographic zone marker colors (5186 west vs 5187 east, §1.3).
         let col = if lon < 128.0 {
             Color32::from_rgb(29, 78, 216)
         } else {
@@ -120,7 +123,7 @@ pub(crate) fn paint_longitude_ruler(ui: &mut egui::Ui, map_lon: Option<f64>) {
             egui::Align2::CENTER_CENTER,
             city,
             egui::FontId::proportional(10.0),
-            Color32::from_rgb(45, 43, 39),
+            ui_colors::ink(),
         );
     }
 }

@@ -2,10 +2,11 @@
 
 use std::sync::atomic::Ordering;
 
-use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use eframe::egui::{self, Color32, Rect, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) fn render_geotiff_exporting(
     app: &mut StrataAppState,
@@ -29,7 +30,7 @@ pub(crate) fn render_geotiff_exporting(
     ];
     egui::Modal::new(egui::Id::new("ka_modal_geotiff_export"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             ui.set_min_height(size[1]);
@@ -46,20 +47,17 @@ pub(crate) fn render_geotiff_exporting(
             let (bar, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
             let p = ui.painter_at(bar);
-            p.rect_filled(bar, 3.0, Color32::from_rgb(232, 230, 222));
+            p.rect_filled(bar, 3.0, ui_colors::tile());
             let phase = (ctx.input(|i| i.time) * 0.8).fract() as f32;
             let swing = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
             let block = Rect::from_min_size(
                 bar.min + Vec2::new((bar.width() - 90.0).max(0.0) * swing, 0.0),
                 Vec2::new(90.0_f32.min(bar.width()), bar.height()),
             );
-            p.rect_filled(block, 3.0, Color32::from_rgb(181, 87, 58));
+            p.rect_filled(block, 3.0, ui_colors::gold_solid());
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new("취소")
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142)))
-                    .corner_radius(5.0)
+                let btn = secondary_modal_button(egui::RichText::new("취소"))
                     .min_size(Vec2::new(58.0, 28.0));
                 cancel_clicked = ui.add_enabled(!canceling, btn).clicked();
             });

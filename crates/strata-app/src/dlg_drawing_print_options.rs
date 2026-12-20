@@ -10,6 +10,7 @@ use super::print_output_scale::{
 use super::print_plan::PrintPlan;
 use super::print_state::{paper_for, CatalogState};
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 #[cfg(test)]
 pub(crate) fn render_print_options(app: &mut StrataAppState, ui: &mut egui::Ui) {
@@ -214,11 +215,12 @@ pub(crate) fn render_print_options_with_plan(
         if let Some(warn) = print_warning(app.printing.single_sheet, app.printing.output_target, drawing_scale, plan) {
             ui.add_space(6.0);
             egui::Frame::NONE
-                .fill(egui::Color32::from_rgb(0xF6, 0xEC, 0xC8))
-                .corner_radius(4.0)
+                .fill(ui_colors::warn_bg())
+                .stroke(egui::Stroke::new(1.0, ui_colors::warn()))
+                .corner_radius(ui_colors::RADIUS_MARK)
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new(warn).size(12.0).color(egui::Color32::from_rgb(0x7A, 0x5A, 0x00)));
+                    ui.label(egui::RichText::new(warn).size(12.0).color(ui_colors::warn()));
                 });
         }
     }

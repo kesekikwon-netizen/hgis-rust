@@ -2,10 +2,11 @@
 //!
 //! 분할 전에는 `render_download_and_print_dialogs` 의 match arm 이었다.
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 /// `KaSurveyContourDialog.cpp:142-145`. Tests never open a native dialog.
 fn pick_contour_file() -> Option<std::path::PathBuf> {
@@ -31,6 +32,7 @@ pub(crate) fn render_survey_contour(
             440.0_f32.min(ctx.screen_rect().width() - 32.0),
             290.0_f32.min(ctx.screen_rect().height() - 32.0),
         ])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "측량 등고선 - Strata", open);
             if !*open {
@@ -41,7 +43,7 @@ pub(crate) fn render_survey_contour(
                     "엑셀·CSV·DXF의 측량 좌표(X, Y, Z)로 등고선과 표고점 레이어를 만듭니다.",
                 )
                 .size(12.0)
-                .color(Color32::from_rgb(80, 78, 72)),
+                .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -81,7 +83,7 @@ pub(crate) fn render_survey_contour(
                 ui.label(
                     egui::RichText::new("(계곡선 5줄마다 굵게 표시)")
                         .size(11.5)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
             });
             ui.add_space(4.0);
@@ -141,7 +143,7 @@ pub(crate) fn render_survey_contour(
                         ui.label(
                             egui::RichText::new("쓰지 않음")
                                 .size(11.5)
-                                .color(Color32::from_rgb(95, 94, 88)),
+                                .color(ui_colors::ink_muted()),
                         );
                     }
                 });
@@ -164,7 +166,7 @@ pub(crate) fn render_survey_contour(
                         ui.label(
                             egui::RichText::new("자동")
                                 .size(11.5)
-                                .color(Color32::from_rgb(95, 94, 88)),
+                                .color(ui_colors::ink_muted()),
                         );
                     }
                 });
@@ -198,34 +200,28 @@ pub(crate) fn render_survey_contour(
             let preview_pending = summary == survey_contour_sheet::READING;
             let path_for_job = path.to_owned();
             egui::Frame::NONE
-                .fill(Color32::from_rgb(225, 240, 218))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(155, 195, 145)))
-                .corner_radius(5.0)
+                .fill(ui_colors::ok_bg())
+                .stroke(Stroke::new(1.0, ui_colors::ok()))
+                .corner_radius(ui_colors::RADIUS_CTRL)
                 .inner_margin(egui::Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.label(
                         egui::RichText::new(summary)
                             .size(12.0)
-                            .color(Color32::from_rgb(28, 72, 32)),
+                            .color(ui_colors::ink()),
                     );
                 });
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add_sized([68.0, 30.0], egui::Button::new("취소"))
+                    .add_sized([68.0, 30.0], secondary_modal_button(egui::RichText::new("취소")))
                     .clicked()
                 {
                     app.modals.contour_empty_rejected = false;
                     app.modals.active = None;
                 }
-                let make_btn = egui::Button::new(
-                    egui::RichText::new("등고선 만들기")
-                        .color(Color32::WHITE)
-                        .strong(),
-                )
-                .fill(Color32::from_rgb(181, 87, 58))
-                .corner_radius(6.0)
-                .min_size(Vec2::new(108.0, 30.0));
+                let make_btn = primary_cta_button(egui::RichText::new("등고선 만들기"))
+                    .min_size(Vec2::new(108.0, 30.0));
                 // Empty path: KaSurveyContourDialog.cpp:126-131. A file runs the package write
                 // only after the worker has finished reading it.
                 let busy = preview_pending || survey_contour_job::running_for(&path_for_job);

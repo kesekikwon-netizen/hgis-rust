@@ -7,6 +7,7 @@ use strata_types::crs::CrsCode;
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::TOPO_CRS_UNKNOWN;
+use crate::gui_theme_fonts::ui_colors;
 
 fn ref_world_box(app: &StrataAppState) -> [f64; 4] {
     let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -85,8 +86,8 @@ pub(crate) fn render_topo_import_preview(
 
     let (prev_r, _) = ui.allocate_exact_size(Vec2::new(modal_w - 28.0, 125.0), egui::Sense::hover());
     let pp = ui.painter_at(prev_r);
-    pp.rect_filled(prev_r, 5.0, Color32::from_rgb(248, 247, 243));
-    pp.rect_stroke(prev_r, 5.0, Stroke::new(1.0, Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Inside);
+    pp.rect_filled(prev_r, ui_colors::RADIUS_MARK, ui_colors::abyss());
+    pp.rect_stroke(prev_r, ui_colors::RADIUS_MARK, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Inside);
 
     let (status_col, status_note) = match topo_box {
         Some(tb) => {
@@ -102,7 +103,8 @@ pub(crate) fn render_topo_import_preview(
             let dx = ((tb[0] + tb[2]) - (ref_box[0] + ref_box[2])) * 0.5;
             let dy = ((tb[1] + tb[3]) - (ref_box[1] + ref_box[3])) * 0.5;
             let dist_km = dx.hypot(dy) / 1000.0;
-            let col = if overlaps { Color32::from_rgb(21, 128, 61) } else { Color32::from_rgb(185, 28, 28) };
+            let col = if overlaps { ui_colors::ok() } else { ui_colors::danger() };
+            // Preserve survey-area orange (#EA580C) reference GIS symbol (§1.3).
             pp.rect_filled(r_ref, 2.0, Color32::from_rgba_unmultiplied(234, 88, 12, 55));
             pp.rect_stroke(r_ref, 2.0, Stroke::new(2.0, Color32::from_rgb(234, 88, 12)), egui::StrokeKind::Middle);
             pp.rect_filled(r_topo, 2.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 35));
@@ -115,7 +117,7 @@ pub(crate) fn render_topo_import_preview(
             (col, note)
         }
         None => (
-            Color32::from_rgb(120, 53, 15),
+            ui_colors::warn(),
             "원본 좌표계와 도형 범위를 선택하면 실제 변환 영역을 미리 봅니다.".to_owned(),
         ),
     };

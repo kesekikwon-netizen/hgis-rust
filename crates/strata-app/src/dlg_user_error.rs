@@ -8,8 +8,8 @@ use super::user_error::{self, FieldError};
 #[cfg(test)]
 use super::user_error::format_body;
 use crate::app_state::StrataAppState;
-
-const INK: egui::Color32 = egui::Color32::from_rgb(30, 30, 28);
+use crate::dialogs_modal::primary_cta_button;
+use crate::gui_theme_fonts::ui_colors;
 
 impl StrataAppState {
     /// `KaUserError::warn`.
@@ -58,29 +58,31 @@ impl StrataAppState {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .frame(ui_colors::active_window_frame(&ctx.style()))
             .open(&mut open)
             .show(ctx, |ui| {
+                let ink = ui_colors::ink();
                 ui.spacing_mut().item_spacing.y = 6.0;
                 // `formatBody` (`KaUserError.cpp:34-41`): the three headings, why and how only when set.
-                ui.label(RichText::new("무엇이 안 됐나").strong().color(INK));
-                ui.label(RichText::new(spec.what.trim()).color(INK));
+                ui.label(RichText::new("무엇이 안 됐나").strong().color(ink));
+                ui.label(RichText::new(spec.what.trim()).color(ink));
                 if !spec.why.trim().is_empty() {
-                    ui.label(RichText::new("왜 그런가").strong().color(INK));
-                    ui.label(RichText::new(spec.why.trim()).color(INK));
+                    ui.label(RichText::new("왜 그런가").strong().color(ink));
+                    ui.label(RichText::new(spec.why.trim()).color(ink));
                 }
                 if !spec.how.trim().is_empty() {
-                    ui.label(RichText::new("어떻게 하나").strong().color(INK));
-                    ui.label(RichText::new(spec.how.trim()).color(INK));
+                    ui.label(RichText::new("어떻게 하나").strong().color(ink));
+                    ui.label(RichText::new(spec.how.trim()).color(ink));
                 }
                 if !spec.details.trim().is_empty() && ui.button("자세히").clicked() {
                     spec.details_open = !spec.details_open;
                 }
                 if spec.details_open {
-                    ui.label(RichText::new(spec.details.trim()).color(INK));
+                    ui.label(RichText::new(spec.details.trim()).color(ink));
                 }
                 ui.horizontal(|ui| {
                     if !spec.action_label.trim().is_empty()
-                        && ui.button(spec.action_label.trim()).clicked()
+                        && ui.add(primary_cta_button(RichText::new(spec.action_label.trim()))).clicked()
                     {
                         action = true;
                     }

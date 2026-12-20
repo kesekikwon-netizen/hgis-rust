@@ -5,10 +5,11 @@
 //! (`dlg_topo_import_preview`), 하단 단추·진행률(`dlg_topo_import_actions`)로 나눴다.
 //! `crate::dlg_topographic_import::render_topographic_import` 경로와 위젯 순서는 그대로다.
 
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Pos2, Stroke};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::render_strata_modal_header;
+use crate::gui_theme_fonts::ui_colors;
 
 #[path = "dlg_topo_import_actions.rs"]
 mod dlg_topo_import_actions;
@@ -59,6 +60,7 @@ pub(crate) fn render_topographic_import(
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 24.0);
             ui.set_max_width(modal_w - 24.0);
@@ -74,7 +76,7 @@ pub(crate) fn render_topographic_import(
                     "도엽의 좌표계를 확인한 뒤 추가하세요. 좌표 숫자만으로 구·신 측지계나 원점대를 확정할 수 없습니다.\n미리보기에서 도로·건물·하천이 기존 지도와 맞는지 확인하세요. 원본 파일은 변경하지 않습니다.",
                 )
                 .size(11.5)
-                .color(Color32::from_rgb(0x37, 0x41, 0x51)),
+                .color(ui_colors::ink_muted()),
             );
             ui.add_space(4.0);
 
@@ -102,7 +104,7 @@ pub(crate) fn render_topographic_import(
                         egui::RichText::new(folder_label)
                             .size(10.5)
                             .monospace()
-                            .color(Color32::from_rgb(96, 94, 88)),
+                            .color(ui_colors::ink_muted()),
                     )
                     .truncate(),
                 );
@@ -117,13 +119,13 @@ pub(crate) fn render_topographic_import(
                 .count();
             if review_count > 0 {
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(255, 251, 235))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(180, 83, 9)))
-                    .corner_radius(5.0)
+                    .fill(ui_colors::warn_bg())
+                    .stroke(Stroke::new(1.0, ui_colors::warn()))
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .inner_margin(egui::Margin::symmetric(10, 5))
                     .show(ui, |ui| {
                         ui.colored_label(
-                            Color32::from_rgb(180, 83, 9),
+                            ui_colors::warn(),
                             egui::RichText::new(format!(
                                 "▲ 검토 필요 {review_count}개: 원본 좌표계나 도형 범위를 확인하지 못해 자동으로 지도에 추가하지 않습니다. 원본을 확인한 뒤 직접 체크하세요."
                             ))
@@ -136,8 +138,8 @@ pub(crate) fn render_topographic_import(
 
             // 표 헤더 (KaTopographicImportDialog.cpp:297-298)
             egui::Frame::NONE
-                .fill(Color32::from_rgb(232, 229, 220))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
+                .fill(ui_colors::tile())
+                .stroke(Stroke::new(1.0, ui_colors::border_strong()))
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     egui::Grid::new("ka_topo_import_hdr")

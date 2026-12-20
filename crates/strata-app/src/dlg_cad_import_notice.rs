@@ -2,9 +2,10 @@
 //!
 //! 분할 전에는 `render_download_and_print_dialogs` 의 match arm 이었다.
 
-use eframe::egui::{self, Color32, Pos2, Vec2};
+use eframe::egui::{self, Pos2, Vec2};
 
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 /// `KaCadImportNotice.cpp` — 끌어 놓은 CAD 도면의 좌표계 확인 안내 창.
 pub(crate) fn render_cad_import_notice(
@@ -24,13 +25,14 @@ pub(crate) fn render_cad_import_notice(
         .resizable(false)
         .fixed_pos(pos)
         .fixed_size([w, h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "CAD 도면 좌표계 확인", open);
             ui.label(
                 egui::RichText::new(format!("「{}」", app.modals.cad_import_path))
                     .size(11.5)
                     .monospace()
-                    .color(Color32::from_rgb(80, 79, 74)),
+                    .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
             ui.label(
@@ -55,11 +57,11 @@ pub(crate) fn render_cad_import_notice(
                         }
                     }
                 });
-                if ui.add(egui::Button::new(egui::RichText::new(notice.align_label).size(12.0)).min_size(Vec2::new(110.0, 30.0))).clicked() {
+                if ui.add(primary_cta_button(egui::RichText::new(notice.align_label).size(12.0)).min_size(Vec2::new(110.0, 30.0))).clicked() {
                     picked = Some(crate::cad_crs_notice::CadNoticeKind::Align);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new("취소").size(12.0)).min_size(Vec2::new(70.0, 30.0))).clicked() {
+                    if ui.add(secondary_modal_button(egui::RichText::new("취소").size(12.0)).min_size(Vec2::new(70.0, 30.0))).clicked() {
                         app.modals.active = None;
                     }
                 });

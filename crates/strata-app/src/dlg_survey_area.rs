@@ -6,11 +6,11 @@
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 use crate::survey_area_setup::{PALETTE, SWATCHES_PER_ROW, WIDTH_PRESETS};
 
 const WORD_W: f32 = 96.0;
-const INK: Color32 = Color32::from_rgb(20, 20, 19);
-const MAIN: Color32 = Color32::from_rgb(181, 87, 58);
 
 fn word(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(Vec2::new(WORD_W, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -29,7 +29,7 @@ impl StrataAppState {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(440.0)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(24.0))
+            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(24.0))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.horizontal(|ui| {
@@ -56,7 +56,7 @@ impl StrataAppState {
                                     let inner = Rect::from_min_max(rect.min + Vec2::splat(4.0), rect.max - Vec2::splat(4.0));
                                     p.rect_filled(inner, 2.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
                                     if idx == setup.color {
-                                        p.rect_stroke(rect.shrink(1.0), 4.0, Stroke::new(2.0, INK), egui::StrokeKind::Inside);
+                                        p.rect_stroke(rect.shrink(1.0), 4.0, Stroke::new(2.0, ui_colors::gold_bright()), egui::StrokeKind::Inside);
                                     }
                                     if resp.clicked() {
                                         setup.color = idx;
@@ -87,10 +87,10 @@ impl StrataAppState {
                 ui.add_space(12.0);
                 // 단추 줄은 높이 36 만 — 남은 높이를 다 차지하면 창이 늘어난다.
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized([80.0, 36.0], egui::Button::new("취소")).clicked() {
+                    if ui.add_sized([80.0, 36.0], secondary_modal_button(RichText::new("취소"))).clicked() {
                         cancel = true;
                     }
-                    let main = egui::Button::new(RichText::new("그리기 시작 (Enter)").color(Color32::WHITE)).fill(MAIN);
+                    let main = primary_cta_button(RichText::new("그리기 시작 (Enter)"));
                     if ui.add_sized([130.0, 36.0], main).clicked() {
                         start = true;
                     }

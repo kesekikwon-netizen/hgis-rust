@@ -5,6 +5,7 @@
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_download_print::render_download_and_print_dialogs;
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon_icons::paint_strata_logo;
 use eframe::egui::{self, Color32, Stroke, Vec2};
 
@@ -78,15 +79,30 @@ pub fn render_strata_modal_header(ui: &mut egui::Ui, title: &str, open: &mut boo
         let (logo_r, _) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), egui::Sense::hover());
         paint_strata_logo(&ui.painter_at(logo_r), logo_r);
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(title).size(13.5).color(Color32::from_rgb(30, 30, 28)));
+        ui.label(egui::RichText::new(title).size(13.5).color(ui_colors::ink()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let close_btn = egui::Button::new(egui::RichText::new("×").size(18.0).color(Color32::from_rgb(55, 54, 50))).fill(Color32::TRANSPARENT).stroke(Stroke::NONE);
+            let close_btn = egui::Button::new(egui::RichText::new("×").size(18.0).color(ui_colors::ink_muted()))
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::NONE);
             if ui.add(close_btn).clicked() {
                 *open = false;
             }
         });
     });
     ui.add_space(8.0);
+}
+
+/// Primary Ash-Gold CTA button (`#D4A84B` fill, `#E8C16A` border, `#111114` ink, 8.44:1 AAA).
+pub(crate) fn primary_cta_button(text: egui::RichText) -> egui::Button<'static> {
+    egui::Button::new(text.color(ui_colors::gold_ink()).strong())
+        .fill(ui_colors::gold_solid())
+        .stroke(Stroke::new(1.0, ui_colors::gold_bright()))
+        .corner_radius(ui_colors::RADIUS_CTRL)
+}
+
+/// Secondary / cancel Ash-Gold button (inherits `#1B1B21` tile rest, `#23232B` hover, `#241F14` active).
+pub(crate) fn secondary_modal_button(text: egui::RichText) -> egui::Button<'static> {
+    egui::Button::new(text.color(ui_colors::ink())).corner_radius(ui_colors::RADIUS_CTRL)
 }
 
 #[path = "dlg_about.rs"]

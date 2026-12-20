@@ -3,7 +3,8 @@
 //! 분할 전에는 `render_active_modal_dialogs` 의 match arm 이었다.
 
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
+use crate::gui_theme_fonts::ui_colors;
 use crate::modal_types::ModalDialogController;
 use crate::app_state::StrataAppState;
 
@@ -24,6 +25,7 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 20.0);
             ui.set_max_width(modal_w - 20.0);
@@ -36,7 +38,7 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
             ui.label(
                 egui::RichText::new(format!("대상 레이어: {target_layer}"))
                     .size(12.0)
-                    .color(Color32::from_rgb(0x47, 0x55, 0x69)),
+                    .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
             // KaLineColorDialog.cpp:48-51 — 선이 아닌 레이어 경고
@@ -47,7 +49,7 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
                         "「{target_layer}」은 색을 바꾸지 않습니다.\n면을 색으로 채운 지도(토양도·지질도)와 점·글자는 공식 범례·도면 표시 그대로 둡니다.\n도면 선·받은 지적도·등고선처럼 선으로 된 지도나 조사 데이터 레이어를 고르세요."
                     ))
                     .size(11.0)
-                    .color(Color32::from_rgb(0x9A, 0x34, 0x12)),
+                    .color(ui_colors::warn()),
                 );
             }
             ui.add_space(6.0);
@@ -71,7 +73,7 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
                         .strong(),
                     )
                     .fill(Color32::from_rgb(r, g, b))
-                    .stroke(Stroke::new(2.0, Color32::from_rgb(0x9C, 0xA3, 0xAF)))
+                    .stroke(Stroke::new(2.0, ui_colors::border_strong()))
                     .corner_radius(6.0)
                     .min_size(Vec2::new(290.0, 32.0));
                     if ui.add(hex_btn).clicked() {
@@ -95,9 +97,9 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
                             )
                             .fill(Color32::from_rgb(sr, sg, sb))
                             .stroke(if active {
-                                Stroke::new(2.0, Color32::from_rgb(0x11, 0x18, 0x27))
+                                Stroke::new(2.0, ui_colors::gold_bright())
                             } else {
-                                Stroke::new(1.0, Color32::from_rgb(0x9C, 0xA3, 0xAF))
+                                Stroke::new(1.0, ui_colors::border_strong())
                             })
                             .corner_radius(4.0)
                             .min_size(Vec2::new(30.0, 26.0));
@@ -156,13 +158,8 @@ pub(crate) fn render_line_color(app: &mut StrataAppState, ctx: &egui::Context, o
                     if ui.button("취소").clicked() {
                         app.modals.active = None;
                     }
-                    let ok_btn = egui::Button::new(
-                        egui::RichText::new("적용")
-                            .color(Color32::WHITE)
-                            .strong(),
-                    )
-                    .fill(Color32::from_rgb(33, 33, 31))
-                    .min_size(Vec2::new(72.0, 30.0));
+                    let ok_btn = primary_cta_button(egui::RichText::new("적용"))
+                        .min_size(Vec2::new(72.0, 30.0));
                     if ui.add(ok_btn).clicked() {
                         app.right_inspector.style_color_index =
                             app.modals.line_color_idx.min(7);

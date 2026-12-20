@@ -4,10 +4,11 @@
 
 use std::sync::atomic::Ordering;
 
-use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use eframe::egui::{self, Color32, Rect, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     // The step of the PDF being made; the first words of the C++ window before any (`:20`).
@@ -18,7 +19,7 @@ pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context
     // No shade behind it: the C++ window does not darken the app.
     egui::Modal::new(egui::Id::new("ka_modal_pdf_prep"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             ui.set_min_height(size[1]);
@@ -26,23 +27,20 @@ pub(crate) fn render_pdf_preparing(app: &mut StrataAppState, ctx: &egui::Context
             let mut lines = words.lines();
             ui.label(egui::RichText::new(lines.next().unwrap_or_default()).size(13.0));
             for note in lines {
-                ui.label(egui::RichText::new(note).size(12.0).color(Color32::from_rgb(95, 94, 88)));
+                ui.label(egui::RichText::new(note).size(12.0).color(ui_colors::ink_muted()));
             }
             ui.add_space(6.0);
             // A thin bar whose block runs back and forth (QProgressDialog with the range 0, 0).
             let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
             let p = ui.painter_at(bar);
-            p.rect_filled(bar, 3.0, Color32::from_rgb(232, 230, 222));
+            p.rect_filled(bar, 3.0, ui_colors::tile());
             let phase = (ctx.input(|i| i.time) * 0.8).fract() as f32;
             let swing = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
             let block = Rect::from_min_size(bar.min + Vec2::new((bar.width() - 90.0) * swing, 0.0), Vec2::new(90.0, bar.height()));
-            p.rect_filled(block, 3.0, Color32::from_rgb(181, 87, 58));
+            p.rect_filled(block, 3.0, ui_colors::gold_solid());
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let cancel_button = egui::Button::new("취소")
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142)))
-                    .corner_radius(5.0)
+                let cancel_button = secondary_modal_button(egui::RichText::new("취소"))
                     .min_size(Vec2::new(58.0, 28.0));
                 cancel = ui.add(cancel_button).clicked();
             });

@@ -2,22 +2,21 @@
 //! 줄 사이 12, 낱말 칸 96. 안내 두 줄, 「종류」(목록 + 직접 적기) 또는 「이름」, 「시대」(시대 칸이 있을 때), 「번호」와
 //! 그 옆 「다음 번호를 미리 넣었습니다」, 같은 번호면 주황(#B45309) 글, 「저장」·「건너뛰기」. Enter 는 저장, Esc 는 건너뛰기.
 
-use eframe::egui::{self, Color32, RichText, Vec2};
+use eframe::egui::{self, RichText, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 const WORD_W: f32 = 96.0;
-const NOTE: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
-const MAIN: Color32 = Color32::from_rgb(181, 87, 58);
-const EDGE: Color32 = Color32::from_rgb(135, 134, 127);
 
 /// 테두리 있는 한 줄 글칸(QLineEdit) — 지금 테마의 egui 글칸은 테두리가 보이지 않는다.
 fn boxed(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
     let resp = egui::Frame::NONE
-        .stroke(egui::Stroke::new(1.0, EDGE))
-        .corner_radius(4.0)
+        .stroke(egui::Stroke::new(1.0, ui_colors::border_strong()))
+        .corner_radius(ui_colors::RADIUS_MARK)
         .inner_margin(egui::Margin::symmetric(6, 3))
-        .fill(Color32::WHITE)
+        .fill(ui_colors::surface())
         .show(ui, |ui| ui.add(edit.frame(false)))
         .inner;
     crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
@@ -40,7 +39,7 @@ fn choice(ui: &mut egui::Ui, id: &str, text: &mut String, items: &[String], plac
         // 목록 단추 — 글꼴에 ▾ 가 없어 그려 넣는다.
         let button = ui.add(egui::Button::new("").min_size(Vec2::new(24.0, 24.0)));
         let c = button.rect.center();
-        let ink = egui::Stroke::new(1.5, Color32::from_rgb(61, 61, 58));
+        let ink = egui::Stroke::new(1.5, ui_colors::glyph_idle());
         ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
         ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
         let popup = ui.id().with(("ka_form_choice", id));
@@ -76,7 +75,7 @@ impl StrataAppState {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(380.0)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 24, top: 24, bottom: 16 }))
+            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 24, top: 24, bottom: 16 }))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.label("이름과 번호는 나중에 넣어도 됩니다.\n건너뛰어도 그린 도형은 그대로 남습니다.");
@@ -117,15 +116,15 @@ impl StrataAppState {
                     if let Some(note) = form.number_note() {
                         ui.horizontal(|ui| {
                             ui.add_space(WORD_W);
-                            ui.add(egui::Label::new(RichText::new(note).color(NOTE)).wrap());
+                            ui.add(egui::Label::new(RichText::new(note).color(ui_colors::warn())).wrap());
                         });
                     }
                 }
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized([88.0, 30.0], egui::Button::new("건너뛰기")).clicked() {
+                    if ui.add_sized([88.0, 30.0], secondary_modal_button(RichText::new("건너뛰기"))).clicked() {
                         skip = true;
                     }
-                    let main = egui::Button::new(RichText::new("저장").color(Color32::WHITE)).fill(MAIN);
+                    let main = primary_cta_button(RichText::new("저장"));
                     if ui.add_sized([88.0, 30.0], main).clicked() {
                         save = true;
                     }

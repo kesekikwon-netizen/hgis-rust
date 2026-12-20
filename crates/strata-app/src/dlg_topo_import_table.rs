@@ -4,9 +4,10 @@
 //! (`KaTopographicImportDialog.cpp:460-492` populate). 원래 표 본문을 **그대로** 옮겼고,
 //! 열 순서·폭·문구는 하나도 바꾸지 않았다.
 
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Stroke};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 /// Fixed logical row height for virtualized `ScrollArea::show_rows` (PERF-16(2)).
 const ROW_HEIGHT: f32 = 30.0;
@@ -33,7 +34,7 @@ pub(crate) fn render_topo_import_table(
                 ui.label(
                     egui::RichText::new(empty_text)
                         .size(11.5)
-                        .color(Color32::from_rgb(120, 53, 15)),
+                        .color(ui_colors::warn()),
                 );
             });
         return;
@@ -54,17 +55,17 @@ pub(crate) fn render_topo_import_table(
                     .unwrap_or(false);
                 let is_selected = app.modals.topo_selected_row == ri;
                 let row_bg = if is_selected {
-                    Color32::from_rgb(225, 240, 218)
+                    ui_colors::gold_wash()
                 } else if row.review_reason.is_some() && !already {
-                    Color32::from_rgb(255, 251, 235)
+                    ui_colors::warn_bg()
                 } else if ri % 2 == 0 {
-                    Color32::from_rgb(252, 251, 247)
+                    ui_colors::alt_row()
                 } else {
-                    Color32::WHITE
+                    ui_colors::surface()
                 };
                 egui::Frame::NONE
                     .fill(row_bg)
-                    .stroke(Stroke::new(0.5, Color32::from_rgb(220, 218, 210)))
+                    .stroke(Stroke::new(0.5, ui_colors::border()))
                     .inner_margin(egui::Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         egui::Grid::new(("ka_topo_import_row", ri))
@@ -93,11 +94,11 @@ pub(crate) fn render_topo_import_table(
                                         row.label.clone()
                                     };
                                     let tag_col = if already {
-                                        Color32::from_rgb(21, 128, 61)
+                                        ui_colors::ok()
                                     } else if row.review_reason.is_some() {
-                                        Color32::from_rgb(180, 83, 9)
+                                        ui_colors::warn()
                                     } else {
-                                        Color32::from_rgb(25, 25, 24)
+                                        ui_colors::ink()
                                     };
                                     if ui
                                         .selectable_label(

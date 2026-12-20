@@ -5,10 +5,11 @@
 //! (`dlg_trench_generator_summary`)을 나눴다. `crate::dlg_trench_generator::render_trench_generator`
 //! 경로와 위젯 순서는 그대로다.
 
-use eframe::egui::{self, Color32, Vec2};
+use eframe::egui::{self, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
+use crate::gui_theme_fonts::ui_colors;
 
 #[path = "dlg_trench_generator_controls.rs"]
 mod dlg_trench_generator_controls;
@@ -30,6 +31,7 @@ pub(crate) fn render_trench_generator(
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [60.0, 20.0])
         .default_width(380.0)
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "시굴격자 속성 - Strata", open);
             ui.checkbox(
@@ -47,15 +49,8 @@ pub(crate) fn render_trench_generator(
             ui.separator();
             ui.horizontal(|ui| {
                 // Both straight and ㄱ·ㄴ자 4-way grids are written by `trench_place` (`TrenchLShape.cpp`).
-                let place_btn = egui::Button::new(
-                    egui::RichText::new("구역에 깔기")
-                        .color(Color32::WHITE)
-                        .strong()
-                        .size(13.0),
-                )
-                .fill(Color32::from_rgb(181, 87, 58))
-                .corner_radius(6.0)
-                .min_size(Vec2::new(120.0, 30.0));
+                let place_btn = primary_cta_button(egui::RichText::new("구역에 깔기").size(13.0))
+                    .min_size(Vec2::new(120.0, 30.0));
                 if ui
                     .add(place_btn)
                     .on_hover_text("조사구역 위에 격자를 다시 깝니다. 깐 뒤 맵에서 끌어 옮기세요.")

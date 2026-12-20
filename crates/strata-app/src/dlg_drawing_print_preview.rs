@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use super::print_plan::{Page, PrintPlan};
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 /// Matches the topmost (last-painted, highest-index) tile containing `pos` so overlap-strip
 /// clicks follow visual Z-order (`0..N` paint order).
@@ -49,7 +50,8 @@ pub(crate) fn render_print_preview_with_plan(
         let size = Vec2::new(ui.available_width().max(1.0), canvas_h);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 8.0, Color32::from_rgb(232, 230, 222));
+        // Dark Ash desk surrounds the preserved white printed sheet (§1.3).
+        painter.rect_filled(rect, ui_colors::RADIUS_CARD, ui_colors::abyss());
 
         let dimensions = if let Some(p) = plan {
             if app.printing.single_sheet {
@@ -117,7 +119,7 @@ pub(crate) fn render_print_preview_with_plan(
         if let Some((idx, total)) = toggle_idx {
             app.printing.toggle_sheet(idx, total);
         }
-        painter.rect_stroke(paper, 0.0, Stroke::new(1.0, Color32::from_rgb(180, 177, 167)), egui::StrokeKind::Outside);
+        painter.rect_stroke(paper, 0.0, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Outside);
 
         if several_tiles {
             ui.add_space(4.0);
@@ -125,7 +127,7 @@ pub(crate) fn render_print_preview_with_plan(
                 ui.label(
                     egui::RichText::new("미리보기에서 장을 누르면 이번 인쇄에서 빼거나 다시 넣습니다. 잘못 나온 장만 다시 찍을 때 쓰세요.")
                         .size(11.5)
-                        .color(Color32::from_rgb(90, 88, 82)),
+                        .color(ui_colors::ink_muted()),
                 );
                 if !app.printing.skipped.is_empty() && ui.button("모두 다시 넣기").clicked() {
                     app.printing.restore_all_sheets();

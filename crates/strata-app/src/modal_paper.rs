@@ -1,8 +1,9 @@
 //! Paper dialog draft and acceptance, target/cpp-ref/src/app/KaPaperDialog.cpp:43-198.
 use crate::app_state::{MainTab, StrataAppState};
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
+use crate::gui_theme_fonts::ui_colors;
 use crate::modal_types::ModalDialogController;
-use eframe::egui::{self, Color32, Vec2};
+use eframe::egui::{self, Vec2};
 use strata_check_export::checklist_engine::ChecklistEngine;
 use strata_layout::sheet_composer::{DrawingSheet, SheetOrientation, SheetPaperSize};
 use strata_types::crs::SubmitCrs;
@@ -77,7 +78,9 @@ pub(crate) fn render_paper_setup(app: &mut StrataAppState, ctx: &egui::Context, 
     draft.last_pass = pass;
     let placement = layout::Placement::new(ctx, draft.origin);
     let mut clear_draft = false;
-    let frame = egui::Frame::popup(&ctx.style()).corner_radius(10).inner_margin(12);
+    let frame = ui_colors::active_window_frame(&ctx.style())
+        .corner_radius(ui_colors::RADIUS_MODAL)
+        .inner_margin(12);
     let (fill, edge) = (frame.fill, frame.stroke);
     let response = egui::Modal::new(egui::Id::new("ka_modal_paper_setup"))
         .area(placement.area(egui::Id::new("ka_modal_paper_setup")))
@@ -105,11 +108,9 @@ pub(crate) fn render_paper_setup(app: &mut StrataAppState, ctx: &egui::Context, 
                     app.modals.active = None;
                     clear_draft = true;
                 }
-                let ok = egui::Button::new(egui::RichText::new("용지 만들기").size(14.0).color(Color32::WHITE))
+                let ok = primary_cta_button(egui::RichText::new("용지 만들기").size(14.0))
                     .min_size(Vec2::new(width, controls::HEIGHT))
-                    .corner_radius(8)
-                    .fill(Color32::from_rgb(181, 87, 58))
-                    .stroke(egui::Stroke::NONE);
+                    .corner_radius(8);
                 if ui.add_sized([width, controls::HEIGHT], ok).clicked() && *open {
                     // Existing accept handlers, target/cpp-ref/src/app/MainWindowExport.cpp:216-255,
                     // KaDrawingStudio.cpp:447-454,555-559. Never change sheet data while editing the draft.
