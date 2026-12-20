@@ -37,7 +37,6 @@ impl StrataAppState {
                 let anchor = eframe::egui::Rect::from_min_size(self.ribbon.context_menu_anchor, eframe::egui::Vec2::ZERO);
                 self.open_ribbon_context_menu(label, anchor);
             }
-            "고지형" => self.open_studio_tab(MainTab::Paleo),
             // C++ MainWindowRibbon.cpp:522-523 — 「정합」 단추는 setCheckable 없이
             // `georefAssistant` 에 연결된다. 다시 눌러도 세션을 끄지 않고 맞출 도면을 고르는
             // 흐름이 다시 돈다. 끄는 길은 서브툴바 「닫기」(:793) → hideSubTools(:769-777)

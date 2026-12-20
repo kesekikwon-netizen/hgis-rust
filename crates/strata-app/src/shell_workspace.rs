@@ -111,7 +111,6 @@ impl StrataAppState {
             match self.active_tab {
                 MainTab::Home => self.render_home_tab_ui(ui),
                 MainTab::Map => self.render_map_tab_ui(ctx, ui),
-                MainTab::Paleo => self.render_paleo_tab_ui(ctx, ui),
                 MainTab::Drawing => self.render_drawing_tab_ui(ui),
                 MainTab::Print => crate::dlg_drawing_print::render_drawing_print(self, ui),
                 MainTab::Terrain3d => self.render_terrain3d_tab_ui(ctx, ui),

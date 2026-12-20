@@ -14,6 +14,7 @@ pub mod cluster_traverse;
 pub mod contour_surface;
 pub mod contour_tin;
 pub mod crs_transform;
+pub mod grid_transform;
 pub mod mbr_catalog;
 pub mod polygon_erase;
 pub mod polygon_inner_pieces;

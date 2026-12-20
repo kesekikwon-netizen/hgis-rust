@@ -28,7 +28,6 @@ fn test_svg_icons_tokenize_and_parse() {
         "dem",
         "survey_contour",
         "soil",
-        "paleo",
         "geology",
         "river",
         "old_map",
@@ -45,6 +44,7 @@ fn test_svg_icons_tokenize_and_parse() {
         let parts = parts.unwrap_or(&[]);
         assert!(!parts.is_empty(), "empty icon: {id}");
     }
+    assert!(svg_parts("paleo").is_none(), "removed Paleo icon must not exist");
 
     // 모든 path 데이터가 숫자 토큰을 낸다
     for id in ids {

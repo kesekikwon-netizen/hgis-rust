@@ -1,4 +1,4 @@
-//! Wave 1 Track 1 regression tests: PERF-01, PERF-13, PERF-14, PERF-18.
+//! Wave 1 Track 1 regression tests: PERF-01, PERF-18.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Pos2, RawInput, Rect, ViewportId};
 
-use crate::app_state::{MainTab, StrataAppState};
+use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
 
 fn root_repaint_delay(out: &egui::FullOutput) -> Duration {
@@ -52,66 +52,6 @@ fn idle_home_frame_requests_no_5hz_remote_debug_repaint() {
         root_repaint_delay(&out_enabled) <= Duration::from_millis(250),
         "explicit remote debug must still schedule 200ms repaint, got {:?}",
         root_repaint_delay(&out_enabled)
-    );
-}
-
-/// PERF-14: `new_startup()` must defer the 10km paleo sample pipeline until the Paleo tab is
-/// first entered.
-#[test]
-fn startup_defers_paleo_sample_analysis_until_first_paleo_tab_visit() {
-    let mut app = StrataAppState::new_startup();
-    assert!(
-        app.paleo_3d.last_paleo_output().is_none(),
-        "startup must not run 10km paleo sample synchronously"
-    );
-    assert!(app.paleo_3d.imhof_slope_rgba.is_empty());
-
-    app.open_studio_tab(MainTab::Paleo);
-    assert!(app.paleo_3d.last_paleo_output().is_some());
-    assert_eq!(app.paleo_3d.cross_section_rgba.len(), 320 * 120 * 4);
-}
-
-/// PERF-14: `gui_tab_paleo_map` must cache its `TextureHandle` across unchanged frames and only
-/// re-upload when the Imhof overlay toggle or paleo output changes.
-#[test]
-fn paleo_map_preview_caches_texture_and_reuploads_on_imhof_toggle() {
-    let mut app = StrataAppState::new_startup();
-    app.open_studio_tab(MainTab::Paleo);
-    let ctx = egui::Context::default();
-
-    let out1 = ctx.run(raw_frame(0.1), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
-    });
-    assert!(
-        !out1.textures_delta.set.is_empty(),
-        "first Paleo frame must upload the preview texture"
-    );
-
-    let out2 = ctx.run(raw_frame(0.2), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
-    });
-    assert!(
-        out2.textures_delta.set.is_empty() && out2.textures_delta.free.is_empty(),
-        "unchanged Paleo frame must reuse cached texture without upload/free thrash: set={} free={}",
-        out2.textures_delta.set.len(),
-        out2.textures_delta.free.len()
-    );
-
-    app.paleo_3d.show_imhof_slope_overlay = !app.paleo_3d.show_imhof_slope_overlay;
-    let out3 = ctx.run(raw_frame(0.3), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
-    });
-    assert!(
-        !out3.textures_delta.set.is_empty(),
-        "toggling Imhof overlay must refresh cached preview texture"
-    );
-
-    let out4 = ctx.run(raw_frame(0.4), |ctx| {
-        let _ = app.render_workspace_egui(ctx);
-    });
-    assert!(
-        out4.textures_delta.set.is_empty() && out4.textures_delta.free.is_empty(),
-        "frame after Imhof toggle must settle back to zero texture uploads"
     );
 }
 

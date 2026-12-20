@@ -20,14 +20,13 @@ impl StrataAppState {
         }
         let open_tabs = self.open_studio_tabs.clone();
         for (extra, ico, lbl) in
-            [(MainTab::Drawing, "도면", "도면"), (MainTab::Print, "인쇄", "인쇄"), (MainTab::Paleo, "고지형", "고지형"), (MainTab::Terrain3d, "검수·제출", "입체지형")]
+            [(MainTab::Drawing, "도면", "도면"), (MainTab::Print, "인쇄", "인쇄"), (MainTab::Terrain3d, "검수·제출", "입체지형")]
         {
             if open_tabs.contains(&extra) || self.active_tab == extra {
                 let sel = self.active_tab == extra;
                 let width = if compact {
                     match extra {
                         MainTab::Drawing | MainTab::Print => 78.0,
-                        MainTab::Paleo => 92.0,
                         _ => 106.0,
                     }
                 } else {

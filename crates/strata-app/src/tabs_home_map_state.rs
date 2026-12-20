@@ -114,7 +114,7 @@ pub struct HomeMapTabState {
     /// C++ 은 QgsRasterLayer 가 있을 때만 지형 음영 레이어를 만든다
     /// (LayerOps::addElevationHillshadeMap). 값은 (변환, 표고 배열) 쌍이다.
     pub dem_grid: Option<(
-        strata_paleo::terrain_edt_tpi::GridTransform,
+        strata_geo::grid_transform::GridTransform,
         Vec<f64>,
     )>,
 }

@@ -121,15 +121,15 @@ fn closing_window_with_open_combo_box_does_not_leave_wheel_ignored() {
         app.home_map.viewport.meters_per_pixel
     );
 
-    // 2) Modal PaleoSourceDownload + ka_paleo_radius_combo, closed directly.
+    // 2) Modal SurveyArea + ka_survey_area_continue_combo, closed directly.
     let (mut app, ctx) = new_map_app();
-    app.modals.active = Some(ActiveModalDialog::PaleoSourceDownload);
+    app.modals.active = Some(ActiveModalDialog::SurveyArea);
     let _ = run_frame(&mut app, &ctx, vec![]);
     let shapes = run_frame(&mut app, &ctx, vec![]);
-    let combo_pos = find_text_pred(&shapes, |t, _| t.contains("5,000 m") || t.contains("5 km"))
-        .unwrap_or_else(|| panic!("paleo radius combo missing; texts={:?}", collect_texts(&shapes)));
+    let combo_pos = find_text_pred(&shapes, |t, _| t.contains("지금 선택한 레이어"))
+        .unwrap_or_else(|| panic!("survey area continue combo missing; texts={:?}", collect_texts(&shapes)));
     let _ = click_at(&mut app, &ctx, combo_pos, PointerButton::Primary);
-    assert!(ctx.memory(|m| m.any_popup_open()), "paleo radius combo must be open");
+    assert!(ctx.memory(|m| m.any_popup_open()), "survey area continue combo must be open");
     app.modals.active = None;
     let _ = run_frame(&mut app, &ctx, vec![Event::PointerMoved(OVER_UNCOVERED_MAP)]);
     assert!(ctx.memory(|m| m.any_popup_open()), "egui popup_id still in memory after modal closes");

@@ -16,7 +16,9 @@ impl StrataAppState {
         let ribbon_rect = f.ribbon_rect;
         let h_scale = f.h_scale;
         // KaAppBar.cpp:25-58 — [📍 지역] 버튼 + [🔍 주소·지번 찾기] 입력칸
-        let right_left = (ribbon_rect.left() + 1334.0 * h_scale).max(ribbon_rect.right() - 264.0);
+        let right_left = (ribbon_rect.left()
+            + super::gui_ribbon_consts::ux_ribbon_appbar_start_x() * h_scale)
+            .max(ribbon_rect.right() - 264.0);
         let right_rect = Rect::from_min_max(
             Pos2::new(right_left, ribbon_rect.top() + 1.0),
             Pos2::new(ribbon_rect.right() - 8.0, ribbon_rect.bottom() - 1.0),

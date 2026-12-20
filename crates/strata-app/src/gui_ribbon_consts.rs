@@ -12,7 +12,7 @@ pub const UX_RIBBON_BUTTON_SIZE: Vec2 = Vec2::new(69.0, 100.0);
 /// - record 「기록」: 선택 (:301), 측거 (:331), 그리기 (:342, added :353), 시굴격자 (:363), 버퍼 (:528, added :538)
 /// - fetch 「자료 받기」: 지적 (:472), 수치지형 (:385, added :484), 유산 (:544, added :550)
 /// - basemap 「배경 지도」: 지형 (:372, added :381), DEM (:402, added :428), 등고선 (:432, added :436),
-///   토양 (:440, added :461), 고지형 (:465, added :470), 지질 (:502), 수계 (:509), 옛 지도 (:488, added :521)
+///   토양 (:440, added :461), 지질 (:502), 수계 (:509), 옛 지도 (:488, added :521)
 /// - align 「정합」: 정합 (:522)
 /// - out 「내보내기」: 도면 (:553), 인쇄 (:560), GeoTIFF (:567), 검수·제출 (:575)
 /// - more 「기타」: 더보기 (:625, added :711)
@@ -22,7 +22,7 @@ pub const UX_RIBBON_GROUPS: [(&str, &[&str]); 7] = [
     // DEM stands with the downloads, beside the sheets whose area it shares (owner 2026-11-15:
     // 「dem 이것은 자료받기칸으로 이동」); the C++ has it under 배경 지도 (MainWindowRibbon.cpp:402).
     ("자료 받기", &["지적", "수치지형", "DEM", "유산"]),
-    ("배경 지도", &["지형", "등고선", "토양", "고지형", "지질", "수계", "옛 지도"]),
+    ("배경 지도", &["지형", "등고선", "토양", "지질", "수계", "옛 지도"]),
     ("정합", &["정합"]),
     ("내보내기", &["도면", "인쇄", "GeoTIFF", "검수·제출"]),
     ("기타", &["더보기"]),
@@ -71,6 +71,17 @@ pub fn ux_ribbon_group_xs() -> [f32; 7] {
 #[must_use]
 pub fn ux_ribbon_group_widths() -> [f32; 7] {
     ribbon_group_layout().1
+}
+/// One-row ribbon design width derived from `ribbon_group_layout()` (`content_end + 7px`).
+#[must_use]
+pub fn ux_ribbon_design_width() -> f32 {
+    let (xs, widths) = ribbon_group_layout();
+    xs[6] + widths[6] + 7.0
+}
+/// Base horizontal start of the right-hand app bar (`ux_ribbon_design_width() + 6px`).
+#[must_use]
+pub fn ux_ribbon_appbar_start_x() -> f32 {
+    ux_ribbon_design_width() + 6.0
 }
 /// `KaRegionLocator.cpp:156, 162-163, 192-194` — 동·읍·면·리 / 지번 칸 안내와 맨 아래 규칙 두 줄
 pub const REGION_LOT_PLACEHOLDER: &str = "산 12-3";

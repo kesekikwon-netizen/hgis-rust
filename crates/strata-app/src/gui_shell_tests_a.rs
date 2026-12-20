@@ -174,7 +174,7 @@ fn test_u1_ux_layout_spec_1600x900_skeleton_ribbon_and_3_column_split() {
     assert_eq!(UX_RIBBON_GROUPS[2].0, "자료 받기");
     assert_eq!(UX_RIBBON_GROUPS[2].1, &["지적", "수치지형", "DEM", "유산"][..]);
     assert_eq!(UX_RIBBON_GROUPS[3].0, "배경 지도");
-    assert_eq!(UX_RIBBON_GROUPS[3].1, &["지형", "등고선", "토양", "고지형", "지질", "수계", "옛 지도"][..]);
+    assert_eq!(UX_RIBBON_GROUPS[3].1, &["지형", "등고선", "토양", "지질", "수계", "옛 지도"][..]);
     assert_eq!(UX_STATUS_BAR_Y, 839.0);
     assert_eq!(UX_STATUS_BAR_HEIGHT, 32.0);
     assert_eq!(UX_LEFT_PANEL_WIDTH, 351.0);
@@ -243,7 +243,7 @@ fn ribbon_groups_hold_cpp_buttons_in_cpp_order() {
     assert_eq!(UX_RIBBON_GROUPS[1], ("기록", &["선택", "측거", "그리기", "시굴격자", "버퍼"][..]));
     // DEM is the one chip that does not stand where the C++ has it (owner 2026-11-15).
     assert_eq!(UX_RIBBON_GROUPS[2], ("자료 받기", &["지적", "수치지형", "DEM", "유산"][..]));
-    assert_eq!(UX_RIBBON_GROUPS[3], ("배경 지도", &["지형", "등고선", "토양", "고지형", "지질", "수계", "옛 지도"][..]));
+    assert_eq!(UX_RIBBON_GROUPS[3], ("배경 지도", &["지형", "등고선", "토양", "지질", "수계", "옛 지도"][..]));
     assert_eq!(UX_RIBBON_GROUPS[4], ("정합", &["정합"][..]));
     assert_eq!(UX_RIBBON_GROUPS[5], ("내보내기", &["도면", "인쇄", "GeoTIFF", "검수·제출"][..]));
     assert_eq!(UX_RIBBON_GROUPS[6], ("기타", &["더보기"][..]));
@@ -264,7 +264,9 @@ fn ribbon_group_layout_uses_unreduced_chip_base_widths() {
         assert_eq!(widths[g_idx], base_sum + 2.0);
         expected_x += widths[g_idx];
     }
-    assert_eq!(expected_x, 1321.0);
+    assert_eq!(expected_x, 1274.0);
+    assert_eq!(crate::gui_ribbon_bar::ux_ribbon_design_width(), 1281.0);
+    assert_eq!(crate::gui_ribbon_bar::ux_ribbon_appbar_start_x(), 1287.0);
     assert!(expected_x <= 1328.0);
 }
 

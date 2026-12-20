@@ -74,7 +74,6 @@ fn second_review_window_escape_closes_all_fallback_dialogs_without_canvas_action
             Modal::NgiiTopoDownload,
             Modal::CadastralDownload,
             Modal::CadastralStyle,
-            Modal::PaleoSourceDownload,
             Modal::ControlPoint,
             Modal::SurveyArea,
             Modal::LineColor,

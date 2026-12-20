@@ -16,7 +16,6 @@ strata-storage = { workspace = true }
 strata-geo = { workspace = true }
 image = { workspace = true }
 strata-net = { workspace = true }
-strata-paleo = { workspace = true }
 strata-canvas2d = { workspace = true }
 strata-terrain3d = { workspace = true }
 strata-layout = { workspace = true }
