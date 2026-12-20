@@ -234,3 +234,58 @@ fn rollback_restores_all_five_sidecars_when_shx_placement_fails() {
         );
     }
 }
+
+#[test]
+fn fix1_backup_preserved_aux_sidecars_path_key_reserved_names_and_custom_prj() {
+    let _guard = super::super::tests::gdal_lock();
+    let dir = tempfile::tempdir().expect("temp");
+
+    // P0-5: UNC verbatim prefix stripped BEFORE `\\?\` prefix.
+    if cfg!(windows) {
+        assert_eq!(super::normalized_path_key(std::path::Path::new(r"\\?\UNC\Srv\Share\Sub\a.SHP")), r"\\srv\share\sub\a.shp");
+        assert_eq!(super::normalized_path_key(std::path::Path::new(r"\\?\D:\Tmp\a.SHP")), r"d:\tmp\a.shp");
+    }
+    // P1-5: Windows reserved names and trailing spaces/dots rejected cleanly.
+    for bad in ["CON.shp", "NUL", "COM1.shp", "LPT9.a.shp", "name .shp", "name."] {
+        assert!(!super::prepare_target(&dir.path().join(bad)).expect_err(bad).0.is_empty(), "{bad}");
+    }
+    // P1-4: Uppercase `.SHP` normalized to lowercase `.shp`.
+    let (norm, _, _) = super::prepare_target(&dir.path().join("UPPER.SHP")).expect("upper");
+    assert_eq!(norm.extension().and_then(|e| e.to_str()), Some("shp"));
+
+    // P0-2 + P1-4: Aux sidecars (.qix, .shp.xml) backed up and preserved when rollback fails.
+    let target = dir.path().join("aux_ds.shp");
+    let mut stage = super::StageDir::create_in(dir.path()).expect("stage");
+    let backup = stage.dir.join("backup");
+    std::fs::create_dir(&backup).expect("backup");
+    let staged_shp = stage.dir.join("aux_ds.shp");
+    for ext in ["shp", "shx", "dbf", "prj", "cpg"] {
+        std::fs::write(target.with_extension(ext), format!("orig-{ext}")).unwrap();
+        std::fs::write(staged_shp.with_extension(ext), format!("new-{ext}")).unwrap();
+    }
+    for aux in ["qix", "shp.xml"] { std::fs::write(target.with_extension(aux), format!("aux-{aux}")).unwrap(); }
+    let (err, preserve) = super::replace_sidecars_inner(
+        &staged_shp, &target, &backup,
+        |from, to| if to == target.with_extension("shx") { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "place fail")) } else { std::fs::rename(from, to) },
+        |_bak, _orig| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "restore fail")),
+    )
+    .expect_err("must fail with rollback error");
+    assert!(preserve && err.0.contains(&backup.display().to_string()), "backup path missing: {err}");
+    stage.preserve_backup = preserve;
+    drop(stage);
+    assert!(backup.join("bak.shp").is_file() && backup.join("bak.qix").is_file() && backup.join("bak.shp.xml").is_file());
+
+    // P1-9: Non-KNOWN_EPSG valid projected ESRI `.prj` returns true; missing `.prj` returns false.
+    let custom_shp = dir.path().join("utm50.shp");
+    {
+        let drv = DriverManager::get_driver_by_name("ESRI Shapefile").unwrap();
+        let mut ds = drv.create_vector_only(&custom_shp).unwrap();
+        let srs = SpatialRef::from_epsg(32650).unwrap();
+        srs.morph_to_esri().unwrap();
+        let mut layer = ds.create_layer(LayerOptions { name: "utm50", srs: Some(&srs), ty: OGRwkbGeometryType::wkbPoint, options: None }).unwrap();
+        layer.create_feature(gdal::vector::Geometry::from_wkt("POINT(500000 4000000)").unwrap()).unwrap();
+    }
+    assert!(super::shapefile_has_valid_srs(&custom_shp), "valid non-KNOWN_EPSG .prj must pass");
+    std::fs::remove_file(custom_shp.with_extension("prj")).unwrap();
+    assert!(!super::shapefile_has_valid_srs(&custom_shp), "missing .prj must fail");
+}

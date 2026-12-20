@@ -11,6 +11,8 @@ use gdal::Dataset;
 
 #[path = "submit_shp_convert.rs"]
 mod submit_shp_convert;
+#[path = "submit_shp_memory.rs"]
+mod submit_shp_memory;
 #[path = "submit_shp_proj.rs"]
 mod submit_shp_proj;
 #[path = "submit_shp_read.rs"]
@@ -23,7 +25,14 @@ use crate::EngineError;
 use submit_shp_read::{merge_tables, read_table, Field};
 use submit_shp_write::write_table;
 
-pub use submit_shp_convert::convert_layer_to_shp_5179;
+pub use submit_shp_convert::{
+    convert_layer_to_shp_5179, export_layer_to_epsg5179_shp, normalized_path_key,
+    shapefile_has_valid_srs,
+};
+pub use submit_shp_memory::{
+    export_memory_layer_to_epsg5179_shp, MemoryFeature, MemoryFieldDef, MemoryFieldKind,
+    MemoryGeomType, MemoryLayerExport, MemoryValue,
+};
 pub use submit_shp_proj::install_submit_proj_db;
 
 /// SHP text encoding (`ExportService.cpp:117-120`).
@@ -124,9 +133,14 @@ fn open(path: &Path) -> Result<Dataset, EngineError> {
     Dataset::open(path).map_err(|e| EngineError(format!("{}: {e}", path.display())))
 }
 
-/// SHP names for the fields; renamed only when some name passes 10 bytes (SubmitShp.cpp:136-150).
+/// SHP names for the fields; renamed when any name passes 10 bytes or collides case-insensitively
+/// (`SubmitShp.cpp:136-150`, DBF case-insensitive uniqueness).
 fn field_names(key: &str, fields: &[Field], notes: &mut Vec<String>) -> Vec<String> {
-    if fields.iter().all(|f| f.name.len() <= 10) {
+    let mut seen = HashSet::with_capacity(fields.len());
+    if fields
+        .iter()
+        .all(|f| !f.name.is_empty() && f.name.len() <= 10 && seen.insert(f.name.to_ascii_lowercase()))
+    {
         return fields.iter().map(|f| f.name.clone()).collect();
     }
     let mut used = HashSet::new();

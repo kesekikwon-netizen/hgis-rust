@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use strata_engine::{convert_layer_to_shp_5179, SubmitSource};
+use strata_engine::{export_layer_to_epsg5179_shp, SubmitEncoding, SubmitSource};
 
 use super::folder_name_part;
 use super::write::{native, HeldCopy};
@@ -59,7 +59,10 @@ impl StrataAppState {
             });
         }
         let spec = self.ref_vectors.spec_of(&entry.layer_key)?;
-        if matches!(spec.look, Look::Lines { .. } | Look::Polygons { .. }) && spec.file.is_file() {
+        if self.ref_vectors.is_raw_local(&entry.layer_key) {
+            return None;
+        }
+        if matches!(spec.look, Look::Points { .. } | Look::Lines { .. } | Look::Polygons { .. }) && spec.file.is_file() {
             return Some(ConvertSource::RefVector {
                 file: spec.file.clone(),
                 table: spec.table.clone(),
@@ -125,10 +128,15 @@ impl StrataAppState {
     }
 
     fn run_convert_selected_layer_to_5179(&self, target: &Path) -> Result<PathBuf, String> {
+        if let Some(entry) = self.selected_entry() {
+            if self.ref_vectors.is_raw_local(&entry.layer_key) {
+                return Err("좌표계가 없는 레이어는 EPSG:5179로 내보낼 수 없습니다.".to_owned());
+            }
+        }
         let Some(resolved) = self.resolve_convert_source() else {
             return Err(NO_SELECTED_LAYER.to_owned());
         };
-        let (held, source): (Option<HeldCopy>, SubmitSource) = match resolved {
+        let (held, source, source_encoding): (Option<HeldCopy>, SubmitSource, Option<String>) = match resolved {
             ConvertSource::SurveyTable { table, title } => {
                 let held = match (&self.survey_path, self.is_dirty) {
                     (Some(survey), false) if survey.is_file() => None,
@@ -142,13 +150,20 @@ impl StrataAppState {
                     .map(|h| h.gpkg.clone())
                     .or_else(|| self.survey_path.clone())
                     .ok_or_else(|| "먼저 조사 파일을 열어 주세요.".to_owned())?;
-                (held, SubmitSource { gpkg, table, title })
+                (held, SubmitSource { gpkg, table, title }, None)
             }
             ConvertSource::RefVector { file, table, title } => {
-                (None, SubmitSource { gpkg: file, table, title })
+                let enc = Self::normalized_shp_encoding_for(&file);
+                (None, SubmitSource { gpkg: file, table, title }, enc)
             }
         };
-        let result = convert_layer_to_shp_5179(&source, target).map(|(written, _)| written);
+        let result = export_layer_to_epsg5179_shp(
+            &source,
+            target,
+            SubmitEncoding::Utf8,
+            source_encoding.as_deref(),
+        )
+        .map(|(written, _)| written);
         drop(held);
         result.map_err(|err| err.0)
     }

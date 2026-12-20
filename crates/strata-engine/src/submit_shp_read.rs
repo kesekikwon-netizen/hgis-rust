@@ -2,13 +2,15 @@
 //! (cpp `SubmitShp.cpp:23-48` emptyMemoryCopy + copyValue, `:82-133` mergeLayers).
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef};
 use gdal::vector::sql::Dialect;
-use gdal::vector::{Geometry, LayerAccess, OGRFieldType, OGRwkbGeometryType};
-use gdal::Dataset;
+use gdal::vector::{geometry_type_flatten, Geometry, LayerAccess, OGRFieldType, OGRwkbGeometryType};
+use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
 use super::SubmitSource;
+use crate::EngineError;
 
 /// The field kinds whose DBF columns differ in the cpp truth sets (tests/fixtures/cpp_submit_types_*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,23 +54,23 @@ pub(crate) struct Table {
 /// DBF name of the GPKG FID column in every cpp package (`fid` N(20,0)).
 const FID_FIELD: &str = "fid";
 
-/// Reads one GPKG layer, features by fid.
-pub(crate) fn read_table(key: &str, source: &SubmitSource) -> Result<Table, String> {
-    let ds = Dataset::open(&source.gpkg).map_err(|e| e.to_string())?;
-    let declared = declared_types(&ds, &source.table)?;
-    let mut layer = ds.layer_by_name(&source.table).map_err(|e| e.to_string())?;
+/// Reads an OGR layer into a `Table`, optionally prepending the GPKG `fid` column.
+fn read_layer_into_table(
+    key: &str,
+    layer: &mut gdal::vector::Layer<'_>,
+    declared: Option<&HashMap<String, String>>,
+    include_fid: bool,
+) -> Result<Table, String> {
     let mut srs = layer.spatial_ref().ok_or_else(String::new)?;
     srs.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
-    let geom_type = layer
-        .defn()
-        .geom_fields()
-        .next()
-        .map(|g| g.field_type())
-        .ok_or_else(|| format!("{key}: no geometry column"))?;
-    let mut fields = vec![Field { name: FID_FIELD.to_owned(), kind: Kind::Integer64, width: 0, precision: 0 }];
+    let geom_type = layer.defn().geom_fields().next().map(|g| g.field_type()).ok_or_else(|| format!("{key}: no geometry column"))?;
+    let mut fields = Vec::new();
+    if include_fid {
+        fields.push(Field { name: FID_FIELD.to_owned(), kind: Kind::Integer64, width: 0, precision: 0 });
+    }
     for f in layer.defn().fields() {
         let name = f.name();
-        let boolean = declared.get(&name).is_some_and(|t| t.eq_ignore_ascii_case("BOOLEAN"));
+        let boolean = declared.and_then(|d| d.get(&name)).is_some_and(|t| t.eq_ignore_ascii_case("BOOLEAN"));
         let kind = match f.field_type() {
             OGRFieldType::OFTInteger if boolean => Kind::Boolean,
             OGRFieldType::OFTInteger => Kind::Integer,
@@ -76,18 +78,22 @@ pub(crate) fn read_table(key: &str, source: &SubmitSource) -> Result<Table, Stri
             OGRFieldType::OFTReal => Kind::Real,
             OGRFieldType::OFTDate => Kind::Date,
             OGRFieldType::OFTDateTime => Kind::DateTime,
-            OGRFieldType::OFTString => Kind::String,
+            OGRFieldType::OFTTime | OGRFieldType::OFTString => Kind::String,
             other => return Err(format!("{key}.{name}: OGR field type {other} has no shapefile column")),
         };
         fields.push(Field { name, kind, width: f.width(), precision: f.precision() });
     }
     let mut feats: Vec<_> = layer.features().collect();
     feats.sort_by_key(|f| f.fid());
+    let attr_fields = if include_fid { &fields[1..] } else { &fields[..] };
     let mut rows = Vec::with_capacity(feats.len());
     for f in &feats {
-        let id = f.fid().and_then(|v| i64::try_from(v).ok()).ok_or_else(|| format!("{key}: feature without fid"))?;
-        let mut values = vec![Value::Int(id)];
-        for (i, field) in fields[1..].iter().enumerate() {
+        let mut values = Vec::with_capacity(fields.len());
+        if include_fid {
+            let id = f.fid().and_then(|v| i64::try_from(v).ok()).ok_or_else(|| format!("{key}: feature without fid"))?;
+            values.push(Value::Int(id));
+        }
+        for (i, field) in attr_fields.iter().enumerate() {
             values.push(read_value(f, i, field.kind).map_err(|e| e.to_string())?);
         }
         rows.push((values, f.geometry().cloned()));
@@ -95,53 +101,93 @@ pub(crate) fn read_table(key: &str, source: &SubmitSource) -> Result<Table, Stri
     Ok(Table { fields, rows, srs, geom_type })
 }
 
-/// Reads one GPKG table or ESRI Shapefile layer into memory (`LayerOps::convertToShp5179`).
-pub(crate) fn read_single_layer(source: &SubmitSource) -> Result<Table, String> {
+/// Reads one GPKG layer, features by fid.
+pub(crate) fn read_table(key: &str, source: &SubmitSource) -> Result<Table, String> {
     let ds = Dataset::open(&source.gpkg).map_err(|e| e.to_string())?;
-    let is_gpkg = ds.driver().short_name().eq_ignore_ascii_case("GPKG");
-    if is_gpkg && !source.table.is_empty() {
-        return read_table(&source.table, source);
-    }
-    let key = if source.table.is_empty() { source.title.as_str() } else { source.table.as_str() };
-    let mut layer = if source.table.is_empty() {
-        ds.layer(0)
-    } else {
-        ds.layer_by_name(&source.table)
-    }
-    .map_err(|e| e.to_string())?;
-    let mut srs = layer.spatial_ref().ok_or_else(String::new)?;
-    srs.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
-    let geom_type = layer
-        .defn()
-        .geom_fields()
-        .next()
-        .map(|g| g.field_type())
-        .ok_or_else(|| format!("{key}: no geometry column"))?;
-    let mut fields = Vec::new();
-    for f in layer.defn().fields() {
-        let name = f.name();
-        let kind = match f.field_type() {
-            OGRFieldType::OFTInteger => Kind::Integer,
-            OGRFieldType::OFTInteger64 => Kind::Integer64,
-            OGRFieldType::OFTReal => Kind::Real,
-            OGRFieldType::OFTDate => Kind::Date,
-            OGRFieldType::OFTDateTime => Kind::DateTime,
-            OGRFieldType::OFTString => Kind::String,
-            other => return Err(format!("{key}.{name}: OGR field type {other} has no shapefile column")),
+    let declared = declared_types(&ds, &source.table)?;
+    let mut layer = ds.layer_by_name(&source.table).map_err(|e| e.to_string())?;
+    read_layer_into_table(key, &mut layer, Some(&declared), true)
+}
+
+/// Opens a single vector source read-only, passing `ENCODING={enc}` for `.shp` when provided so
+/// legacy CP949 Korean shapefiles without a `.cpg` file do not decode as mojibake.
+pub(crate) fn open_single_source(path: &Path, source_encoding: Option<&str>) -> Result<Dataset, EngineError> {
+    let is_shp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("shp"));
+    if let Some(enc) = source_encoding.map(str::trim).filter(|s| is_shp && !s.is_empty()) {
+        let decode = format!("ENCODING={enc}");
+        let options = DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_VECTOR | GdalOpenFlags::GDAL_OF_READONLY,
+            allowed_drivers: Some(&["ESRI Shapefile"]),
+            open_options: Some(&[&decode]),
+            sibling_files: None,
         };
-        fields.push(Field { name, kind, width: f.width(), precision: f.precision() });
+        return Dataset::open_ex(path, options).map_err(|e| EngineError(format!("{}: {e}", path.display())));
     }
-    let mut feats: Vec<_> = layer.features().collect();
-    feats.sort_by_key(|f| f.fid());
-    let mut rows = Vec::with_capacity(feats.len());
-    for f in &feats {
-        let mut values = Vec::with_capacity(fields.len());
-        for (i, field) in fields.iter().enumerate() {
-            values.push(read_value(f, i, field.kind).map_err(|e| e.to_string())?);
+    Dataset::open(path).map_err(|e| EngineError(format!("{}: {e}", path.display())))
+}
+
+fn geom_family(ty: OGRwkbGeometryType::Type) -> Option<u8> {
+    match geometry_type_flatten(ty) {
+        OGRwkbGeometryType::wkbPoint | OGRwkbGeometryType::wkbMultiPoint => Some(0),
+        OGRwkbGeometryType::wkbLineString | OGRwkbGeometryType::wkbMultiLineString => Some(1),
+        OGRwkbGeometryType::wkbPolygon | OGRwkbGeometryType::wkbMultiPolygon => Some(2),
+        _ => None,
+    }
+}
+
+/// Normalizes a single-layer table to the 2D ESRI Shapefile contract: flattens Z/M coordinates via
+/// `flatten_to_2d()`, resolves `wkbUnknown` from the first non-empty geometry, rejects mixed
+/// geometry families, and promotes `Point` -> `MultiPoint` when mixed with `MultiPoint`.
+fn normalize_single_table(key: &str, mut table: Table) -> Result<Table, String> {
+    let mut flat_ty = geometry_type_flatten(table.geom_type);
+    let (mut saw_multipoint, mut first_ty) = (false, None);
+    for (_, geom) in &mut table.rows {
+        let Some(g) = geom.as_mut() else { continue };
+        g.flatten_to_2d();
+        if g.is_empty() { continue; }
+        let ty = geometry_type_flatten(g.geometry_type());
+        first_ty.get_or_insert(ty);
+        saw_multipoint |= ty == OGRwkbGeometryType::wkbMultiPoint;
+    }
+    if matches!(flat_ty, OGRwkbGeometryType::wkbUnknown | OGRwkbGeometryType::wkbNone) {
+        flat_ty = first_ty.ok_or_else(|| "이 레이어에는 도형이 없습니다.".to_owned())?;
+    }
+    let expected_family = geom_family(flat_ty)
+        .ok_or_else(|| format!("{key}: SHP로 저장할 수 없는 도형 형식({flat_ty})입니다."))?;
+    for (_, geom) in &table.rows {
+        if let Some(g) = geom.as_ref().filter(|g| !g.is_empty()) {
+            if geom_family(g.geometry_type()) != Some(expected_family) {
+                return Err(format!("{key}: 도형 형식({})이 레이어 형식과 섞여 있습니다.", g.geometry_name()));
+            }
         }
-        rows.push((values, f.geometry().cloned()));
     }
-    Ok(Table { fields, rows, srs, geom_type })
+    if flat_ty == OGRwkbGeometryType::wkbPoint && saw_multipoint { flat_ty = OGRwkbGeometryType::wkbMultiPoint; }
+    if flat_ty == OGRwkbGeometryType::wkbMultiPoint {
+        for (_, geom) in &mut table.rows {
+            if let Some(g) = geom.take() {
+                if !g.is_empty() && geometry_type_flatten(g.geometry_type()) == OGRwkbGeometryType::wkbPoint {
+                    let mut mp = Geometry::empty(OGRwkbGeometryType::wkbMultiPoint).map_err(|e| e.to_string())?;
+                    mp.add_geometry(g).map_err(|e| e.to_string())?;
+                    *geom = Some(mp);
+                } else { *geom = Some(g); }
+            }
+        }
+    }
+    table.geom_type = flat_ty;
+    Ok(table)
+}
+
+/// Reads one GPKG table or ESRI Shapefile layer into memory (`LayerOps::convertToShp5179`),
+/// normalized to 2D shapefile geometry types.
+pub(crate) fn read_single_layer(source: &SubmitSource, source_encoding: Option<&str>) -> Result<Table, String> {
+    let ds = open_single_source(&source.gpkg, source_encoding).map_err(|e| e.0)?;
+    let key = if source.table.is_empty() { source.title.as_str() } else { source.table.as_str() };
+    if ds.driver().short_name().eq_ignore_ascii_case("GPKG") && !source.table.is_empty() {
+        return normalize_single_table(key, read_table(&source.table, source)?);
+    }
+    let mut layer = if source.table.is_empty() { ds.layer(0) } else { ds.layer_by_name(&source.table) }
+        .map_err(|e| e.to_string())?;
+    normalize_single_table(key, read_layer_into_table(key, &mut layer, None, false)?)
 }
 
 /// Declared SQLite column types (`BOOLEAN` is an OGR subtype gdal 0.19 cannot read).
@@ -172,11 +218,10 @@ fn read_value(f: &gdal::vector::Feature<'_>, i: usize, kind: Kind) -> gdal::erro
 /// for `2026-11-14T08:30:15Z`):
 /// `YYYY/MM/DD HH:MM:SS.sss` (from OGR's `YYYY/MM/DD HH:MM:SS[.sss][+TZ]`).
 fn shapefile_datetime(ogr: &str) -> String {
-    let (Some(stamp), Some(rest)) = (ogr.get(..17), ogr.get(17..)) else {
-        return ogr.to_owned();
-    };
+    let (Some(stamp), Some(rest)) = (ogr.get(..17), ogr.get(17..)) else { return ogr.to_owned(); };
     let digits = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
-    let seconds: f64 = rest[..digits].parse().unwrap_or(0.0);
+    if digits == 0 { return ogr.to_owned(); }
+    let Ok(seconds) = rest[..digits].parse::<f64>() else { return ogr.to_owned(); };
     format!("{stamp}{seconds:06.3}")
 }
 
@@ -184,22 +229,16 @@ fn shapefile_datetime(ogr: &str) -> String {
 /// layer in turn, geometries moved to the first layer's CRS, values copied by field name.
 pub(crate) fn merge_tables(key: &str, sources: &[&SubmitSource], notes: &mut Vec<String>) -> Result<Table, String> {
     let mut tables = Vec::with_capacity(sources.len());
-    for s in sources {
-        tables.push((read_table(key, s)?, &s.title));
-    }
+    for s in sources { tables.push((read_table(key, s)?, &s.title)); }
     let mut it = tables.into_iter();
     let (mut merged, _) = it.next().ok_or_else(String::new)?;
     let rest: Vec<_> = it.collect();
     for (t, _) in &rest {
         for f in &t.fields {
-            if !merged.fields.iter().any(|m| m.name == f.name) {
-                merged.fields.push(f.clone());
-            }
+            if !merged.fields.iter().any(|m| m.name == f.name) { merged.fields.push(f.clone()); }
         }
     }
-    for (values, _) in &mut merged.rows {
-        values.resize(merged.fields.len(), Value::Null);
-    }
+    for (values, _) in &mut merged.rows { values.resize(merged.fields.len(), Value::Null); }
     for (t, title) in rest {
         let to_primary = (t.srs != merged.srs)
             .then(|| CoordTransform::new(&t.srs, &merged.srs))

@@ -1,17 +1,22 @@
 //! 레이어 목록 우클릭 메뉴의 줄 — C++ `MainWindow::showLayerTreeContextMenu`(MainWindowContextMenus.cpp:176-448)와 가지
-//! `menuKind`(:44-67). 줄·C++ 객체 이름·구분선(Qt 처럼 겹치거나 앞뒤에 남은 것은 숨김)·하위 메뉴·체크·흐림 이유를 만든다.
-//! 그리기는 gui_layer_panel_context_menu. 모든 줄이 연결되어 있으며 C++ 흐림 이유만 그대로 따른다.
+//! `menuKind`(:44-67), plus owner-requested single-layer EPSG:5179 SHP export (`layer.export5179`, S3-EXP5179).
 
-use crate::layer_menu_label::{field_title, LabelInfo};
+use crate::layer_menu_label::LabelInfo;
 use crate::survey_area_setup::is_survey_area_key;
 
+#[path = "layer_menu_model_rows.rs"]
+mod rows;
+
+use rows::{checkable, collapse_separators, label_menu, row, submenu};
+pub(crate) use rows::blank_menu_entries;
+
 /// 동작이 있는 줄의 C++ 객체 이름(스냅 단계가 이름을 &'static str 로 찾는다).
-pub(crate) const MENU_IDS: [&str; 22] = [
+pub(crate) const MENU_IDS: [&str; 23] = [
     "layer.import", "layer.style", "layer.attributes", "layer.draw", "layer.vertices", "layer.merge",
     "layer.area", "layer.trench10", "layer.trench2", "layer.trenchCustom", "layer.offline",
     "layer.zoom", "layer.fullExtent", "layer.labelsVisible", "layer.rename",
     "layer.labelFieldValue", "layer.labelArea", "layer.labelSizeValue", "layer.opacityValue",
-    "layer.bottom", "layer.clear", "layer.remove",
+    "layer.bottom", "layer.export5179", "layer.clear", "layer.remove",
 ];
 
 /// menuKind 의 가지.
@@ -99,68 +104,30 @@ pub(crate) struct LayerMenuInput {
     pub(crate) current_label_field: String,
     pub(crate) show_area: bool,
     pub(crate) label_size_pt: f64,
+    /// True when the layer lacks a known CRS (`srs_id <= 0` or `ref_vectors.is_raw_local`).
+    pub(crate) export5179_missing_crs: bool,
+    /// True for unloaded file-backed reference/user vector layers whose row count is deferred.
+    pub(crate) export5179_count_deferred: bool,
+    /// True while a background single-layer EPSG:5179 export is running.
+    pub(crate) export5179_running: bool,
 }
 
-fn row(id: &'static str, text: impl Into<String>, reason: &str, help: &str) -> MenuRow {
-    let enabled = reason.is_empty();
-    MenuRow { id, text: text.into(), enabled, tooltip: if enabled { help } else { reason }.to_owned(), checked: None, value: String::new(), submenu: None }
-}
-
-fn checkable(mut r: MenuRow, on: bool, value: impl Into<String>) -> MenuRow {
-    r.checked = Some(on);
-    r.value = value.into();
-    r
-}
-
-fn submenu(id: &'static str, text: &str, reason: &str, help: &str, items: Vec<MenuEntry>) -> MenuRow {
-    let mut r = row(id, text, reason, help);
-    r.submenu = Some(items);
-    r
-}
-
-/// Qt QMenu(separatorsCollapsible) — 겹친 구분선은 하나로, 앞뒤에 남은 것은 숨긴다.
-pub(crate) fn collapse_separators(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
-    let mut out: Vec<MenuEntry> = Vec::new();
-    for e in entries {
-        match e {
-            MenuEntry::Separator if out.is_empty() || matches!(out.last(), Some(MenuEntry::Separator)) => {}
-            MenuEntry::Row(mut r) => {
-                r.submenu = r.submenu.map(collapse_separators);
-                out.push(MenuEntry::Row(r));
-            }
-            sep => out.push(sep),
-        }
+fn export5179_disabled_reason<'a>(m: &LayerMenuInput, busy: &'a str, invalid: &'a str) -> &'a str {
+    if !m.vector {
+        "래스터·배경 지도 레이어는 SHP(EPSG:5179)로 내보낼 수 없습니다."
+    } else if m.busy {
+        busy
+    } else if m.export5179_running {
+        "이미 EPSG:5179 SHP 내보내기를 실행하고 있습니다. 끝난 뒤 다시 시도하세요."
+    } else if !m.valid {
+        invalid
+    } else if m.export5179_missing_crs {
+        "좌표계가 없는 레이어는 EPSG:5179로 내보낼 수 없습니다."
+    } else if !m.export5179_count_deferred && m.feature_count == 0 {
+        "이 레이어에는 도형이 없습니다."
+    } else {
+        ""
     }
-    while matches!(out.last(), Some(MenuEntry::Separator)) {
-        out.pop();
-    }
-    out
-}
-
-/// 「표시할 항목」 — 항목이 10개를 넘으면 「항목 1–10」 묶음, 90개마다 「다음 항목…」(:311-325).
-fn field_rows(m: &LayerMenuInput) -> Vec<MenuEntry> {
-    let n = m.fields.len();
-    let value = |f: &String| MenuEntry::Row(checkable(row("layer.labelFieldValue", field_title(f), "", ""), *f == m.current_label_field, f.clone()));
-    if n <= 10 {
-        return m.fields.iter().map(value).collect();
-    }
-    let groups: Vec<MenuEntry> = m
-        .fields
-        .chunks(10)
-        .enumerate()
-        .map(|(g, chunk)| MenuEntry::Row(submenu("layer.labelFields", &format!("항목 {}–{}", g * 10 + 1, (g * 10 + 10).min(n)), "", "", chunk.iter().map(value).collect())))
-        .collect();
-    // 90 개(9 묶음)마다 그 아래 「다음 항목…」 안으로 들어간다.
-    let mut pages = groups.chunks(9).rev();
-    let mut tail: Option<Vec<MenuEntry>> = None;
-    for page in pages.by_ref() {
-        let mut items = page.to_vec();
-        if let Some(rest) = tail.take() {
-            items.push(MenuEntry::Row(submenu("layer.labelFieldsNext", "다음 항목…", "", "", rest)));
-        }
-        tail = Some(items);
-    }
-    tail.unwrap_or_default()
 }
 
 /// 레이어 줄의 메뉴.
@@ -174,7 +141,6 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     let draw_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else { edit_unavailable };
     let vertex_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else if !empty.is_empty() { empty } else { edit_unavailable };
     let mut out = vec![MenuEntry::Row(row("layer.import", "레이어 불러오기 (SHP·DXF·GPKG)", busy, "")), MenuEntry::Separator];
-    // appearance — 이름 바꾸기, 면·외곽선 색, 도형 속성, 라벨·명칭 속성 ▸, (깨진 한글 바로잡기 ▸).
     out.push(MenuEntry::Row(row("layer.rename", "이름 바꾸기 (두 번 클릭)", "", "")));
     out.push(MenuEntry::Row(row("layer.style", "면·외곽선 색", if m.vector { invalid } else { "영상 지도는 투명도로 표시를 조절하세요." }, "")));
     let attr_reason = if m.busy { busy } else if domain && !m.own_survey { not_own } else if !empty.is_empty() { empty } else { edit_unavailable };
@@ -191,7 +157,6 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
             .collect();
         out.push(MenuEntry::Row(submenu("layer.encoding", "깨진 한글 바로잡기", "", "", items)));
     }
-    // 투명도 ▸ — 보이기만(자료·색은 그대로). 체크 = 지금 불투명도.
     let opacity_reason = if m.valid { "" } else { "레이어 파일을 찾을 수 없습니다. 자료를 다시 열어 주세요." };
     let opacity_items = [0, 20, 40, 50, 60, 80]
         .iter()
@@ -202,7 +167,6 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     out.push(MenuEntry::Row(row("layer.zoom", "이 레이어로 이동", if m.vector { empty } else { invalid }, "")));
     out.push(MenuEntry::Row(row("layer.fullExtent", "전체 보기", "", "")));
     out.push(MenuEntry::Row(row("layer.bottom", "같은 묶음의 맨 아래로", if m.at_group_bottom { "이 묶음에서 이미 맨 아래에 있습니다." } else { "" }, "")));
-    // 도형 묶음 — 이 레이어에 맞는 줄만.
     let polygon = m.vector && m.geom == Some(MenuGeom::Polygon);
     let editable = m.vector && m.kind != LayerMenuKind::Reference && !m.reference_or_cadastral;
     if editable || polygon || m.kind == LayerMenuKind::Area {
@@ -230,8 +194,11 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     if m.xyz {
         out.push(MenuEntry::Row(row("layer.offline", "오프라인 저장 — 지금 화면 범위", invalid, "")));
     }
+    out.push(MenuEntry::Separator);
+    let export5179_reason = export5179_disabled_reason(m, busy, invalid);
+    let export5179_help = "우클릭한 이 레이어만 EPSG:5179 SHP 파일로 내보냅니다. 원본 파일과 작업 상태는 바꾸지 않습니다.";
+    out.push(MenuEntry::Row(row("layer.export5179", "EPSG:5179로 내보내기 (SHP)…", export5179_reason, export5179_help)));
     if domain {
-        out.push(MenuEntry::Separator);
         let reason = if m.busy { busy } else if !m.survey_open { "먼저 조사 파일을 열어 주세요." } else { "" };
         let help = "현재 조사 전체를 검수한 뒤 5179 SHP·조사도면.pdf·MANIFEST 제출 꾸러미를 만듭니다. 검수 오류가 남아 있으면 한 번 묻고 README에 적습니다.";
         out.push(MenuEntry::Row(row("layer.export", "제출 꾸러미 만들기…", reason, help)));
@@ -243,46 +210,6 @@ pub(crate) fn layer_menu_entries(m: &LayerMenuInput) -> Vec<MenuEntry> {
     }
     out.push(MenuEntry::Row(row("layer.remove", "레이어 삭제", busy, "목록에서 제거합니다. 원본 파일은 보존하며 Ctrl+Z로 복원할 수 있습니다.")));
     collapse_separators(out)
-}
-
-/// 「라벨·명칭 속성」 ▸(:288-345).
-fn label_menu(m: &LayerMenuInput) -> MenuRow {
-    if !m.vector {
-        return submenu("layer.labels", "라벨·명칭 속성", "영상에 포함된 글자는 별도로 크기를 바꿀 수 없습니다.", "", Vec::new());
-    }
-    let labelable = m.valid && m.label.supported;
-    let reason = if labelable { "" } else { "표시할 이름이나 번호 항목이 없습니다." };
-    let on = m.labels_visible;
-    let mut items = vec![MenuEntry::Row(row("layer.labelsVisible", format!("{} {}", m.label.caption, if on { "숨기기" } else { "보이기" }), reason, ""))];
-    let mut fields = submenu("layer.labelField", "표시할 항목", "", "", field_rows(m));
-    fields.enabled = m.label.field_editable;
-    items.push(MenuEntry::Row(fields));
-    if m.label.area_editable {
-        items.push(MenuEntry::Row(checkable(row("layer.labelArea", "면적(㎡) 함께 표시", reason, ""), m.show_area, "")));
-    }
-    let sizes = [3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 14.0]
-        .iter()
-        .map(|s: &f64| MenuEntry::Row(checkable(row("layer.labelSizeValue", format!("{s} pt"), reason, ""), (s - m.label_size_pt).abs() < 1e-9, s.to_string())))
-        .collect();
-    let mut size_menu = submenu("layer.labelSize", "글자 크기", "", "", sizes);
-    size_menu.enabled = m.has_labeling;
-    items.push(MenuEntry::Row(size_menu));
-    submenu("layer.labels", "라벨·명칭 속성", reason, "", items)
-}
-
-/// 레이어가 아닌 줄(빈 곳·묶음 머리, :195-213).
-pub(crate) fn blank_menu_entries(removable: bool, group: bool) -> Vec<MenuEntry> {
-    let mut out = Vec::new();
-    if removable || group {
-        let help = if group {
-            "이 묶음과 안의 레이어를 목록과 지도에서 뺍니다. 원본 파일은 보존하며 Ctrl+Z로 복원할 수 있습니다."
-        } else {
-            "목록에서 제거합니다. 원본 파일은 보존하며 Ctrl+Z로 복원할 수 있습니다."
-        };
-        out.push(MenuEntry::Row(row("layer.remove", "레이어 삭제", "", help)));
-    }
-    out.push(MenuEntry::Row(row("layer.import", "참고 자료 불러오기…", "", "")));
-    out
 }
 
 #[cfg(test)]

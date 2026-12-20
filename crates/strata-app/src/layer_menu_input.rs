@@ -3,6 +3,7 @@
 
 use strata_types::schema::LegendGroup;
 
+use crate::app_state::picture_layers::PICTURE_PREFIX;
 use crate::app_state::StrataAppState;
 use crate::layer_menu_label::{describe_label, LabelSetting};
 use crate::layer_menu_model::{menu_kind, LayerMenuInput, MenuGeom};
@@ -25,32 +26,92 @@ impl StrataAppState {
     pub(crate) fn layer_menu_input(&self, key: &str) -> Option<LayerMenuInput> {
         let entry = self.left_layers.entries.iter().find(|e| e.layer_key == key)?;
         let table = self.survey_tables.iter().find(|t| t.table == key);
-        // 배경 타일과 VWorld 지적 그림은 래스터(QgsRasterLayer), 나머지(조사 표·주변 거리 고리)는 벡터.
-        let look = self.ref_vectors.look_of(key);
-        // The DEM and its relief are pictures too (`QgsRasterLayer(path, "DEM", "gdal")`, BasemapOps.cpp:2007).
+        let spec = self.ref_vectors.spec_of(key);
+        let look = spec.map(|s| &s.look);
+        let is_picture =
+            key.starts_with(PICTURE_PREFIX) || self.pictures.layers.iter().any(|p| p.key == key);
+        let buffer = Self::parse_buffer_key_for_menu(key);
+        let contour_points = self.resolve_contour_points_for_menu(key);
+        // Exclude basemaps, WMS/reference tiles, DEM/relief elevation grids, and `picture:*` rasters.
         let vector = entry.group != LegendGroup::Basemap
             && key != "vworld_cadastral_wms"
             && crate::ref_tile_layers::ref_tile_layer(key).is_none()
+            && !is_picture
             && !matches!(look, Some(Look::Heights { .. } | Look::Relief { .. }));
-        let geom = match table.map(|t| t.geometry_type.to_ascii_uppercase()) {
-            Some(g) if g.contains("POLYGON") => Some(MenuGeom::Polygon),
-            Some(g) if g.contains("LINE") => Some(MenuGeom::Line),
-            Some(_) => Some(MenuGeom::Point),
-            None if matches!(look, Some(Look::Lines { .. })) => Some(MenuGeom::Line),
-            None if vector => Some(MenuGeom::Polygon),
-            None => None,
+        let geom = if let Some(t) = table {
+            let g = t.geometry_type.to_ascii_uppercase();
+            if g.contains("POLYGON") {
+                Some(MenuGeom::Polygon)
+            } else if g.contains("LINE") {
+                Some(MenuGeom::Line)
+            } else {
+                Some(MenuGeom::Point)
+            }
+        } else if let Some((_, is_ring)) = buffer {
+            Some(if is_ring { MenuGeom::Line } else { MenuGeom::Point })
+        } else if contour_points.is_some() || key.starts_with("contour:") && key.ends_with(":points") {
+            Some(MenuGeom::Point)
+        } else {
+            match look {
+                Some(Look::Points { .. }) => Some(MenuGeom::Point),
+                Some(Look::Lines { .. }) => Some(MenuGeom::Line),
+                Some(Look::Polygons { .. }) => Some(MenuGeom::Polygon),
+                None if vector => Some(MenuGeom::Polygon),
+                _ => None,
+            }
+        };
+        let valid = if table.is_some() {
+            true
+        } else if let Some((meters, _)) = buffer {
+            self.home_map.real_survey.distance_rings.contains_key(&meters)
+        } else if key.starts_with("contour:") && key.ends_with(":points") {
+            contour_points.as_ref().is_some_and(|p| p.is_file())
+        } else if is_picture {
+            self.pictures.layers.iter().find(|p| p.key == key).is_some_and(|p| p.file.is_file())
+        } else if let Some(s) = spec {
+            if matches!(s.look, Look::Heights { .. } | Look::Relief { .. }) {
+                s.file.exists()
+            } else {
+                s.file.is_file()
+            }
+        } else {
+            true
+        };
+        let (feature_count, export5179_count_deferred) = if let Some(t) = table {
+            (t.layer.features.len(), false)
+        } else if let Some((meters, is_ring)) = buffer {
+            let n = self.home_map.real_survey.distance_rings.get(&meters).map_or(0, |r| {
+                if is_ring { r.lines.len() } else { r.labels.len() }
+            });
+            (n, false)
+        } else if let Some(loaded) = self.ref_vectors.loaded_row_count(key) {
+            (loaded, false)
+        } else if spec.is_some() && vector && entry.feature_count == 0 {
+            (0, valid)
+        } else {
+            (entry.feature_count, false)
+        };
+        let export5179_missing_crs = if let Some(t) = table {
+            t.srs_id <= 0
+        } else if spec.is_some() {
+            self.ref_vectors.is_raw_local(key)
+        } else {
+            false
         };
         let reference = entry.group != LegendGroup::SurveyData;
         let kind = menu_kind(key, vector, reference);
         let columns = table.map(|t| t.columns.clone()).unwrap_or_default();
         // QGIS 는 GPKG 의 fid 를 맨 앞 항목으로 보인다.
-        let fields: Vec<String> = if table.is_some() { std::iter::once("fid".to_owned()).chain(columns.iter().map(|(c, _)| c.clone())).collect() } else { Vec::new() };
+        let fields: Vec<String> = if table.is_some() {
+            std::iter::once("fid".to_owned()).chain(columns.iter().map(|(c, _)| c.clone())).collect()
+        } else {
+            Vec::new()
+        };
         let geom_kind = match geom {
             Some(MenuGeom::Polygon) => GeomKind::Polygon,
             Some(MenuGeom::Line) => GeomKind::Line,
             _ => GeomKind::Point,
         };
-        // 메뉴로 바꾼 라벨이 있으면 그것(replaceManagedContent), 없으면 처음 모양.
         let view = self.home_map.real_survey.label_views.get(key);
         let rule = match (table, view.and_then(|v| v.rule.clone())) {
             (Some(_), Some(r)) => r,
@@ -63,15 +124,15 @@ impl StrataAppState {
         Some(LayerMenuInput {
             kind,
             vector,
-            valid: true,
-            feature_count: table.map_or(entry.feature_count, |t| t.layer.features.len()),
+            valid,
+            feature_count,
             geom,
             busy: false,
             survey_open: self.survey_path.is_some(),
             own_survey: table.is_some() && self.survey_path.is_some(),
             read_only: entry.read_only,
             reference_or_cadastral: reference,
-            shp: self.ref_vectors.file_of(key).is_some_and(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("shp"))),
+            shp: spec.is_some_and(|s| s.file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("shp"))),
             xyz: entry.group == LegendGroup::Basemap,
             at_group_bottom: same_group.last() == Some(&key),
             opacity: f64::from(entry.opacity),
@@ -86,6 +147,9 @@ impl StrataAppState {
             label_size_pt: view.and_then(|v| v.size_tenths).map_or(f64::from(LABEL_SIZE_PT), |t| f64::from(t) / 10.0),
             label,
             fields,
+            export5179_missing_crs,
+            export5179_count_deferred,
+            export5179_running: self.is_export5179_running(),
         })
     }
 }

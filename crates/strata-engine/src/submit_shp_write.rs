@@ -11,6 +11,47 @@ use gdal::DriverManager;
 use super::submit_shp_read::{Kind, Table, Value};
 use super::SubmitEncoding;
 
+/// Sentinel distinct from any valid GDAL `SHAPE_ENCODING` value (including `""`).
+const SHAPE_ENC_UNSET: &str = "\x01__strata_unset__";
+
+/// RAII guard for thread-local `SHAPE_ENCODING` so errors or panics always restore the prior value.
+struct ShapeEncodingGuard {
+    prior: Option<String>,
+    restored: bool,
+}
+
+impl ShapeEncodingGuard {
+    fn enter_raw_utf8() -> Result<Self, String> {
+        let cur = gdal::config::get_thread_local_config_option("SHAPE_ENCODING", SHAPE_ENC_UNSET)
+            .map_err(|e| e.to_string())?;
+        let prior = (cur != SHAPE_ENC_UNSET).then_some(cur);
+        gdal::config::set_thread_local_config_option("SHAPE_ENCODING", "")
+            .map_err(|e| e.to_string())?;
+        Ok(Self { prior, restored: false })
+    }
+
+    fn apply_restore(&self) -> Result<(), String> {
+        match &self.prior {
+            Some(old) => gdal::config::set_thread_local_config_option("SHAPE_ENCODING", old),
+            None => gdal::config::clear_thread_local_config_option("SHAPE_ENCODING"),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    fn restore(mut self) -> Result<(), String> {
+        self.restored = true;
+        self.apply_restore()
+    }
+}
+
+impl Drop for ShapeEncodingGuard {
+    fn drop(&mut self) {
+        if !self.restored {
+            let _ = self.apply_restore();
+        }
+    }
+}
+
 /// Writes `table` with the SHP field `names` (same order as `table.fields`); the error is GDAL's message.
 pub(crate) fn write_table(key: &str, table: &Table, names: &[String], shp: &Path, enc: SubmitEncoding) -> Result<(), String> {
     let mut dst_srs = SpatialRef::from_epsg(5179).map_err(|e| e.to_string())?;
@@ -25,16 +66,16 @@ pub(crate) fn write_table(key: &str, table: &Table, names: &[String], shp: &Path
     // The cpp UTF-8 package cuts an over-long value at the byte width, inside a character
     // (cpp_submit_types_utf8 c_long); OGR does that when SHAPE_ENCODING is empty and the text goes in as is.
     // For CP949, OGR's recoding (ENCODING=949) gives the cpp bytes, cut included (cpp_submit_long_euckr).
-    // Thread-local, cleared right after.
-    let raw_text = enc == SubmitEncoding::Utf8;
-    if raw_text {
-        gdal::config::set_thread_local_config_option("SHAPE_ENCODING", "").map_err(|e| e.to_string())?;
-    }
+    // Thread-local, restored via RAII Drop guard.
+    let guard = if enc == SubmitEncoding::Utf8 {
+        Some(ShapeEncodingGuard::enter_raw_utf8()?)
+    } else {
+        None
+    };
     let written = write_shapefile(key, table, names, shp, encoding, &dst_srs, &ct);
-    if raw_text {
-        gdal::config::clear_thread_local_config_option("SHAPE_ENCODING").map_err(|e| e.to_string())?;
-    }
+    let restored = if let Some(g) = guard { g.restore() } else { Ok(()) };
     written?;
+    restored?;
     let logical: Vec<usize> =
         table.fields.iter().enumerate().filter(|(_, f)| f.kind == Kind::Boolean).map(|(i, _)| i).collect();
     if logical.is_empty() {

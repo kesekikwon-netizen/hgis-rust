@@ -31,6 +31,9 @@ fn input(key: &str, geom: Option<MenuGeom>, reference: bool) -> LayerMenuInput {
         current_label_field: "feature_no".to_owned(),
         show_area: true,
         label_size_pt: 8.0,
+        export5179_missing_crs: false,
+        export5179_count_deferred: false,
+        export5179_running: false,
     }
 }
 
@@ -54,12 +57,12 @@ fn find<'a>(entries: &'a [MenuEntry], id: &str) -> &'a MenuRow {
     entries.iter().find_map(|e| if let MenuEntry::Row(r) = e { (r.id == id).then_some(r) } else { None }).expect(id)
 }
 
-const AREA_ROWS: [&str; 17] = [
+const AREA_ROWS: [&str; 18] = [
     "레이어 불러오기 (SHP·DXF·GPKG)", "이름 바꾸기 (두 번 클릭)", "면·외곽선 색", "도형 속성", "라벨·명칭 속성", "투명도", "이 레이어로 이동", "전체 보기",
-    "같은 묶음의 맨 아래로", "그리기·편집 시작", "꼭짓점 수정", "폴리곤 묶기", "면적 확인", "시굴격자", "제출 꾸러미 만들기…", "그린 도형 모두 지우기…", "레이어 삭제",
+    "같은 묶음의 맨 아래로", "그리기·편집 시작", "꼭짓점 수정", "폴리곤 묶기", "면적 확인", "시굴격자", "EPSG:5179로 내보내기 (SHP)…", "제출 꾸러미 만들기…", "그린 도형 모두 지우기…", "레이어 삭제",
 ];
 
-/// inventory 3-2 가지별 줄 — 조사구역 17, 유구 면 16(시굴격자 없음), 유구 선·단면선 14, 유물·기준점 13, 시굴 16(「면적·조사 비율 확인」).
+/// inventory 3-2 가지별 줄 + S3-EXP5179 단일 레이어 5179 내보내기 줄.
 #[test]
 fn each_survey_branch_shows_the_cpp_rows() {
     let rows = |key: &str, g: MenuGeom| texts(&layer_menu_entries(&input(key, Some(g), false)));
@@ -74,7 +77,7 @@ fn each_survey_branch_shows_the_cpp_rows() {
     let point: Vec<&str> = line.iter().copied().filter(|t| *t != "꼭짓점 수정").collect();
     assert_eq!(rows("artifact_point", MenuGeom::Point), point);
     assert_eq!(rows("control_points", MenuGeom::Point), point);
-    assert_eq!(rows("survey_area_2", MenuGeom::Polygon).len(), 17, "a named survey area table is still 조사구역");
+    assert_eq!(rows("survey_area_2", MenuGeom::Polygon).len(), 18, "a named survey area table is still 조사구역");
 }
 
 /// 구분선은 C++ 자리(Qt 처럼 겹친 것·앞뒤 것은 숨김), 이제 모든 줄이 연결됨.
@@ -84,7 +87,7 @@ fn separators_and_deferred_rows() {
     assert_eq!(
         outline(&m),
         "레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) 면·외곽선 색 도형 속성 >라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 | \
-         그리기·편집 시작 꼭짓점 수정 폴리곤 묶기 면적 확인 >시굴격자 | 제출 꾸러미 만들기… | 그린 도형 모두 지우기… 레이어 삭제"
+         그리기·편집 시작 꼭짓점 수정 폴리곤 묶기 면적 확인 >시굴격자 | EPSG:5179로 내보내기 (SHP)… 제출 꾸러미 만들기… | 그린 도형 모두 지우기… 레이어 삭제"
     );
     for id in ["layer.import", "layer.attributes", "layer.vertices", "layer.merge", "layer.trenchCreate", "layer.clear"] {
         assert!(find(&m, id).enabled, "{id} should be enabled");
@@ -163,10 +166,12 @@ fn reference_branches() {
     let m = layer_menu_entries(&sat);
     assert_eq!(
         outline(&m),
-        // :408 — 편집 묶음 앞 구분선은 편집·면·조사구역일 때만, 래스터는 「오프라인 저장」이 바로 붙는다.
-        "레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) ~면·외곽선 색 ~도형 속성 ~>라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 오프라인 저장 — 지금 화면 범위 | 레이어 삭제"
+        // :408 — 편집 묶음 앞 구분선은 편집·면·조사구역일 때만, 래스터는 「오프라인 저장」이 바로 붙고 5179 내보내기는 비활성.
+        "레이어 불러오기 (SHP·DXF·GPKG) | 이름 바꾸기 (두 번 클릭) ~면·외곽선 색 ~도형 속성 ~>라벨·명칭 속성 >투명도 | 이 레이어로 이동 전체 보기 같은 묶음의 맨 아래로 오프라인 저장 — 지금 화면 범위 | ~EPSG:5179로 내보내기 (SHP)… | 레이어 삭제"
     );
     assert!(find(&m, "layer.offline").enabled);
+    assert!(!find(&m, "layer.export5179").enabled);
+    assert_eq!(find(&m, "layer.export5179").tooltip, "래스터·배경 지도 레이어는 SHP(EPSG:5179)로 내보낼 수 없습니다.");
     assert_eq!(find(&m, "layer.labels").tooltip, "영상에 포함된 글자는 별도로 크기를 바꿀 수 없습니다.");
     let mut cad = input("cadastral", Some(MenuGeom::Polygon), true);
     cad.shp = true;
@@ -186,4 +191,18 @@ fn blank_and_group_rows() {
     assert_eq!(texts(&g), vec!["레이어 삭제", "참고 자료 불러오기…"]);
     assert!(find(&g, "layer.remove").tooltip.starts_with("이 묶음과 안의 레이어를"));
     assert!(find(&g, "layer.import").enabled);
+}
+
+/// P1-2: `export5179_count_deferred` applies ONLY to `layer.export5179`, never bypassing empty gating on other rows.
+#[test]
+fn deferred_export5179_count_keeps_empty_gating_on_other_rows() {
+    let mut i = input("ref_geology", Some(MenuGeom::Polygon), true);
+    i.feature_count = 0;
+    i.export5179_count_deferred = true;
+    let m = layer_menu_entries(&i);
+    assert!(find(&m, "layer.export5179").enabled);
+    for id in ["layer.zoom", "layer.area"] {
+        assert!(!find(&m, id).enabled, "{id} must remain disabled when feature_count == 0");
+        assert_eq!(find(&m, id).tooltip, "이 레이어에는 도형이 없습니다.", "{id}");
+    }
 }

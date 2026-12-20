@@ -179,7 +179,9 @@ impl StrataAppState {
         let (spec, shapes, work_box) = user_shapefile(path, work_epsg)?;
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.free_layer_title(&stem, USER_PREFIX);
-        self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, spec);
+        let key = format!("{USER_PREFIX}{title}");
+        self.show_user_vector_layer(&key, &title, spec);
+        self.ref_vectors.set_raw_local(&key, !strata_engine::shapefile_has_valid_srs(path));
         if let Some(found) = work_box.filter(|b| self.sits_on_work_map(*b)) {
             self.home_map.set_view_extent(found);
         }

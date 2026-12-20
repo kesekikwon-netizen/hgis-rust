@@ -260,7 +260,9 @@ impl StrataAppState {
         let mut first_title = String::new();
         for (base, spec) in built {
             let title = self.free_layer_title(&base, USER_PREFIX);
-            self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, spec);
+            let key = format!("{USER_PREFIX}{title}");
+            self.show_user_vector_layer(&key, &title, spec);
+            self.ref_vectors.set_raw_local(&key, chosen_epsg.is_none());
             if first_title.is_empty() {
                 first_title = title;
             }
