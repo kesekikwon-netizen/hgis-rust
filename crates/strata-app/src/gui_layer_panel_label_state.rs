@@ -219,9 +219,10 @@ impl StrataAppState {
         border_color: Color32,
     ) {
         let draft_id = egui::Id::new(SIZE_DRAFT_ID);
+        let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let stored_draft = ui.ctx().data(|d| d.get_temp::<(String, f64)>(draft_id));
         let mut pt = match stored_draft {
-            Some((k, v)) if card.is_ref_vector && k == key => v,
+            Some((k, v)) if card.is_ref_vector && card.layer_visible && !escaped && k == key => v,
             Some(_) => {
                 ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id));
                 card.size_pt
@@ -244,11 +245,13 @@ impl StrataAppState {
                     .update_while_editing(false);
                 let resp = ui.add(drag);
                 if card.is_ref_vector {
-                    if resp.dragged() {
+                    if resp.dragged() && !escaped {
                         ui.ctx().data_mut(|d| d.insert_temp(draft_id, (key.to_owned(), pt)));
-                    } else if resp.drag_stopped() || resp.lost_focus() || resp.changed() {
+                    } else {
                         ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id));
-                        self.layer_label_set_size(key, pt);
+                        if !escaped && (resp.drag_stopped() || resp.lost_focus() || resp.changed()) {
+                            self.layer_label_set_size(key, pt);
+                        }
                     }
                 } else if resp.changed() {
                     self.layer_label_set_size(key, pt);

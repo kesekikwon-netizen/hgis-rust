@@ -71,22 +71,24 @@ impl StrataAppState {
                     );
                 }
                 let Some(key) = card.key.as_deref() else { return };
-                if card.field_editable {
-                    self.paint_label_field_row(ui, key, &card);
-                }
-                if card.area_editable {
-                    let mut area = card.show_area;
-                    let cb = egui::Checkbox::new(
-                        &mut area,
-                        RichText::new("면적(㎡) 함께 표시").size(11.0),
-                    );
-                    if ui.add_enabled(card.layer_visible, cb).changed() {
-                        self.layer_label_area(key);
+                ui.push_id(key, |ui| {
+                    if card.field_editable {
+                        self.paint_label_field_row(ui, key, &card);
                     }
-                }
-                if card.styled {
-                    self.paint_label_style_rows(ui, key, &card, border_color);
-                }
+                    if card.area_editable {
+                        let mut area = card.show_area;
+                        let cb = egui::Checkbox::new(
+                            &mut area,
+                            RichText::new("면적(㎡) 함께 표시").size(11.0),
+                        );
+                        if ui.add_enabled(card.layer_visible, cb).changed() {
+                            self.layer_label_area(key);
+                        }
+                    }
+                    if card.styled {
+                        self.paint_label_style_rows(ui, key, &card, border_color);
+                    }
+                });
             });
     }
 
@@ -258,3 +260,7 @@ impl StrataAppState {
 #[cfg(test)]
 #[path = "gui_layer_panel_card_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gui_layer_panel_card_tests_b.rs"]
+mod tests_b;
