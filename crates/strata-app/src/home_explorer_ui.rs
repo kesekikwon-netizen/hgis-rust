@@ -1,10 +1,34 @@
 //! Explorer home requested by owner; navigation words from target/cpp-ref/src/app/KaFileBrowserPanel.cpp:87-123.
 use super::explorer::{Location, Sort};
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Button, Vec2};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Button, Stroke, Vec2};
 
 fn command(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.add(Button::new(text).min_size(Vec2::new(120.0, 32.0)).truncate())
+    ui.add(Button::new(text).min_size(Vec2::new(120.0, 32.0)).corner_radius(ui_colors::RADIUS_CTRL).truncate())
+}
+
+/// Primary Ash-Gold CTA button (`#D4A84B` fill + `#111114` ink; disabled-safe without `.strong()`).
+fn primary_gold_button(ui: &mut egui::Ui, enabled: bool, text: &str, min_size: Vec2) -> egui::Response {
+    let btn = Button::new(text).min_size(min_size).corner_radius(ui_colors::RADIUS_CTRL).truncate();
+    if !enabled || !ui.is_enabled() {
+        return ui.add_enabled(enabled, btn);
+    }
+    let saved = ui.visuals().widgets.clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for (v, fill, sw) in [
+        (&mut w.inactive, ui_colors::gold_solid(), 1.0),
+        (&mut w.hovered, ui_colors::gold_hover(), 1.0),
+        (&mut w.active, ui_colors::gold_deep(), 1.5),
+    ] {
+        v.bg_fill = fill;
+        v.weak_bg_fill = fill;
+        v.bg_stroke = Stroke::new(sw, ui_colors::gold_bright());
+        v.fg_stroke = Stroke::new(1.0, ui_colors::gold_ink());
+    }
+    let resp = ui.add(btn);
+    ui.visuals_mut().widgets = saved;
+    resp
 }
 impl StrataAppState {
     pub(crate) fn render_home_explorer(&mut self, ui: &mut egui::Ui) {
@@ -23,15 +47,12 @@ impl StrataAppState {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             ui.spacing_mut().interact_size.y = 32.0;
-            let [r, g, b, a] = self.theme.chosen_fill;
-            ui.visuals_mut().selection.bg_fill = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
-            ui.visuals_mut().selection.stroke.color = ui.visuals().text_color();
             if !compact_height {
                 ui.horizontal_wrapped(|ui| {
                     ui.heading("Strata");
-                    ui.strong("파일함");
+                    ui.label(egui::RichText::new("파일함").strong().color(ui_colors::gold_bright()));
                     ui.separator();
-                    if command(ui, "새 조사").clicked() {
+                    if primary_gold_button(ui, true, "새 조사", Vec2::new(120.0, 32.0)).clicked() {
                         self.request_new_survey();
                     }
                     if command(ui, "조사 열기").clicked() {
@@ -120,7 +141,7 @@ impl StrataAppState {
             });
             egui::TopBottomPanel::bottom("home_explorer_footer").exact_height(36.0).show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(self.explorer.selected.is_some(), Button::new("열기").min_size(Vec2::new(88.0, 32.0))).clicked() {
+                    if primary_gold_button(ui, self.explorer.selected.is_some(), "열기", Vec2::new(88.0, 32.0)).clicked() {
                         self.activate_explorer_selection();
                     }
                     if self.explorer.listing_busy() {
@@ -131,7 +152,7 @@ impl StrataAppState {
                         let count = if self.explorer.location == Location::Recent { self.recent_surveys.len() } else { self.explorer.visible().len() };
                         format!("{count}개")
                     });
-                    ui.add(egui::Label::new(text).truncate());
+                    ui.add(egui::Label::new(egui::RichText::new(text).color(ui_colors::ink_muted())).truncate());
                 });
             });
             if wide {
@@ -154,7 +175,13 @@ impl StrataAppState {
             places.insert(3, ("문서".to_owned(), Location::Folder(path)));
         }
         for (text, location) in places {
-            if ui.add_sized([ui.available_width(), 32.0], Button::new(text).selected(self.explorer.location == location).truncate()).clicked() {
+            if ui
+                .add_sized(
+                    [ui.available_width(), 32.0],
+                    Button::new(text).selected(self.explorer.location == location).corner_radius(ui_colors::RADIUS_MARK).truncate(),
+                )
+                .clicked()
+            {
                 self.explorer.navigate(location);
                 ui.close_menu();
             }
@@ -173,7 +200,7 @@ impl StrataAppState {
             });
         }
         ui.separator();
-        ui.strong("폴더");
+        ui.label(egui::RichText::new("폴더").strong().color(ui_colors::ink_muted()));
         if ui.add_sized([ui.available_width(), 32.0], Button::new("폴더 직접 찾기").truncate()).clicked() {
             self.explorer.pick_folders();
             ui.close_menu();
@@ -181,7 +208,10 @@ impl StrataAppState {
         for path in self.explorer.pins.clone() {
             let title = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             let response = ui
-                .add_sized([ui.available_width(), 32.0], Button::new(title).selected(self.explorer.location == Location::Folder(path.clone())).truncate())
+                .add_sized(
+                    [ui.available_width(), 32.0],
+                    Button::new(title).selected(self.explorer.location == Location::Folder(path.clone())).corner_radius(ui_colors::RADIUS_MARK).truncate(),
+                )
                 .on_hover_text(path.display().to_string());
             if response.clicked() {
                 self.explorer.navigate(Location::Folder(path.clone()));

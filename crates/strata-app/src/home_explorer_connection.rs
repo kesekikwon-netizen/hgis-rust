@@ -1,7 +1,8 @@
 //! Keep connection actions in a compact menu, target/cpp-ref/src/app/KaHomeConnectionCard.cpp:66-72,123-207.
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::home_connection_model::{conn_rows, internet_label, InternetCheck, INTERNET_BUTTON_TIP};
-use eframe::egui::{self, Color32};
+use eframe::egui;
 
 impl StrataAppState {
     pub(super) fn render_explorer_connection(&mut self, ui: &mut egui::Ui) {
@@ -10,12 +11,12 @@ impl StrataAppState {
         }
         crate::gui_shell::native_menu_button(ui, "연결 상태", |ui| {
             ui.set_width(300.0);
-            ui.label("비밀값은 표시되지 않습니다");
+            ui.label(egui::RichText::new("비밀값은 표시되지 않습니다").color(ui_colors::ink_muted()));
             ui.separator();
             let net = internet_label(&self.home_map.internet);
             ui.horizontal(|ui| {
                 if let Some(ready) = net.dot {
-                    ui.colored_label(if ready { Color32::DARK_GREEN } else { Color32::DARK_RED }, "●");
+                    ui.colored_label(if ready { ui_colors::ok() } else { ui_colors::danger() }, "●");
                 }
                 let label = ui.label(net.text);
                 if let Some(tip) = net.tip {
@@ -29,10 +30,10 @@ impl StrataAppState {
                 ui.separator();
                 ui.horizontal(|ui| {
                     if row.missing_dot {
-                        ui.colored_label(Color32::from_rgb(185, 90, 57), "●");
+                        ui.colored_label(ui_colors::warn(), "●");
                     }
                     ui.strong(row.name).on_hover_text(row.name_tip);
-                    let state = ui.colored_label(if row.ready { Color32::DARK_GREEN } else { ui.visuals().text_color() }, row.state);
+                    let state = ui.colored_label(if row.ready { ui_colors::ok() } else { ui_colors::ink() }, row.state);
                     if let Some(tip) = row.state_tip {
                         state.on_hover_text(tip);
                     }

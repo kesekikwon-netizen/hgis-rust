@@ -3,9 +3,10 @@
 //! C++ `KaDrawingStudio.cpp:822-838`, `KaDrawingCoordCallout.cpp`,
 //! `KaDrawingSheetSet.cpp:135-160`.
 
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_drawing_frame::SheetFrame;
 
@@ -21,46 +22,78 @@ impl StrataAppState {
                 Pos2::new(rect.center().x - bar_w * 0.5, rect.top() + 8.0),
                 Vec2::new(bar_w, 30.0),
             );
-            p.rect_filled(bar_r, 7.0, Color32::from_rgba_unmultiplied(255, 253, 249, 244));
-            p.rect_stroke(
+            p.rect(
                 bar_r,
-                7.0,
-                Stroke::new(1.0, Color32::from_rgb(0xC5, 0xBF, 0xB2)),
-                egui::StrokeKind::Middle,
+                ui_colors::RADIUS_CARD,
+                ui_colors::surface(),
+                ui_colors::active_window_stroke(),
+                egui::StrokeKind::Inside,
             );
             p.text(
                 Pos2::new(bar_r.left() + 10.0, bar_r.center().y),
                 egui::Align2::LEFT_CENTER,
                 "지도 조정 중 — 드래그로 이동, 휠로 확대. 끝나면 「조정끝」.",
                 FontId::proportional(11.5),
-                Color32::from_rgb(28, 25, 23),
+                ui_colors::ink(),
             );
             let done_r = Rect::from_min_size(
                 Pos2::new(bar_r.right() - 62.0, bar_r.top() + 4.0),
                 Vec2::new(56.0, 22.0),
             );
-            if ui
+            let done_resp = ui
                 .interact(done_r, ui.id().with("drawing_adjust_done"), egui::Sense::click())
-                .on_hover_text("지도 조정을 끝냅니다.")
-                .clicked()
-            {
-                self.toggle_sheet_map_adjust();
-            }
+                .on_hover_text("지도 조정을 끝냅니다.");
+            let done_bg = if done_resp.is_pointer_button_down_on() {
+                ui_colors::gold_deep()
+            } else if done_resp.hovered() {
+                ui_colors::gold_hover()
+            } else {
+                ui_colors::gold_solid()
+            };
+            p.rect(
+                done_r,
+                ui_colors::RADIUS_MARK,
+                done_bg,
+                Stroke::new(1.0, ui_colors::gold_bright()),
+                egui::StrokeKind::Inside,
+            );
             p.text(
                 done_r.center(),
                 egui::Align2::CENTER_CENTER,
                 "조정끝",
                 FontId::proportional(11.0),
-                Color32::from_rgb(28, 25, 23),
+                ui_colors::gold_ink(),
             );
             // KaDrawingStudio.cpp:835, :838 — the bar's own 「레이어를 가운데」 (centerSurveyInMap).
             let centre_r = Rect::from_min_size(Pos2::new(done_r.left() - 104.0, done_r.top()), Vec2::new(98.0, 22.0));
-            if ui.interact(centre_r, ui.id().with("drawing_adjust_centre"), egui::Sense::click()).clicked() {
+            let centre_resp = ui.interact(centre_r, ui.id().with("drawing_adjust_centre"), egui::Sense::click());
+            let (centre_bg, centre_border, centre_ink) = if centre_resp.is_pointer_button_down_on() {
+                (ui_colors::gold_wash(), Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_bright())
+            } else if centre_resp.hovered() {
+                (ui_colors::hover(), Stroke::new(1.0, ui_colors::border_hover()), ui_colors::ink())
+            } else {
+                (ui_colors::tile(), Stroke::new(1.0, ui_colors::border_strong()), ui_colors::ink())
+            };
+            p.rect(
+                centre_r,
+                ui_colors::RADIUS_MARK,
+                centre_bg,
+                centre_border,
+                egui::StrokeKind::Inside,
+            );
+            p.text(
+                centre_r.center(),
+                egui::Align2::CENTER_CENTER,
+                "레이어를 가운데",
+                FontId::proportional(11.0),
+                centre_ink,
+            );
+            if done_resp.clicked() {
+                self.toggle_sheet_map_adjust();
+            }
+            if centre_resp.clicked() {
                 self.center_layer_in_sheet();
             }
-            p.rect_stroke(centre_r, 4.0, Stroke::new(1.0, Color32::from_rgb(0xC5, 0xBF, 0xB2)), egui::StrokeKind::Middle);
-            p.rect_stroke(done_r, 4.0, Stroke::new(1.0, Color32::from_rgb(0xC5, 0xBF, 0xB2)), egui::StrokeKind::Middle);
-            p.text(centre_r.center(), egui::Align2::CENTER_CENTER, "레이어를 가운데", FontId::proportional(11.0), Color32::from_rgb(28, 25, 23));
         }
 
         // KaDrawingCoordCallout.cpp — 좌표점: clicks while points are placed (gui_tab_drawing_coords.rs).

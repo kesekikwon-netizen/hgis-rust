@@ -1,9 +1,11 @@
 //! 도면 탭 오른쪽 패널(축척·용지·도면 정보) 뒷부분.
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Vec2};
 
-use crate::app_state::MainTab;
-use crate::app_state::StrataAppState;
+use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
+
+use super::gui_tab_drawing_right::{drawing_primary_gold_button, drawing_toggle_button};
 
 impl StrataAppState {
     /// 축척 프리셋·용지 크기·도면 정보 칸.
@@ -13,7 +15,9 @@ impl StrataAppState {
         let width = (ui.available_width() - 3.0 * (columns - 1) as f32) / columns as f32;
         egui::Grid::new("ka_drawing_scale_presets").num_columns(columns).spacing([3.0, 3.0]).show(ui, |ui| {
             for (index, value) in [20, 30, 50, 100, 200, 250, 300, 400, 500, 1000, 2000, 5000, 10000, 25000].into_iter().enumerate() {
-                let chip = egui::Button::new(egui::RichText::new(value.to_string()).size(10.0)).selected(value == self.drawing.sheet.scale_denominator);
+                let chip = egui::Button::new(egui::RichText::new(value.to_string()).size(10.0))
+                    .selected(value == self.drawing.sheet.scale_denominator)
+                    .corner_radius(ui_colors::RADIUS_MARK);
                 if ui.add_sized([width, 28.0], chip).clicked() {
                     self.pick_sheet_scale(value);
                 }
@@ -26,15 +30,10 @@ impl StrataAppState {
         ui.columns(3, |cols| {
             for (i, style) in strata_layout::sheet_composer::ScaleBarStyle::ALL.into_iter().enumerate() {
                 let sel = self.drawing.sheet.scale_bar_style == style;
-                let fill = if sel { Color32::from_rgb(228, 223, 210) } else { Color32::WHITE };
-                let stroke = if sel { Stroke::new(1.4, Color32::from_rgb(90, 88, 82)) } else { Stroke::new(1.0, Color32::from_rgb(195, 192, 182)) };
                 let b = egui::Button::new(egui::RichText::new(format!("{}\n{}", style.symbol_glyph(), style.label_ko())).size(11.0))
-                    .fill(fill)
-                    .stroke(stroke)
-                    .corner_radius(5.0)
                     .min_size(Vec2::new(cols[i].available_width(), 42.0));
                 // beginPlaceScaleBar (KaDrawingStudio.cpp:1629-1638).
-                if cols[i].add(b).clicked() {
+                if drawing_toggle_button(&mut cols[i], sel, None, b).clicked() {
                     self.drawing.sheet.scale_bar_style = style;
                     self.put_item_on_sheet(crate::tab_drawing::SheetItem::ScaleBar);
                 }
@@ -80,21 +79,22 @@ impl StrataAppState {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let room = (ui.available_width() - ui.spacing().item_spacing.x).max(0.0);
-            let pdf_btn = egui::Button::new(egui::RichText::new("PDF 내보내기").color(Color32::WHITE).strong().size(13.0))
-                .fill(Color32::from_rgb(181, 87, 58))
-                .corner_radius(6.0)
-                .min_size(Vec2::new(room * 0.64, 36.0));
+            let pdf_size = Vec2::new(room * 0.64, 36.0);
+            let pdf_btn = egui::Button::new(egui::RichText::new("PDF 내보내기").size(13.0))
+                .min_size(pdf_size);
             // KaDrawingStudio.cpp:929-932, 3819-3855 — the sheet as a picture at 300 DPI until the
             // vector PDF of R3 (docs/RUST_PLAN.md R3-임시).
-            if ui.add_sized([room * 0.64, 36.0], pdf_btn).on_hover_text("지금 용지를 PDF 파일로 저장합니다").clicked() {
+            if drawing_primary_gold_button(ui, Some(pdf_size), pdf_btn)
+                .on_hover_text("지금 용지를 PDF 파일로 저장합니다")
+                .clicked()
+            {
                 self.export_sheet_pdf();
             }
-            let prt_btn = egui::Button::new(egui::RichText::new("인쇄").size(12.5).strong())
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.0, Color32::from_rgb(185, 182, 172)))
-                .corner_radius(6.0)
-                .min_size(Vec2::new(room * 0.36, 36.0));
-            if ui.add_sized([room * 0.36, 36.0], prt_btn).clicked() {
+            let prt_size = Vec2::new(room * 0.36, 36.0);
+            let prt_btn = egui::Button::new(egui::RichText::new("인쇄").size(12.5))
+                .corner_radius(ui_colors::RADIUS_CTRL)
+                .min_size(prt_size);
+            if ui.add_sized(prt_size, prt_btn).clicked() {
                 self.open_studio_tab(MainTab::Print);
             }
         });

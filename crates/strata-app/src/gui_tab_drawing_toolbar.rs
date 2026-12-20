@@ -4,15 +4,16 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_drawing_frame::SheetFrame;
 
-fn paint_sheet_icon(p: &egui::Painter, i: usize, ic_c: Pos2, col: Color32, boost: f32) {
-    let w = |base: f32| Stroke::new(base + boost, col);
+fn paint_sheet_icon(p: &egui::Painter, i: usize, ic_c: Pos2, col: Color32) {
+    let w = |base: f32| Stroke::new(base, col);
     match i {
         0 => {
             p.circle_stroke(ic_c, 4.5, w(1.4));
-            p.circle_filled(ic_c, 1.5 + boost * 0.3, col);
+            p.circle_filled(ic_c, 1.5, col);
         }
         1 => {
             p.circle_stroke(ic_c, 5.0, w(1.3));
@@ -22,7 +23,7 @@ fn paint_sheet_icon(p: &egui::Painter, i: usize, ic_c: Pos2, col: Color32, boost
         2 => {
             let r = Rect::from_center_size(ic_c, Vec2::new(11.0, 9.0));
             p.rect_stroke(r, 1.5, w(1.3), egui::StrokeKind::Inside);
-            p.circle_filled(ic_c, 1.8 + boost * 0.3, col);
+            p.circle_filled(ic_c, 1.8, col);
         }
         3 => {
             let r = Rect::from_center_size(ic_c, Vec2::new(11.0, 9.0));
@@ -85,21 +86,21 @@ impl StrataAppState {
             let pressed = cell_resp.is_pointer_button_down_on();
             if active || hovered || pressed {
                 let frame_r = cell_r.shrink2(Vec2::new(2.0, 1.0));
-                let fill = if active {
-                    Color32::from_rgba_unmultiplied(235, 226, 214, 240)
+                let (fill, stroke) = if active {
+                    let bg = if pressed {
+                        ui_colors::gold_deep()
+                    } else if hovered {
+                        ui_colors::gold_hover()
+                    } else {
+                        ui_colors::gold_solid()
+                    };
+                    (bg, Stroke::new(1.5, ui_colors::gold_bright()))
                 } else if pressed {
-                    Color32::from_rgba_unmultiplied(230, 227, 218, 240)
+                    (ui_colors::gold_wash(), Stroke::new(1.0, ui_colors::gold_bright()))
                 } else {
-                    Color32::from_rgba_unmultiplied(250, 249, 245, 236)
+                    (ui_colors::tile(), Stroke::new(1.0, ui_colors::border_strong()))
                 };
-                let border = if active {
-                    Color32::from_rgb(181, 87, 58)
-                } else {
-                    Color32::from_rgb(176, 172, 162)
-                };
-                p.rect_filled(frame_r.translate(Vec2::new(0.0, 1.5)), 6.0, Color32::from_black_alpha(20));
-                p.rect_filled(frame_r, 6.0, fill);
-                p.rect_stroke(frame_r, 6.0, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+                p.rect(frame_r, ui_colors::RADIUS_CTRL, fill, stroke, egui::StrokeKind::Inside);
             }
 
             let lift_dy = if (hovered || active) && !pressed {
@@ -110,15 +111,17 @@ impl StrataAppState {
                 -0.3
             };
             let ic_base = Pos2::new(cell_r.center().x, cell_r.top() + bar_h_px * 0.30);
-            let ic_col = Color32::from_rgb(55, 54, 50);
-            paint_sheet_icon(
-                &p,
-                i,
-                ic_base + Vec2::new(0.0, 1.5),
-                Color32::from_rgba_unmultiplied(30, 28, 24, 34),
-                0.6,
-            );
-            paint_sheet_icon(&p, i, ic_base + Vec2::new(0.0, lift_dy), ic_col, 0.0);
+            // Both icon and label sit inside `frame_r`, so active gold tiles use dark `gold_ink()` (WCAG AAA 8.44:1).
+            let ic_col = if active {
+                ui_colors::gold_ink()
+            } else if pressed {
+                ui_colors::gold_bright()
+            } else if hovered {
+                ui_colors::ink()
+            } else {
+                ui_colors::glyph_idle()
+            };
+            paint_sheet_icon(&p, i, ic_base + Vec2::new(0.0, lift_dy), ic_col);
             p.text(
                 Pos2::new(cell_r.center().x, cell_r.bottom() - bar_h_px * 0.24),
                 egui::Align2::CENTER_CENTER,
