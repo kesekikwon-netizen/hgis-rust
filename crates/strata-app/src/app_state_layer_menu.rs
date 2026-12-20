@@ -4,7 +4,13 @@
 //! C++ 은 이 동작들 뒤에 프로젝트를 고친 것으로 표시한다(refreshViews → setDirty) — 「 *」.
 
 use crate::app_state::StrataAppState;
-use crate::survey_style::{managed_rule, LabelRule};
+use crate::layer_menu_model::MenuGeom;
+use crate::real_survey::LabelView;
+use crate::ref_vector::data::LabelLook;
+use crate::survey_area_setup::is_survey_area_key;
+use crate::survey_style::{
+    label_ink, managed_rule, LabelRule, LABEL_HALO_MM, LABEL_HALO_RGBA, LABEL_SIZE_PT,
+};
 
 /// 면적 식(managedArea) — 면적만·이름+면적.
 fn is_managed_area(rule: &LabelRule) -> bool {
@@ -60,14 +66,135 @@ impl StrataAppState {
         true
     }
 
-    /// 글자 크기(setLabelFontSize).
-    pub(crate) fn layer_label_size(&mut self, key: &str, pt: f64) -> bool {
-        if !(pt.is_finite() && pt > 0.0) {
+    fn mark_label_dirty(&mut self, changed: bool) -> bool {
+        if changed {
+            self.is_dirty = true;
+        }
+        changed
+    }
+
+    fn edit_ref_label(&mut self, key: &str, f: impl FnOnce(&mut LabelLook) -> bool) -> Option<bool> {
+        let mut ll = self.ref_vectors.spec_of(key).and_then(|s| s.label)?;
+        if !f(&mut ll) {
+            return Some(false);
+        }
+        self.ref_vectors.set_label(key, Some(ll));
+        Some(self.mark_label_dirty(true))
+    }
+
+    fn has_styled_survey_label(&self, key: &str) -> bool {
+        self.layer_menu_input(key).is_some_and(|i| i.vector && i.has_labeling)
+    }
+
+    /// Toggles a layer's labels (`LayerLabelControls::setVisible`, `LayerLabelControls.cpp:152-173`).
+    pub(crate) fn layer_label_set_visible(&mut self, key: &str, name: &str, on: bool) -> bool {
+        let Some(input) = self.layer_menu_input(key) else {
+            return false;
+        };
+        if !input.label.supported || input.labels_visible == on {
             return false;
         }
-        self.home_map.real_survey.label_views.entry(key.to_owned()).or_default().size_tenths = Some((pt * 10.0).round() as u16);
-        self.is_dirty = true;
-        true
+        if on && !input.has_labeling {
+            let rule = if is_survey_area_key(key) && input.geom == Some(MenuGeom::Polygon) {
+                LabelRule::Area2
+            } else if !input.label.field.is_empty() {
+                LabelRule::Field(input.label.field)
+            } else {
+                return false;
+            };
+            self.home_map.real_survey.label_views.entry(key.to_owned()).or_default().rule =
+                Some(rule);
+        }
+        self.home_map.real_survey.label_visible.insert(name.to_owned(), on);
+        self.mark_label_dirty(true)
+    }
+
+    /// 글자 크기(setLabelFontSize) — context menu and `표시 설정` share clamping (`1.0..=72.0` pt) & guards.
+    pub(crate) fn layer_label_size(&mut self, key: &str, pt: f64) -> bool {
+        self.layer_label_set_size(key, pt)
+    }
+
+    /// Sets per-layer label font size in `1.0..=72.0` pt (`LayerOps::setLabelFontSize`, `LabelOps.cpp:130-150`).
+    pub(crate) fn layer_label_set_size(&mut self, key: &str, pt: f64) -> bool {
+        let Some(tenths) = LabelView::size_tenths_from_pt(pt) else {
+            return false;
+        };
+        if let Some(res) = self.edit_ref_label(key, |ll| {
+            if LabelView::size_tenths_from_pt(f64::from(ll.size_pt)) == Some(tenths) {
+                return false;
+            }
+            ll.size_pt = f32::from(tenths) / 10.0;
+            true
+        }) {
+            return res;
+        }
+        if !self.has_styled_survey_label(key) {
+            return false;
+        }
+        let changed = LabelView::set_size_pt(
+            &mut self.home_map.real_survey.label_views,
+            key,
+            pt,
+            f64::from(LABEL_SIZE_PT),
+        );
+        self.mark_label_dirty(changed)
+    }
+
+    /// Sets per-layer label ink color (`LayerOps::setLabelColor`, `LabelOps.cpp:167-175`).
+    pub(crate) fn layer_label_set_color(&mut self, key: &str, rgb: [u8; 3]) -> bool {
+        if let Some(res) = self.edit_ref_label(key, |ll| {
+            if ll.ink == rgb {
+                return false;
+            }
+            ll.ink = rgb;
+            true
+        }) {
+            return res;
+        }
+        if !self.has_styled_survey_label(key) {
+            return false;
+        }
+        let default_rgb = label_ink(&self.effective_label_rule(key).unwrap_or(LabelRule::None));
+        let changed = LabelView::set_color_rgb(
+            &mut self.home_map.real_survey.label_views,
+            key,
+            rgb,
+            default_rgb,
+        );
+        self.mark_label_dirty(changed)
+    }
+
+    /// Sets per-layer white halo toggle (`LayerOps::setLabelHalo`, `LabelOps.cpp:181-190`).
+    /// For reference vectors, toggling OFF negates positive `halo_mm` so toggling ON restores the
+    /// layer's original width (e.g. GEOLOGY 0.6 mm, SOIL/RIVER 0.7 mm) losslessly.
+    pub(crate) fn layer_label_set_halo(&mut self, key: &str, on: bool) -> bool {
+        if let Some(res) = self.edit_ref_label(key, |ll| {
+            if (ll.halo_mm > 0.0 && ll.halo[3] > 0) == on {
+                return false;
+            }
+            if on {
+                ll.halo_mm = if ll.halo_mm < 0.0 {
+                    -ll.halo_mm
+                } else if ll.halo_mm > 0.0 {
+                    ll.halo_mm
+                } else {
+                    LABEL_HALO_MM
+                };
+                if ll.halo[3] == 0 {
+                    ll.halo = LABEL_HALO_RGBA;
+                }
+            } else {
+                ll.halo_mm = -ll.halo_mm.abs();
+            }
+            true
+        }) {
+            return res;
+        }
+        if !self.has_styled_survey_label(key) {
+            return false;
+        }
+        let changed = LabelView::set_halo(&mut self.home_map.real_survey.label_views, key, on);
+        self.mark_label_dirty(changed)
     }
 
     /// 투명도(applyLayerOpacity) — 지도에서만, 그 레이어만.

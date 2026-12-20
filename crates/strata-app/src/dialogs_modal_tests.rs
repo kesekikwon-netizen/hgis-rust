@@ -155,24 +155,16 @@ fn test_d8_new_survey_longitude_ruler_and_layer_display_settings() {
     assert_eq!(KA_LABEL_INKS[0].1, (31, 35, 40));
     assert_eq!(KA_LABEL_INKS[1].1, (255, 255, 255));
 
-    // layer display settings start closed with the C++ defaults
-    let mut hm = crate::tabs_home_map::HomeMapTabState::default();
-    assert!(!hm.layer_display_settings_open);
-    assert_eq!(hm.layer_label_field_idx, 0);
-    assert!(!hm.layer_label_with_area);
-    assert_eq!(hm.layer_label_size_pt, 9);
-    assert_eq!(hm.layer_label_ink_idx, 0);
-    assert!(hm.layer_label_buffer_halo);
-
-    // toggling works and the pt range is the C++ 6..=24
-    hm.layer_display_settings_open = true;
-    assert!(hm.layer_display_settings_open);
-    hm.layer_label_size_pt = 6;
-    assert_eq!(hm.layer_label_size_pt.clamp(6, 24), 6);
-    hm.layer_label_size_pt = 40;
-    assert_eq!(hm.layer_label_size_pt.clamp(6, 24), 24);
-    hm.layer_label_ink_idx = 5;
-    assert!(hm.layer_label_ink_idx < KA_LABEL_INKS.len());
+    // Per-layer LabelView defaults and 1.0..=72.0 pt (10..=720 tenths) clamping
+    use crate::real_survey::{LabelView, MAX_LABEL_SIZE_TENTHS, MIN_LABEL_SIZE_TENTHS};
+    let view = LabelView::default();
+    assert!(view.rule.is_none() && view.size_tenths.is_none());
+    assert!(view.color_rgb.is_none() && view.halo.is_none());
+    assert_eq!(view.size_pt(8.0), 8.0);
+    assert_eq!(LabelView::size_tenths_from_pt(0.5), Some(MIN_LABEL_SIZE_TENTHS));
+    assert_eq!(LabelView::size_tenths_from_pt(9.5), Some(95));
+    assert_eq!(LabelView::size_tenths_from_pt(99.0), Some(MAX_LABEL_SIZE_TENTHS));
+    assert_eq!(LabelView::size_tenths_from_pt(f64::NAN), None);
 }
 
 // D7 KaClosePrompt.cpp:12-46 — Korean object particle + close prompt text

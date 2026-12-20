@@ -1,91 +1,129 @@
-//! 레이어 카드의 「표시 설정」 접이식 부분과 하단 파일함 카드.
+//! 레이어 카드의 「표시 설정」 접이식 부분(`KaLayerInformationPanel.cpp`, `LayerLabelControls.cpp`)과 하단 파일함 카드.
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::layer_menu_label::field_title;
 
 use super::gui_layer_panel_consts::{
     FILE_BTN_DESK_TIP, FILE_BTN_DOCS_TIP, FILE_BTN_DOWN_TIP, FILE_BTN_PC_TIP, FILE_BTN_PICK_TIP,
-    FILE_BTN_UP_TIP, FILE_LIST_TIP, KA_LABEL_INKS, UX_FILE_DRAWER_HEIGHT,
+    FILE_BTN_UP_TIP, FILE_LIST_TIP, UX_FILE_DRAWER_HEIGHT,
 };
 
+#[path = "gui_layer_panel_label_state.rs"]
+mod label_state;
+
+const DISPLAY_OPEN_ID: &str = "ka_layer_display_settings_open";
+
+pub(crate) fn is_display_settings_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(DISPLAY_OPEN_ID))).unwrap_or(false)
+}
+
+pub(crate) fn set_display_settings_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(DISPLAY_OPEN_ID), open));
+}
+
 impl StrataAppState {
-    /// KaLayerInformationPanel.cpp:54-132 - 「표시 설정」 접이식 머리글과 내용.
+    /// `KaLayerInformationPanel.cpp:42-190` — 「표시 설정」 접이식 머리글과 내용.
     pub(crate) fn paint_layer_display_settings(&mut self, ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        // KaLayerInformationPanel.cpp:54,132 — clickable collapsible header
-        let open = self.home_map.layer_display_settings_open;
+        let open = is_display_settings_open(ui.ctx());
         let header = if open { "▼ 표시 설정" } else { "▶ 표시 설정" };
-        let resp = ui.add(
-            egui::Label::new(
-                egui::RichText::new(header)
-                    .size(11.5)
-                    .color(Color32::from_rgb(80, 79, 74)),
-            )
-            .sense(egui::Sense::click()),
+        let header_color = ui.visuals().text_color();
+        let toggle = ui.add(
+            egui::Label::new(RichText::new(header).size(11.5).color(header_color))
+                .sense(egui::Sense::click()),
         );
-        if resp.clicked() {
-            self.home_map.layer_display_settings_open = !open;
+        if toggle.clicked() {
+            set_display_settings_open(ui.ctx(), !open);
         }
-        if self.home_map.layer_display_settings_open {
-            ui.add_space(2.0);
-            // KaLayerInformationPanel.cpp:62-97 compact form
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("내용").size(11.0));
-                const FIELDS: [&str; 3] = ["이름 (name)", "지번 (jibun)", "번호 (id)"];
-                let idx = self.home_map.layer_label_field_idx.min(2);
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(format!("{}  ▼", FIELDS[idx]))
-                                .size(11.0),
-                        )
-                        .min_size(Vec2::new(96.0, 20.0)),
-                    )
-                    .clicked()
-                {
-                    self.home_map.layer_label_field_idx = (idx + 1) % 3;
+        if !is_display_settings_open(ui.ctx()) {
+            return;
+        }
+        let card = self.layer_label_card_state();
+        let scroll_h = (ui.available_height() - 4.0).clamp(40.0, 170.0);
+        let weak_color = ui.visuals().weak_text_color();
+        let border_color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+        egui::ScrollArea::vertical()
+            .id_salt("ka_layer_display_settings_scroll")
+            .max_height(scroll_h)
+            .show(ui, |ui| {
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(RichText::new(&card.title).size(11.0).strong()).wrap());
+                let mut on = card.toggle_checked;
+                let cb = egui::Checkbox::new(&mut on, RichText::new(&card.toggle_label).size(11.0));
+                if ui.add_enabled(card.toggle_enabled, cb).changed() {
+                    if let Some(key) = card.key.as_deref() {
+                        if card.is_sheet_numbers {
+                            self.toggle_sheet_numbers(&card.name);
+                            self.is_dirty = true;
+                        } else {
+                            self.layer_label_set_visible(key, &card.name, on);
+                        }
+                    }
                 }
-                ui.checkbox(
-                    &mut self.home_map.layer_label_with_area,
-                    egui::RichText::new("면적(㎡) 함께 표시").size(11.0),
-                );
+                if !card.reason.is_empty() {
+                    ui.add(
+                        egui::Label::new(RichText::new(&card.reason).size(10.5).color(weak_color))
+                            .wrap(),
+                    );
+                }
+                let Some(key) = card.key.as_deref() else { return };
+                ui.push_id(key, |ui| {
+                    if card.field_editable {
+                        self.paint_label_field_row(ui, key, &card);
+                    }
+                    if card.area_editable {
+                        let mut area = card.show_area;
+                        let cb = egui::Checkbox::new(
+                            &mut area,
+                            RichText::new("면적(㎡) 함께 표시").size(11.0),
+                        );
+                        if ui.add_enabled(card.layer_visible, cb).changed() {
+                            self.layer_label_area(key);
+                        }
+                    }
+                    if card.styled {
+                        self.paint_label_style_rows(ui, key, &card, border_color);
+                    }
+                });
             });
+    }
+
+    fn paint_label_field_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        key: &str,
+        card: &label_state::LabelCardState,
+    ) {
+        let placeholder = if card.needs_field { "표시할 내용 선택…" } else { "현재 설정 유지" };
+        let shown = if card.active_field.is_empty() {
+            placeholder.to_owned()
+        } else {
+            field_title(&card.active_field)
+        };
+        let mut picked = None;
+        ui.add_enabled_ui(card.layer_visible, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("크기").size(11.0));
-                ui.add(
-                    egui::DragValue::new(&mut self.home_map.layer_label_size_pt)
-                        .range(6..=24)
-                        .speed(0.2)
-                        .suffix(" pt"),
-                );
-                ui.label(egui::RichText::new("글자 색").size(11.0));
-                let ink_idx = self.home_map.layer_label_ink_idx.min(5);
-                let (ink_name, ink_rgb) = KA_LABEL_INKS[ink_idx];
-                let mut btn = egui::Button::new(
-                    egui::RichText::new(format!("{ink_name}  ▼")).size(11.0),
-                )
-                .min_size(Vec2::new(96.0, 20.0));
-                if ink_idx != 0 {
-                    btn = btn.fill(Color32::from_rgb(ink_rgb.0, ink_rgb.1, ink_rgb.2));
-                }
-                if ui.add(btn).clicked() {
-                    self.home_map.layer_label_ink_idx = (ink_idx + 1) % 6;
-                }
-                let swatch = ui
-                    .allocate_exact_size(Vec2::new(14.0, 12.0), egui::Sense::hover());
-                ui.painter().rect_filled(
-                    swatch.0,
-                    2.0,
-                    Color32::from_rgb(ink_rgb.0, ink_rgb.1, ink_rgb.2),
-                );
+                ui.label(RichText::new("내용").size(11.0));
+                egui::ComboBox::from_id_salt("ka_layer_label_field")
+                    .width(160.0)
+                    .selected_text(RichText::new(shown).size(11.0))
+                    .show_ui(ui, |ui| {
+                        let _ = ui.selectable_label(card.active_field.is_empty(), placeholder);
+                        for f in &card.fields {
+                            if ui.selectable_label(*f == card.active_field, field_title(f)).clicked()
+                            {
+                                picked = Some(f.clone());
+                            }
+                        }
+                    });
             });
-            ui.checkbox(
-                &mut self.home_map.layer_label_buffer_halo,
-                egui::RichText::new("흰 테두리 (위성·지적 위에서 읽기)").size(11.0),
-            );
+        });
+        if let Some(field) = picked {
+            self.layer_label_field(key, &field);
         }
     }
 
@@ -218,3 +256,11 @@ impl StrataAppState {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "gui_layer_panel_card_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "gui_layer_panel_card_tests_b.rs"]
+mod tests_b;

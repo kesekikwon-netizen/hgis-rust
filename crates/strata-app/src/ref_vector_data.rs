@@ -68,6 +68,7 @@ pub(crate) struct LabelLook {
     pub(crate) size_pt: f32,
     pub(crate) ink: [u8; 3],
     /// The white edge around the letters: its width and colour.
+    /// Negative `halo_mm` means halo disabled while preserving the layer's original width for re-enabling.
     pub(crate) halo_mm: f32,
     pub(crate) halo: [u8; 4],
     pub(crate) bold: bool,

@@ -120,24 +120,57 @@ pub(crate) fn label_bounds(origin: Pos2, size: Vec2, angle: f32) -> Rect {
 /// 고른 자리에 흰 테(`LabelOps.cpp:40-43` buffer 0.8 mm)를 먼저, 그 위에 글을 그린다.
 /// 8방향 경량 헤일로(8 + 본문 1 = 9 draw)와 뷰포트 클립 컬링으로 오버드로우를 줄인다.
 pub(crate) fn paint_placed_labels(p: &Painter, draws: &[LabelDraw], chosen: &[Option<usize>], halo: f32, halo_color: Color32) {
+    paint_labels_inner(p, draws, chosen, None, halo, halo_color);
+}
+
+/// Same as `paint_placed_labels`, honoring per-label halo toggles (`LabelOps::setLabelHalo`, `LabelOps.cpp:181-190`).
+pub(crate) fn paint_placed_labels_with_halos(
+    p: &Painter,
+    draws: &[LabelDraw],
+    chosen: &[Option<usize>],
+    draw_halos: &[bool],
+    halo: f32,
+    halo_color: Color32,
+) {
+    paint_labels_inner(p, draws, chosen, Some(draw_halos), halo, halo_color);
+}
+
+fn paint_labels_inner(
+    p: &Painter,
+    draws: &[LabelDraw],
+    chosen: &[Option<usize>],
+    draw_halos: Option<&[bool]>,
+    halo: f32,
+    halo_color: Color32,
+) {
     let offsets: [Vec2; 8] = std::array::from_fn(|i| {
         let a = std::f32::consts::TAU * (i as f32) / 8.0;
         Vec2::new(a.cos() * halo, a.sin() * halo)
     });
     let clip = p.clip_rect().expand(halo.max(0.0));
-    for (d, c) in draws.iter().zip(chosen) {
+    let mut visible: Vec<(usize, Pos2)> = Vec::new();
+    for (idx, (d, c)) in draws.iter().zip(chosen).enumerate() {
         let Some(ci) = c else { continue };
         let Some(origin) = d.origins.get(*ci) else { continue };
-        let bounds = label_bounds(*origin, d.galley.rect.size(), d.angle);
-        if !clip.intersects(bounds) {
+        if !clip.intersects(label_bounds(*origin, d.galley.rect.size(), d.angle)) {
             continue;
         }
-        let pos = *origin - rotate(d.galley.rect.min.to_vec2(), d.angle);
-        if halo > 0.0 {
+        visible.push((idx, *origin - rotate(d.galley.rect.min.to_vec2(), d.angle)));
+    }
+    // Two passes: paint every halo under every body ink shape so adjacent halos never clip ink.
+    if halo > 0.0 {
+        for &(idx, pos) in &visible {
+            if !draw_halos.and_then(|hs| hs.get(idx).copied()).unwrap_or(true) {
+                continue;
+            }
+            let d = &draws[idx];
             for off in offsets {
                 p.add(TextShape::new(pos + off, Arc::clone(&d.galley), halo_color).with_override_text_color(halo_color).with_angle(d.angle));
             }
         }
+    }
+    for &(idx, pos) in &visible {
+        let d = &draws[idx];
         p.add(TextShape::new(pos, Arc::clone(&d.galley), d.ink).with_override_text_color(d.ink).with_angle(d.angle));
     }
 }

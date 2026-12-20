@@ -100,10 +100,68 @@ pub fn ring_perimeter_m(ring: &[[f64; 2]]) -> f64 {
     p
 }
 
-/// 레이어 메뉴 「라벨·명칭 속성」이 바꾼 것(C++ 은 그 레이어의 라벨 설정·ka_hgis/label_font_size).
+/// `KaLayerInformationPanel.cpp:74` (`m_size->setRange(1., 72.); m_size->setDecimals(1);`).
+pub(crate) const MIN_LABEL_SIZE_PT: f64 = 1.0;
+pub(crate) const MAX_LABEL_SIZE_PT: f64 = 72.0;
+pub(crate) const MIN_LABEL_SIZE_TENTHS: u16 = 10;
+pub(crate) const MAX_LABEL_SIZE_TENTHS: u16 = 720;
+
+/// 레이어 메뉴 「라벨·명칭 속성」과 「표시 설정」이 바꾼 것
+/// (C++ `LabelOps.cpp` `ka_hgis/label_font_size`·`label_color`·`label_halo`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct LabelView {
     pub(crate) rule: Option<crate::survey_style::LabelRule>,
-    /// pt 의 10배(3–14 pt, 해시·비교가 되게).
+    /// Tenths of a point in `10..=720` (`1.0..=72.0` pt, exact for Eq/Hash).
     pub(crate) size_tenths: Option<u16>,
+    /// Optional per-layer label ink RGB (`LayerOps::setLabelColor`, `LabelOps.cpp:167-175`).
+    pub(crate) color_rgb: Option<[u8; 3]>,
+    /// Optional per-layer white halo toggle (`LayerOps::setLabelHalo`, `LabelOps.cpp:181-190`).
+    pub(crate) halo: Option<bool>,
+}
+
+impl LabelView {
+    /// Converts `pt` (`f64`) into clamped tenths `10..=720` (`1.0..=72.0` pt), rejecting non-finite or `<= 0`.
+    pub(crate) fn size_tenths_from_pt(pt: f64) -> Option<u16> {
+        if !pt.is_finite() || pt <= 0.0 {
+            return None;
+        }
+        let tenths = (pt.clamp(MIN_LABEL_SIZE_PT, MAX_LABEL_SIZE_PT) * 10.0).round() as u16;
+        Some(tenths.clamp(MIN_LABEL_SIZE_TENTHS, MAX_LABEL_SIZE_TENTHS))
+    }
+
+    /// Returns the stored label size in pt clamped to `1.0..=72.0`, or `default_pt` when unset.
+    pub(crate) fn size_pt(&self, default_pt: f64) -> f64 {
+        self.size_tenths.map_or(default_pt, |t| {
+            f64::from(t.clamp(MIN_LABEL_SIZE_TENTHS, MAX_LABEL_SIZE_TENTHS)) / 10.0
+        })
+    }
+
+    /// Updates `views[key].size_tenths` from `pt` (`1.0..=72.0`), returning `true` only when changed.
+    pub(crate) fn set_size_pt(views: &mut BTreeMap<String, Self>, key: &str, pt: f64, default_pt: f64) -> bool {
+        let Some(tenths) = Self::size_tenths_from_pt(pt) else { return false };
+        let cur = views.get(key).and_then(|v| v.size_tenths).or_else(|| Self::size_tenths_from_pt(default_pt));
+        if cur == Some(tenths) {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().size_tenths = Some(tenths);
+        true
+    }
+
+    /// Updates `views[key].color_rgb`, returning `true` only when changed from current or `default_rgb`.
+    pub(crate) fn set_color_rgb(views: &mut BTreeMap<String, Self>, key: &str, rgb: [u8; 3], default_rgb: [u8; 3]) -> bool {
+        if views.get(key).and_then(|v| v.color_rgb).unwrap_or(default_rgb) == rgb {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().color_rgb = Some(rgb);
+        true
+    }
+
+    /// Updates `views[key].halo`, returning `true` only when changed from current (default `true`).
+    pub(crate) fn set_halo(views: &mut BTreeMap<String, Self>, key: &str, on: bool) -> bool {
+        if views.get(key).and_then(|v| v.halo).unwrap_or(true) == on {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().halo = Some(on);
+        true
+    }
 }

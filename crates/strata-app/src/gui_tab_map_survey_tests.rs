@@ -60,9 +60,17 @@ fn cached_layers_reuses_arc_until_revision_or_label_view_changes() {
     assert!(!Arc::ptr_eq(&after_add, &after_undo), "undo must invalidate cache");
     assert_eq!(after_undo.1[0].features.len(), 1);
 
-    views.insert("feature_poly".to_owned(), crate::real_survey::LabelView { rule: None, size_tenths: Some(110) });
-    let after_view = cached_layers(&ctx, &tables, CrsCode::Epsg5186, &views);
-    assert!(!Arc::ptr_eq(&after_undo, &after_view), "label_view change must invalidate cache");
+    views.insert("feature_poly".to_owned(), crate::real_survey::LabelView {
+        rule: None, size_tenths: Some(110), color_rgb: Some([153, 27, 27]), halo: Some(false),
+    });
+    let after_style = cached_layers(&ctx, &tables, CrsCode::Epsg5186, &views);
+    assert!(Arc::ptr_eq(&after_undo, &after_style), "size/color/halo edits must reuse cached Arc");
+
+    views.insert("feature_poly".to_owned(), crate::real_survey::LabelView {
+        rule: Some(crate::survey_style::LabelRule::Field("kind".to_owned())), size_tenths: Some(110), ..Default::default()
+    });
+    let after_rule = cached_layers(&ctx, &tables, CrsCode::Epsg5186, &views);
+    assert!(!Arc::ptr_eq(&after_style, &after_rule), "label rule change must invalidate cache");
 }
 
 fn is_beveled_closed_outline(shape: &Shape) -> bool {
@@ -224,4 +232,67 @@ fn local_earcut_preserves_large_epsg5186_precision_and_shares_fill_and_hatch_mes
     for (a, b) in meshes[0].vertices.iter().zip(&meshes[1].vertices) {
         assert!((a.pos - b.pos).length() < 1e-5, "fill and hatch vertices must match: {:?} vs {:?}", a.pos, b.pos);
     }
+}
+
+#[test]
+fn per_layer_label_view_color_and_halo_render_independently() {
+    use eframe::egui::Color32;
+    let mut app = StrataAppState::new_startup();
+    app.work_crs = WorkCrs::Epsg5186;
+    app.left_layers.ensure_domain_layer(DomainLayerKey::FeaturePoly);
+    app.left_layers.ensure_domain_layer(DomainLayerKey::SurveyArea);
+
+    let mut fp = poly_table(&[("POLYGON ((200000 500000, 200020 500000, 200020 500020, 200000 500020, 200000 500000))", "주거지")]);
+    fp.columns.push(("feature_no".to_owned(), "TEXT".to_owned()));
+    fp.layer.features[0].attributes.insert("feature_no".to_owned(), "1호".to_owned());
+    app.survey_tables.push(fp);
+    let mut sa_buf = LayerEditBuffer::new(DomainLayerKey::SurveyArea);
+    sa_buf.add_unsaved_feature("POLYGON ((200060 500000, 200080 500000, 200080 500020, 200060 500020, 200060 500000))".to_owned(), BTreeMap::new());
+    let sa_base = sa_buf.features.to_vec();
+    app.survey_tables.push(SurveyFileTable { table: "survey_area".to_owned(), srs_id: 5186, geometry_type: "POLYGON".to_owned(), columns: vec![("survey_name".to_owned(), "TEXT".to_owned())], layer: sa_buf, baseline: sa_base });
+    for name in ["유구_면", "조사구역"] {
+        app.home_map.real_survey.layer_visible.insert(name.to_owned(), true);
+        app.home_map.real_survey.label_visible.insert(name.to_owned(), true);
+    }
+    let red = [153_u8, 27, 27];
+    app.home_map.real_survey.label_views.insert("feature_poly".to_owned(), crate::real_survey::LabelView {
+        rule: Some(crate::survey_style::LabelRule::Field("feature_no".to_owned())), size_tenths: Some(140), color_rgb: Some(red), halo: Some(false),
+    });
+
+    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 300.0));
+    let vp = ViewportTransform::new([200_040.0, 500_010.0], 0.25, [600.0, 300.0]);
+    let run = |app: &StrataAppState| -> Vec<(String, Option<Color32>, f32)> {
+        let ctx = egui::Context::default();
+        let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0));
+        });
+        out.shapes.into_iter().filter_map(|s| match s.shape {
+            Shape::Text(t) => Some((t.galley.text().to_owned(), t.override_text_color, t.galley.job.sections[0].format.font_id.size)),
+            _ => None,
+        }).collect()
+    };
+
+    let shapes = run(&app);
+    let fp_shapes: Vec<_> = shapes.iter().filter(|(t, ..)| t == "1호").collect();
+    let sa_shapes: Vec<_> = shapes.iter().filter(|(t, ..)| t == "400.00 ㎡").collect();
+    assert_eq!(fp_shapes.len(), 1, "halo=false must emit only 1 body TextShape, got {fp_shapes:?}");
+    assert_eq!(fp_shapes[0].1, Some(Color32::from_rgb(red[0], red[1], red[2])));
+    assert!((fp_shapes[0].2 - crate::survey_style::label_font_size_points(14.0)).abs() < 0.01);
+    assert_eq!(sa_shapes.len(), 9, "default survey_area must emit 8 halo + 1 body shapes");
+    let sa_body = sa_shapes.last().expect("survey_area body shape");
+    assert_eq!(sa_body.1, Some(Color32::from_rgb(15, 23, 42)));
+    assert!((sa_body.2 - crate::survey_style::label_font_size_points(8.0)).abs() < 0.01);
+
+    let view = app.home_map.real_survey.label_views.get_mut("feature_poly").expect("feature_poly label view");
+    (view.halo, view.size_tenths) = (Some(true), Some(200));
+    let shapes_on = run(&app);
+    let fp_on: Vec<_> = shapes_on.iter().filter(|(t, ..)| t == "1호").collect();
+    assert_eq!(fp_on.len(), 9, "halo=true must emit 8 halo + 1 red body shape");
+    let fp_body = fp_on.last().expect("feature_poly body shape");
+    assert_eq!(fp_body.1, Some(Color32::from_rgb(red[0], red[1], red[2])));
+    assert!((fp_body.2 - crate::survey_style::label_font_size_points(20.0)).abs() < 0.01);
+    let halo_col = Some(super::rgba(crate::survey_style::LABEL_HALO_RGBA));
+    let last_halo = shapes_on.iter().rposition(|(_, c, _)| *c == halo_col).expect("halo shapes");
+    let first_body = shapes_on.iter().position(|(_, c, _)| *c != halo_col).expect("body shapes");
+    assert!(last_halo < first_body, "all halos must render before all body ink shapes");
 }

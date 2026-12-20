@@ -84,8 +84,13 @@ impl StrataAppState {
 
     /// 레이어 카드의 테두리 상자와 스크롤 영역.
     pub(crate) fn paint_layer_tree(&mut self, ui: &mut egui::Ui, layer_card_rect: Rect) {
+        let reserve = if super::gui_layer_panel_card::is_display_settings_open(ui.ctx()) {
+            196.0
+        } else {
+            24.0
+        };
         let tree_box_h =
-            (layer_card_rect.bottom() - ui.cursor().top() - 24.0).max(180.0);
+            (layer_card_rect.bottom() - ui.cursor().top() - reserve).max(120.0);
         egui::Frame::NONE
             .fill(Color32::WHITE)
             .stroke(Stroke::new(1.0, Color32::from_rgb(165, 162, 152)))
@@ -124,7 +129,7 @@ impl StrataAppState {
                 );
                 egui::ScrollArea::vertical()
                     .id_salt("ka_layer_rows_scroll")
-                    .max_height((tree_box_h - 32.0).max(120.0))
+                    .max_height((tree_box_h - 32.0).max(80.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         self.paint_layer_rows(ui, avail_w);

@@ -187,10 +187,10 @@ impl RefVectorLayers {
         }
     }
 
-    /// Other letters for a layer, or none: it is read again, with the text the letters need.
+    /// Other letters for a layer, or none; shapes stay loaded so style edits do not blank or reload the layer.
     pub(crate) fn set_label(&mut self, key: &str, label: Option<data::LabelLook>) {
         if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key && l.spec.label != label) {
-            (layer.shapes, layer.spec.label) = (Shapes::Wanted, label);
+            layer.spec.label = label;
         }
     }
 
