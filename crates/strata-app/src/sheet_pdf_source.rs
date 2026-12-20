@@ -33,13 +33,8 @@ mod backdrop;
 /// (`LayerStyleDefaults.cpp:62-66`, `DrawingSheet::world_to_sheet_mm`), keeping paper size
 /// invariant across all UI map scales (`1:10..=1:5,000,000`).
 pub(crate) fn point_marker_half_m(marker_size_mm: f32, scale_denominator: u32) -> f64 {
-    let size_mm = if marker_size_mm.is_finite() && marker_size_mm > 0.0 {
-        f64::from(marker_size_mm).clamp(1.0, 20.0)
-    } else {
-        3.5
-    };
-    let scale = f64::from(scale_denominator.max(1));
-    size_mm * 0.5 * scale / 1000.0
+    let size_mm = if marker_size_mm.is_finite() && marker_size_mm > 0.0 { f64::from(marker_size_mm).clamp(1.0, 20.0) } else { 3.5 };
+    size_mm * 0.5 * f64::from(scale_denominator.max(1)) / 1000.0
 }
 
 pub(crate) struct SheetPdfInputs {
@@ -110,8 +105,7 @@ pub(crate) fn spawn_pdf_worker(
         if cancel.load(Ordering::Acquire) { return stop(); }
         let jpeg = basemap.and_then(|(raster, frame, dpi)| encode_basemap_jpeg(&raster, frame, dpi));
         if cancel.load(Ordering::Acquire) { return stop(); }
-        let jpeg_bytes = jpeg.as_ref().map(|img| img.0.as_slice());
-        let jpeg_px = jpeg.as_ref().map(|img| img.1).unwrap_or([0, 0]);
+        let (jpeg_bytes, jpeg_px) = jpeg.as_ref().map_or((None, [0, 0]), |(b, px)| (Some(b.as_slice()), *px));
         let built = match tiled {
             Some(job) => build_tiled_pdf(&inputs, &job.plan, job.sheet_name, jpeg_bytes, jpeg_px, &cancel, &mut |done, total| {
                 drop(send.send(Made::Progress { done, total }));
@@ -120,13 +114,7 @@ pub(crate) fn spawn_pdf_worker(
             None => build_vector_pdf(&inputs, jpeg_bytes, jpeg_px),
         };
         if cancel.load(Ordering::Acquire) { return stop(); }
-        let pdf = match built {
-            Ok(bytes) => bytes,
-            Err(why) => {
-                drop(send.send(Made::Done(Err(why))));
-                return;
-            }
-        };
+        let pdf = match built { Ok(bytes) => bytes, Err(why) => return drop(send.send(Made::Done(Err(why)))) };
         drop(send.send(Made::Saving));
         let written = put_pdf(&target, &pdf, &cancel);
         drop(send.send(Made::Done(written.map(|()| 0))));
@@ -211,14 +199,16 @@ impl StrataAppState {
             }
             let opacity = entry.map_or(1.0, |e| e.opacity.clamp(0.0, 1.0));
             let letters = rs.is_label_visible(title);
-            let size_pt = rs.label_views.get(&layer.table).and_then(|v| v.size_tenths).map_or(f64::from(LABEL_SIZE_PT), |t| f64::from(t) / 10.0);
-            let color_rgb = label_ink(&layer.rule);
+            let view = rs.label_views.get(&layer.table);
+            let size_pt = view.map_or(f64::from(LABEL_SIZE_PT), |v| v.size_pt(f64::from(LABEL_SIZE_PT)));
+            let color_rgb = view.and_then(|v| v.color_rgb).unwrap_or_else(|| label_ink(&layer.rule));
+            let halo_rgb = view.and_then(|v| v.halo).unwrap_or(true).then_some([255, 255, 255]);
             for feature in &layer.features {
                 let style = fade_style(feature.classification.resolve(layer.style).0, opacity);
                 if letters {
                     if let (Some(text), Some(anchor)) = (&feature.label, feature.anchor) {
                         if !text.is_empty() {
-                            labels.push(make_label(text.clone(), anchor.xy, size_pt, color_rgb));
+                            labels.push(SheetPdfLabel { text: text.clone(), xy: anchor.xy, size_pt, color_rgb, halo_rgb });
                         }
                     }
                 }
@@ -228,6 +218,20 @@ impl StrataAppState {
                 }
             }
         }
+        let (user_rings, user_labels) = self.ref_vectors.collect_vector_pdf_marks(
+            &|k| self.left_layers.entries.iter().find(|e| e.layer_key == k).is_some_and(|e| rs.is_layer_visible(&e.label_ko)),
+            &|k| self.left_layers.entries.iter().find(|e| e.layer_key == k).is_some_and(|e| rs.is_label_visible(&e.label_ko)),
+        );
+        let user_w = mm_to_pdf_points(0.2);
+        for r in user_rings {
+            if r.xy.len() >= 2 {
+                rings.push(StyledSheetRing {
+                    xy: r.xy, closed: r.filled, stroke_rgba: Some([0, 0, 0, 255]),
+                    stroke_width_pt: user_w, fill_rgba: r.filled.then_some([0, 0, 0, 32]), dashed: false,
+                });
+            }
+        }
+        labels.extend(user_labels);
         (rings, labels)
     }
 }
@@ -239,9 +243,7 @@ fn make_label(text: String, xy: [f64; 2], size_pt: f64, color_rgb: [u8; 3]) -> S
 fn fade_style(mut s: DomainStyle, opacity: f32) -> DomainStyle {
     if opacity < 1.0 {
         let fade = |c: [u8; 4]| [c[0], c[1], c[2], (f32::from(c[3]) * opacity).round() as u8];
-        s.fill = fade(s.fill);
-        s.stroke = fade(s.stroke);
-        s.casing = s.casing.map(|(c, w)| (fade(c), w));
+        (s.fill, s.stroke, s.casing) = (fade(s.fill), fade(s.stroke), s.casing.map(|(c, w)| (fade(c), w)));
     }
     s
 }
@@ -254,9 +256,7 @@ fn push_part(rings: &mut Vec<StyledSheetRing>, part: &PaintPart, style: DomainSt
             push_line(rings, &[[xy[0], xy[1] - half_m], [xy[0], xy[1] + half_m]], pen, MARKER_OUTLINE_MM, false);
         }
         PaintPart::Line(pts) => {
-            if let Some((c, w)) = style.casing {
-                push_line(rings, pts, c, w, false);
-            }
+            if let Some((c, w)) = style.casing { push_line(rings, pts, c, w, false); }
             push_line(rings, pts, style.stroke, style.stroke_width_mm, style.dashed);
         }
         PaintPart::Polygon(parts) => parts.iter().for_each(|ring| push_poly(rings, ring, style)),

@@ -23,8 +23,6 @@ mod gpkg;
 
 /// The beginning of a user row's `layer_key` (`LayerOps::markSurveyLayer(layer, "user:%1")`, :2967).
 pub(crate) const USER_PREFIX: &str = "user:";
-/// The tables that make a GeoPackage a survey file (:2982-2993).
-const SURVEY_TABLES: [&str; 4] = ["survey_area", "feature_poly", "trial_trench", "control_points"];
 /// The words of the drawer for a file that can be no layer (MainWindow.cpp:905-912).
 const DRAWER_CANNOT: &str = "선택한 파일을 지도 레이어로 열지 못했습니다. SHP/DXF/DWG/GPKG/GeoTIFF/JPG만 지도에 올릴 수 있습니다.";
 
@@ -148,9 +146,9 @@ pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u
     Ok((spec, facts.rows, work_box, has_epsg))
 }
 
-/// Whether the GeoPackage holds the tables of a survey.
+/// Whether the GeoPackage holds the tables of a survey (fast SQLite metadata probe, S3-14).
 fn is_survey_file(path: &Path) -> bool {
-    strata_storage::survey_gpkg_read::read_survey_tables(path).is_ok_and(|tables| tables.iter().any(|t| SURVEY_TABLES.contains(&t.table.as_str())))
+    strata_storage::survey_facts_probe::is_survey_file(path)
 }
 
 impl StrataAppState {

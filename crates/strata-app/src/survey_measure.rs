@@ -3,10 +3,22 @@
 //! `trenchFillFromSurveyLayer`·`TrenchGridGenerator::pickAutoFillArea`(MainWindow.cpp:1780-1798,
 //! TrenchGridGenerator.cpp:170-228). 도형은 열어 둔 표의 편집 버퍼(저장 안 한 것 포함)에서 읽는다.
 
-use strata_storage::edit_buffer::FeatureRecord;
+use std::cell::RefCell;
+
+use strata_storage::edit_buffer::{FeatureRecord, FeatureSnapshot};
 use strata_storage::survey_gpkg_read::SurveyFileTable;
 
 use crate::app_state::StrataAppState;
+
+struct TrenchAreaCache {
+    snapshot: FeatureSnapshot,
+    selected: Vec<i64>,
+    area_m2: f64,
+}
+
+thread_local! {
+    static TRENCH_AREA_CACHE: RefCell<Option<TrenchAreaCache>> = const { RefCell::new(None) };
+}
 
 /// 도형 하나의 평면 넓이(면이 아니거나 비었으면 0).
 pub(crate) fn feature_area_m2(f: &FeatureRecord) -> f64 {
@@ -67,10 +79,39 @@ impl StrataAppState {
     }
 
     /// 시굴격자가 덮을 조사구역의 넓이 — 첫 조사구역 표에서 pickAutoFillArea. 조사구역이 없으면 0.
+    /// `FeatureSnapshot::same_revision` + 선택 fid 집합으로 프레임당 반복 union 계산을 피한다.
     pub(crate) fn trench_survey_area_m2(&self) -> f64 {
-        let Some(t) = self.survey_area_table() else { return 0.0 };
-        let selected: Vec<i64> = self.all_selected().into_iter().filter(|(table, _)| table == &t.table).map(|(_, fid)| fid).collect();
-        pick_auto_fill_area_m2(&t.layer.features, &selected)
+        let Some(t) = self.survey_area_table() else {
+            TRENCH_AREA_CACHE.with(|c| {
+                if let Ok(mut slot) = c.try_borrow_mut() {
+                    *slot = None;
+                }
+            });
+            return 0.0;
+        };
+        let mut selected: Vec<i64> = self
+            .all_selected()
+            .into_iter()
+            .filter(|(table, _)| table == &t.table)
+            .map(|(_, fid)| fid)
+            .collect();
+        selected.sort_unstable();
+        selected.dedup();
+        let snapshot = t.layer.snapshot();
+        if let Some(cached) = TRENCH_AREA_CACHE.with(|c| {
+            c.try_borrow()
+                .ok()
+                .and_then(|slot| slot.as_ref().filter(|e| e.snapshot.same_revision(&snapshot) && e.selected == selected).map(|e| e.area_m2))
+        }) {
+            return cached;
+        }
+        let area_m2 = pick_auto_fill_area_m2(&t.layer.features, &selected);
+        TRENCH_AREA_CACHE.with(|c| {
+            if let Ok(mut slot) = c.try_borrow_mut() {
+                *slot = Some(TrenchAreaCache { snapshot, selected, area_m2 });
+            }
+        });
+        area_m2
     }
 }
 

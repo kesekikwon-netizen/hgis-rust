@@ -2,6 +2,10 @@
 //! `ReferenceInventory.cpp:20-188`). Zero invented dates, sizes, extents, or city names.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use strata_net::dem_copernicus::DEM_RASTER_FILE_NAME;
+use strata_refmap::{geology_prepare, river_prepare, soil_prepare};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
@@ -84,58 +88,65 @@ struct RowSpec<'a> {
 }
 
 fn build_entry(spec: RowSpec<'_>) -> ReferenceStatusEntry {
-    if let Some(path) = spec.file {
+    let (extent_text, received_text, size_text, offline_text, availability) = if let Some(path) = spec.file {
         let meta = std::fs::metadata(&path).ok();
         let bytes = dataset_bytes(&path);
-        return ReferenceStatusEntry {
-            name: spec.name.to_owned(),
-            kind: spec.kind,
-            extent_text: extent_label(spec.extent),
-            received_text: format_mtime(meta.and_then(|m| m.modified().ok())),
-            size_text: bytes.map_or_else(|| "—".to_owned(), format_bytes),
-            offline_text: "현장 사용 가능".to_owned(),
-            availability: ReferenceAvailability::Offline,
-            download_action: spec.download_action,
-            config_modal: spec.config_modal,
-        };
-    }
-    if spec.in_memory_count > 0 {
-        return ReferenceStatusEntry {
-            name: spec.name.to_owned(),
-            kind: spec.kind,
-            extent_text: extent_label(spec.extent),
-            received_text: format!("저장 전 ({}건)", spec.in_memory_count),
-            size_text: "—".to_owned(),
-            offline_text: "현장 사용 가능".to_owned(),
-            availability: ReferenceAvailability::Offline,
-            download_action: spec.download_action,
-            config_modal: spec.config_modal,
-        };
-    }
-    if spec.has_online_layer {
-        return ReferenceStatusEntry {
-            name: spec.name.to_owned(),
-            kind: spec.kind,
-            extent_text: extent_label(spec.extent),
-            received_text: "받지 않음".to_owned(),
-            size_text: "—".to_owned(),
-            offline_text: format!("인터넷 필요 · {}", spec.online_note),
-            availability: ReferenceAvailability::Online,
-            download_action: spec.download_action,
-            config_modal: spec.config_modal,
-        };
-    }
+        (
+            extent_label(spec.extent),
+            format_mtime(meta.and_then(|m| m.modified().ok())),
+            bytes.map_or_else(|| "—".to_owned(), format_bytes),
+            "현장 사용 가능".to_owned(),
+            ReferenceAvailability::Offline,
+        )
+    } else if spec.in_memory_count > 0 {
+        (
+            extent_label(spec.extent),
+            format!("저장 전 ({}건)", spec.in_memory_count),
+            "—".to_owned(),
+            "현장 사용 가능".to_owned(),
+            ReferenceAvailability::Offline,
+        )
+    } else if spec.has_online_layer {
+        (
+            extent_label(spec.extent),
+            "받지 않음".to_owned(),
+            "—".to_owned(),
+            format!("인터넷 필요 · {}", spec.online_note),
+            ReferenceAvailability::Online,
+        )
+    } else {
+        ("—".to_owned(), "받지 않음".to_owned(), "—".to_owned(), "파일 없음".to_owned(), ReferenceAvailability::Missing)
+    };
     ReferenceStatusEntry {
         name: spec.name.to_owned(),
         kind: spec.kind,
-        extent_text: "—".to_owned(),
-        received_text: "받지 않음".to_owned(),
-        size_text: "—".to_owned(),
-        offline_text: "파일 없음".to_owned(),
-        availability: ReferenceAvailability::Missing,
+        extent_text,
+        received_text,
+        size_text,
+        offline_text,
+        availability,
         download_action: spec.download_action,
         config_modal: spec.config_modal,
     }
+}
+
+/// Scans `<base>/ka-hgis-reference-*/` for the newest matching file by mtime
+/// (`strata_refmap::transfer::new_storage`, `strata_net::dem_fetch::create_temp_storage`).
+fn find_in_reference_subdirs(base: &Path, names: &[&str]) -> Option<PathBuf> {
+    let mut newest: Option<(SystemTime, PathBuf)> = None;
+    for entry in std::fs::read_dir(base).ok()?.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() || !dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ka-hgis-reference-")) {
+            continue;
+        }
+        for name in names {
+            let file = dir.join(name);
+            if !file.is_file() { continue; }
+            let mtime = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+            if newest.as_ref().is_none_or(|(t, _)| mtime > *t) { newest = Some((mtime, file)); }
+        }
+    }
+    newest.map(|(_, p)| p)
 }
 
 fn find_heritage_file_and_extent(app: &StrataAppState) -> (Option<PathBuf>, Option<[f64; 4]>) {
@@ -160,7 +171,8 @@ fn find_heritage_file_and_extent(app: &StrataAppState) -> (Option<PathBuf>, Opti
 
 /// Collects the 7 reference status rows strictly from real filesystem metadata and real Rust
 /// Strata layer keys (`cadastral_near`, `ref_topo`, `ref_dem`, `ref_dem_relief`, `ref_heritage:*`,
-/// `ref_geology`, `ref_soil`, `ref_river`) and storage subdirectories (`지적도/표시`, `지형도/합침`).
+/// `ref_geology`, `ref_soil`, `ref_river`) and storage subdirectories (`지적도/표시`, `지형도/합침`,
+/// `DEM`, `ka-hgis-reference-*`).
 #[must_use]
 pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<ReferenceStatusEntry> {
     let survey_dir = app.survey_path.as_deref().and_then(Path::parent).filter(|d| d.is_dir());
@@ -169,6 +181,10 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
     };
     let ref_file = |key: &str| -> Option<PathBuf> {
         app.ref_vectors.spec_of(key).map(|s| s.file.clone()).filter(|p| p.is_file())
+    };
+    let ref_dem_file = |key: &str| -> Option<PathBuf> {
+        let path = &app.ref_vectors.spec_of(key)?.file;
+        if path.is_file() { Some(path.clone()) } else { crate::topo_download::dem::files_of(path).into_iter().find(|p| p.is_file()) }
     };
     let ref_extent = |key: &str| -> Option<[f64; 4]> { app.ref_vectors.extent_of(key) };
 
@@ -179,20 +195,21 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지적도").join("표시"), &[], &["gpkg", "shp"])))
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지적도"), &[], &["gpkg", "shp"]))),
     );
-    let cad_rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.cadastral_parcels.iter().map(|p| p.ring.clone()).collect();
-
     let topo_file = first_existing_file(
-        [ref_file("ref_topo")]
+        ref_file("ref_topo")
             .into_iter()
-            .flatten()
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지형도").join("합침"), &[], &["gpkg", "dxf", "shp"])))
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("지형도"), &[], &["gpkg", "dxf", "shp"]))),
     );
+    let dem_names = [DEM_RASTER_FILE_NAME, "DEM.tif"];
     let dem_file = first_existing_file(
-        [ref_file("ref_dem"), ref_file("ref_dem_relief")]
+        [ref_dem_file("ref_dem"), ref_dem_file("ref_dem_relief")]
             .into_iter()
             .flatten()
-            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["DEM.tif", "dem.tif"], &[])))
+            .chain(survey_dir.and_then(|d| find_in_reference_subdirs(d, &dem_names)))
+            .chain(survey_dir.and_then(|d| find_in_reference_subdirs(&d.join("DEM").join("원본"), &dem_names)))
+            .chain(survey_dir.and_then(|d| crate::topo_download::dem::files_of(&d.join("DEM")).into_iter().find(|p| p.is_file())))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["DEM.tif", DEM_RASTER_FILE_NAME], &[])))
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("DEM"), &[], &["tif", "tiff"]))),
     );
     let (her_ref_file, her_ref_ext) = find_heritage_file_and_extent(app);
@@ -201,32 +218,40 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
             .into_iter()
             .chain(survey_dir.and_then(|d| find_file_in_dir(&d.join("주변유적"), &[], &["gpkg", "shp", "zip"]))),
     );
-    let her_rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.heritage_polys.iter().map(|p| p.ring.clone()).collect();
     let geo_file = first_existing_file(
-        [ref_file("ref_geology")]
+        ref_file("ref_geology")
             .into_iter()
-            .flatten()
-            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["지질도_KIGAM.gpkg"], &[]))),
+            .chain(survey_dir.and_then(|d| find_in_reference_subdirs(d, &[geology_prepare::FILE_NAME])))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &[geology_prepare::FILE_NAME], &[]))),
     );
     let soil_file = first_existing_file(
-        [ref_file("ref_soil")]
+        ref_file("ref_soil")
             .into_iter()
-            .flatten()
-            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["토양도_흙토람.gpkg"], &[]))),
+            .chain(survey_dir.and_then(|d| find_in_reference_subdirs(d, &[soil_prepare::FILE_NAME])))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &[soil_prepare::FILE_NAME], &[]))),
     );
     let hydro_file = first_existing_file(
         [ref_file("ref_river"), ref_file("ref_hydro")]
             .into_iter()
             .flatten()
-            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &["수계도_VWorld.gpkg"], &[]))),
+            .chain(survey_dir.and_then(|d| find_in_reference_subdirs(d, &[river_prepare::FILE_NAME])))
+            .chain(survey_dir.and_then(|d| find_file_in_dir(d, &[river_prepare::FILE_NAME], &[]))),
     );
+    let cad_count = app.home_map.real_survey.cadastral_parcels.len();
+    let her_count = app.home_map.real_survey.heritage_polys.len();
+    let cad_extent = ref_extent("cadastral_near").or_else(|| {
+        let rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.cadastral_parcels.iter().map(|p| p.ring.clone()).collect();
+        ring_extent(&rings)
+    });
+    let her_extent = her_ref_ext.or_else(|| {
+        let rings: Vec<Vec<[f64; 2]>> = app.home_map.real_survey.heritage_polys.iter().map(|p| p.ring.clone()).collect();
+        ring_extent(&rings)
+    });
 
     vec![
         build_entry(RowSpec {
-            name: "지적도", kind: "지적도", file: cad_file,
-            extent: ref_extent("cadastral_near").or_else(|| ring_extent(&cad_rings)),
-            in_memory_count: cad_rings.len(), has_online_layer: has_layer_key(&["vworld_cadastral_wms"]),
-            online_note: "오프라인 저장 불가",
+            name: "지적도", kind: "지적도", file: cad_file, extent: cad_extent, in_memory_count: cad_count,
+            has_online_layer: has_layer_key(&["vworld_cadastral_wms"]), online_note: "오프라인 저장 불가",
             download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::CadastralDownload), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {
@@ -243,9 +268,8 @@ pub(crate) fn collect_reference_status_rows(app: &StrataAppState) -> Vec<Referen
             download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::DemDownload), config_modal: ActiveModalDialog::DemClass,
         }),
         build_entry(RowSpec {
-            name: "국가유산청 지정·비지정 주변유적", kind: "주변유적", file: her_file,
-            extent: her_ref_ext.or_else(|| ring_extent(&her_rings)),
-            in_memory_count: her_rings.len(), has_online_layer: false, online_note: "오프라인 저장 불가",
+            name: "국가유산청 지정·비지정 주변유적", kind: "주변유적", file: her_file, extent: her_extent, in_memory_count: her_count,
+            has_online_layer: false, online_note: "오프라인 저장 불가",
             download_action: ReferenceDownloadAction::Modal(ActiveModalDialog::HeritageRegionSelect), config_modal: ActiveModalDialog::AccountSettings,
         }),
         build_entry(RowSpec {

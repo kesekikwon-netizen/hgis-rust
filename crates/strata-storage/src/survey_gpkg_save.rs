@@ -12,13 +12,26 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use strata_types::buffer::DistanceRing;
+use strata_types::crs::WorkCrs;
 
 use crate::gpkg_sql_functions::register_gpkg_sql_functions;
 use crate::sqlite_read::{open_survey_read_only, SqliteReadError};
 use crate::survey_gpkg_apply::apply_table_edits;
 use crate::survey_gpkg_create::make_temp_dir;
+use crate::survey_gpkg_layer_sets::LayerSetCatalog;
 use crate::survey_gpkg_migrate::migrate_generation_copy;
 use crate::survey_gpkg_read::SurveyFileTable;
+
+/// How the staged generation file is seeded before edits, buffers, and layer sets are applied.
+#[derive(Debug, Clone, Copy)]
+pub enum SaveSource<'a> {
+    /// Normal in-place save of an existing `target` (allows `-저장.gpkg` sibling fallback if locked).
+    InPlace,
+    /// Save-As from an existing survey into a new `target` (never creates `-저장.gpkg`).
+    CopyFrom(&'a Path),
+    /// Brand-new survey seeded in staging with `work_crs` before publishing (never creates `-저장.gpkg`).
+    CreateNew(WorkCrs),
+}
 
 /// 저장 실패. `Layer` 는 그 표의 편집을 세대 파일에 쓰지 못한 것(앱이 한국어 레이어 이름으로 알린다).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +55,7 @@ pub fn copy_survey_snapshot(src: &Path, dst: &Path) -> Result<(), String> {
 /// 지금 메모리의 조사 표를 `path` 에 저장하고, 실제로 쓴 파일 경로를 돌려준다(원본이 잠겨 있었으면
 /// 옆 「-저장.gpkg」). 빈 `buffer_updates` 는 기존 저장 버퍼를 유지한다.
 pub fn save_survey(path: &Path, tables: &[SurveyFileTable], buffer_updates: &BTreeMap<u32, DistanceRing>) -> Result<PathBuf, SaveFailure> {
-    save_survey_inner(path, tables, Some(buffer_updates), false)
+    save_survey_inner(path, SaveSource::InPlace, tables, Some(buffer_updates), false, None)
 }
 
 /// Authoritative survey save: `Some(active)` writes every radius in `active` and prunes any owned
@@ -52,25 +65,49 @@ pub fn save_survey_with_buffers(
     tables: &[SurveyFileTable],
     buffers: Option<&BTreeMap<u32, DistanceRing>>,
 ) -> Result<PathBuf, SaveFailure> {
-    save_survey_inner(path, tables, buffers, buffers.is_some())
+    save_survey_inner(path, SaveSource::InPlace, tables, buffers, buffers.is_some(), None)
+}
+
+/// Full atomic survey save: stages `source` in a sibling temp directory, applies table edits,
+/// authoritative distance buffers, and `ka_hgis_layer_sets` inside one SQLite transaction, verifies
+/// integrity, and publishes cleanly (`SaveSource::CopyFrom`/`CreateNew` never emit `-저장.gpkg`).
+pub fn save_survey_full(
+    path: &Path,
+    source: SaveSource<'_>,
+    tables: &[SurveyFileTable],
+    buffers: Option<&BTreeMap<u32, DistanceRing>>,
+    layer_sets: Option<&LayerSetCatalog>,
+) -> Result<PathBuf, SaveFailure> {
+    save_survey_inner(path, source, tables, buffers, buffers.is_some(), layer_sets)
 }
 
 fn save_survey_inner(
     path: &Path,
+    source: SaveSource<'_>,
     tables: &[SurveyFileTable],
     buffers: Option<&BTreeMap<u32, DistanceRing>>,
     prune_missing: bool,
+    layer_sets: Option<&LayerSetCatalog>,
 ) -> Result<PathBuf, SaveFailure> {
     let msg = |s: &str| SaveFailure::Message(s.to_owned());
     let target = std::path::absolute(path).map_err(|e| SaveFailure::Message(e.to_string()))?;
     let dir = target.parent().ok_or_else(|| msg("저장 경로가 없습니다."))?;
+    if matches!(source, SaveSource::CreateNew(_)) && !dir.exists() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| SaveFailure::Message(format!("저장 폴더를 만들지 못했습니다: {e}")))?;
+    }
     let gen_dir = make_temp_dir(dir, ".ka-survey-gen-").ok_or_else(|| msg("다음 세대 조사 파일을 만들 공간이 없습니다."))?;
     let generation = gen_dir.join("survey.gpkg");
-    let built = copy_survey_snapshot(&target, &generation)
-        .map_err(SaveFailure::Message)
-        .and_then(|()| build_generation(&generation, tables, buffers, prune_missing));
+    let seeded = match source {
+        SaveSource::InPlace => copy_survey_snapshot(&target, &generation).map_err(SaveFailure::Message),
+        SaveSource::CopyFrom(src) => copy_survey_snapshot(src, &generation).map_err(SaveFailure::Message),
+        SaveSource::CreateNew(crs) => crate::survey_gpkg_create::create_cpp_survey_file(&generation, crs)
+            .map_err(|e| SaveFailure::Message(format!("새 조사 파일을 만들지 못했습니다. {e}"))),
+    };
+    let built = seeded.and_then(|()| build_generation(&generation, tables, buffers, prune_missing, layer_sets));
+    let allow_sibling = matches!(source, SaveSource::InPlace);
     let result = match built {
-        Ok(()) => publish(&generation, &target),
+        Ok(()) => publish(&generation, &target, allow_sibling),
         Err(e) => Err((e, false)),
     };
     match result {
@@ -94,6 +131,7 @@ fn build_generation(
     tables: &[SurveyFileTable],
     buffers: Option<&BTreeMap<u32, DistanceRing>>,
     prune_missing: bool,
+    layer_sets: Option<&LayerSetCatalog>,
 ) -> Result<(), SaveFailure> {
     let db = |e: rusqlite::Error| SaveFailure::Message(format!("다음 세대 조사 파일을 만들지 못했습니다: {e}"));
     let conn = Connection::open(generation).map_err(db)?;
@@ -111,6 +149,9 @@ fn build_generation(
         }
     }
     crate::survey_gpkg_buffers::write_buffers(&tx, buffers, prune_missing).map_err(SaveFailure::Message)?;
+    if let Some(sets) = layer_sets {
+        crate::survey_gpkg_layer_sets::write_layer_sets_in_tx(&tx, sets).map_err(SaveFailure::Message)?;
+    }
     tx.commit().map_err(db)?;
     if let Some(active) = buffers.filter(|m| prune_missing || !m.is_empty()) {
         let (_, decoded) = crate::survey_gpkg_buffers::read_buffers_from_conn(&conn).map_err(SaveFailure::Message)?;
@@ -136,6 +177,7 @@ fn build_generation(
             ));
         }
     }
+    conn.close().map_err(|(_, e)| db(e))?;
     Ok(())
 }
 
@@ -173,7 +215,7 @@ fn sibling_survey_path(target: &Path) -> PathBuf {
 ///
 /// 원본의 저널은 바꿔 끼운 뒤에만 지운다. C++ 는 교체 전에도 지우지만(:426), 그러면 교체가
 /// 끝내 거부돼 옆 파일로 갈 때 원본의 남은 -wal 에만 있던 행을 잃는다 — 원본은 그대로 둔다.
-fn publish(generation: &Path, target: &Path) -> Result<PathBuf, (SaveFailure, bool)> {
+fn publish(generation: &Path, target: &Path, allow_sibling_fallback: bool) -> Result<PathBuf, (SaveFailure, bool)> {
     let _ = std::fs::OpenOptions::new().write(true).open(generation).and_then(|f| f.sync_all());
     let mut last = None;
     for attempt in 0..40_u64 {
@@ -193,6 +235,10 @@ fn publish(generation: &Path, target: &Path) -> Result<PathBuf, (SaveFailure, bo
                 }
             }
         }
+    }
+    if !allow_sibling_fallback {
+        let detail = last.map_or_else(|| "알 수 없는 오류".to_owned(), |e| e.to_string());
+        return Err((SaveFailure::Message(format!("저장 파일을 만들지 못했습니다: {detail}")), false));
     }
     eprintln!("[save] 이름 교체 거부 — 원본은 두고 옆 파일에 저장: {last:?}");
     let alt = sibling_survey_path(target);

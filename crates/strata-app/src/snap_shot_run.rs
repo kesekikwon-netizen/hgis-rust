@@ -202,10 +202,12 @@ impl StrataAppState {
             eprintln!("[SNAP] @goto 형식은 경도;위도;축척분모 입니다: {spec}");
             return;
         };
-        let Some(params) = crate::basemap_paint::tm_params_for(self.work_crs) else {
+        let Ok(tr) = strata_engine::Transformer::new(4326, self.work_crs.epsg_code()) else {
             return;
         };
-        let c = strata_geo::crs_transform::lonlat_to_tm(lon, lat, &params);
+        let Ok(c) = tr.transform([lon, lat]) else {
+            return;
+        };
         self.home_map.viewport.center_xy = c;
         self.home_map.viewport.meters_per_pixel = scale / crate::status_bar_text::POINTS_PER_METER;
     }

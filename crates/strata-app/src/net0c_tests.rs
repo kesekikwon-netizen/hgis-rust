@@ -59,9 +59,10 @@ fn basemap_fetch_launch_site_respects_switch_and_preserves_command() {
     assert_eq!(on_launches, 1);
     assert!(allowed_launches() > before);
     assert_eq!(on_cmds[0].program, "curl");
+    assert_eq!(on_cmds[0].args.len(), 12, "args={:?}", on_cmds[0].args);
     assert_eq!(
-        on_cmds[0].args,
-        vec![
+        &on_cmds[0].args[..9],
+        &[
             "-sS",
             "-L",
             "--max-time",
@@ -71,11 +72,21 @@ fn basemap_fetch_launch_site_respects_switch_and_preserves_command() {
             "-H",
             "User-Agent: Mozilla/5.0",
             "-o",
-            &dest.to_string_lossy(),
-            "--config",
-            "-",
         ]
     );
+    let part_out = std::path::Path::new(&on_cmds[0].args[9]);
+    assert_eq!(part_out.parent(), dest.parent(), "same-dir atomic .part sibling");
+    let part_name = part_out.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let expected_prefix = format!(
+        "{}.p{}.",
+        dest.file_name().expect("file_name").to_string_lossy(),
+        std::process::id()
+    );
+    assert!(
+        part_name.starts_with(&expected_prefix) && part_name.ends_with(".part"),
+        "expected {expected_prefix}*.part, got {part_name}"
+    );
+    assert_eq!(&on_cmds[0].args[10..], &["--config", "-"]);
     assert_eq!(on_cmds[0].stdin, curl_url_config(&expected_url).into_bytes());
 }
 
