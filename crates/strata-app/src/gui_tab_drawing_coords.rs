@@ -92,7 +92,8 @@ impl StrataAppState {
         let (p, mm) = (&f.sheet_p, f.px_per_mm);
         let tips: Vec<[f64; 2]> = self.drawing.coord_callouts.iter().map(|point| paper_mm(f, f.w2m(point.ground))).collect();
         if tips.len() >= 2 {
-            p.add(egui::Shape::closed_line(tips.iter().map(|tip| screen(f, *tip)).collect(), Stroke::new(0.45 * mm, FRAME)));
+            let pts: Vec<Pos2> = tips.iter().map(|tip| screen(f, *tip)).collect();
+            p.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line(&pts, Stroke::new(0.45 * mm, FRAME)));
         }
         let mut used: Vec<BoxMm> = Vec::new();
         for (index, (point, tip)) in self.drawing.coord_callouts.iter().zip(&tips).enumerate() {

@@ -6,6 +6,8 @@
 //! `gui_shell` 이 쓰는 `UX_MAP_*`·`ShellGridConfig`·`GRID_BAND_*`·`scale_bar_*`·`grid_*`,
 //! `right_inspector` 가 쓰는 `UX_MAP_RIGHT_WIDTH` 를 모두 여기서 재수출한다.
 
+#[path = "beveled_stroke.rs"]
+pub(crate) mod beveled_stroke;
 #[path = "gui_tab_map_canvas_overlay.rs"]
 mod gui_tab_map_canvas_overlay;
 #[path = "gui_tab_map_canvas.rs"]

@@ -99,7 +99,7 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                         let mut closed = open.to_vec();
                         if let Some(first) = open.first() { closed.push(*first); }
                         p.extend(Shape::dashed_line(&closed, stroke, stroke.width * 4.0, stroke.width * 2.0));
-                    } else { p.add(Shape::closed_line(open.to_vec(), stroke)); }
+                    } else { p.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line(open, stroke)); }
                 }
             }
             PaintPart::Line(l) => {

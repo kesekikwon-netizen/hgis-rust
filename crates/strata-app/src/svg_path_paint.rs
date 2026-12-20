@@ -153,7 +153,7 @@ fn draw_path(painter: &egui::Painter, d: &str, to_pt: &dyn Fn(f32, f32) -> Pos2,
                     closed.pop();
                 }
                 if closed.len() >= 3 {
-                    painter.add(egui::Shape::closed_line(closed, stroke));
+                    painter.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line(&closed, stroke));
                 } else if closed.len() == 2 {
                     painter.add(egui::Shape::line(closed, stroke));
                 }
