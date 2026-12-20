@@ -18,16 +18,8 @@ pub const KA_STYLE_PALETTE: [(u8, u8, u8, &str); 8] = [
     (0x92, 0x40, 0x0E, "갈색"),
 ];
 
-pub const HGIS_DEFAULT_ELEVATION_VAL: f64 = 0.0;
 pub const HGIS_MIN_ELEVATION_M: f64 = -500.0;
 pub const HGIS_MAX_ELEVATION_M: f64 = 9000.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AttributeSaveResult {
-    Success,
-    MissingRequiredField,
-    InvalidNumericElevation,
-}
 
 /// C++ `FeaturePresets.cpp:19-28`(= data/styles/feature_presets.json) — 기본 유구 종류 8종.
 pub const KA_BUILTIN_KINDS: [&str; 8] = ["주거지", "수혈", "구", "도랑", "분묘", "가마", "유물", "기타"];
@@ -61,37 +53,18 @@ pub enum InspectorCardTab {
     #[default]
     FeatureAttributeCard,
     LayerStyleCard,
-    BasemapQuickCard,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct RightInspectorState {
     pub active_card: InspectorCardTab,
     pub selected_layer_key: Option<String>,
-    pub selected_feature_id: Option<i64>,
-    pub feature_no: String,
-    pub feature_type: String,
     pub style_color_index: usize,
     pub no_fill: bool,
     pub no_stroke: bool,
     pub stroke_width_mm: f32,
-    pub fill_opacity: f32,
     pub show_draw_tooltip: bool,
     pub left_panel_collapsed: bool,
     pub right_panel_collapsed: bool,
     pub map_focused: bool,
-    // KaFeatureCard.cpp / KaFeatureCardEditors.cpp — 유구 카드 추가 필드
-    /// `feature_poly` 이름(name)
-    pub feature_name: String,
-    /// `survey_area` 유적명(site_name)
-    pub site_name: String,
-    /// `control_points` 기준점 번호
-    pub control_point_id: String,
-    pub control_x: f64,
-    pub control_y: f64,
-    pub control_z: f64,
-    /// `section_line` 단면 번호 (예: A-A')
-    pub section_id: String,
-    /// KaControlCsvBox.cpp — CSV 경로
-    pub control_csv_path: String,
 }

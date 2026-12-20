@@ -146,3 +146,62 @@ fn map_frame_and_standard_chrome_have_zero_vertical_shift() {
     let has_survey_path = out.shapes.iter().any(|c| matches!(c.shape, eframe::egui::epaint::Shape::Path(_)));
     assert!(!has_survey_path, "backdrop-only render must exclude survey vector paths");
 }
+
+/// S3-11: per-layer `layer_styles` stroke/fill/width (paper mm -> PDF pt) and `LabelView::size_tenths`
+/// flow cleanly into `SheetPdfInputs` and into the rendered vector PDF stream.
+#[test]
+fn per_layer_styles_and_label_size_tenths_flow_into_vector_sheet_pdf() {
+    use strata_layout::sheet_pdf_export::mm_to_pdf_points;
+    use crate::real_survey::LabelView;
+    use crate::survey_style::DomainStyle;
+
+    let dir = tempfile::tempdir().expect("temp");
+    let gpkg = dir.path().join("styled.gpkg");
+    GpkgRepository::create_new_survey(&gpkg, WorkCrs::Epsg5187).expect("gpkg");
+    let mut app = StrataAppState::new_startup();
+    app.start_new_survey_project_with_path("스타일시험", &gpkg, WorkCrs::Epsg5187);
+    app.left_layers.ensure_domain_layer(DomainLayerKey::FeaturePoly);
+    // Work CRS EPSG:5187 metres.
+    let center = [200_000.0, 400_000.0];
+    if let Some(table) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly") {
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("feature_no".to_owned(), "1호 주거지".to_owned());
+        table.layer.add_unsaved_feature(
+            "POLYGON ((199990 399990, 200010 399990, 200010 400010, 199990 400010, 199990 399990))".to_owned(),
+            attrs,
+        );
+    }
+    app.drawing.sheet_center = Some(center);
+    app.drawing.sheet.scale_denominator = 1_000;
+    app.home_map.real_survey.layer_styles.insert(
+        "feature_poly".to_owned(),
+        DomainStyle {
+            fill: [0x25, 0x63, 0xEB, 50],
+            stroke: [0x25, 0x63, 0xEB, 255],
+            stroke_width_mm: 2.4,
+            marker_size_mm: 3.5,
+            casing: None,
+            mode: crate::feature_style::StyleMode::Single,
+            dashed: false,
+        },
+    );
+    app.home_map.real_survey.label_views.insert(
+        "feature_poly".to_owned(),
+        LabelView { size_tenths: Some(115), ..LabelView::default() },
+    );
+    let inputs = app.sheet_pdf_inputs();
+    assert_eq!(inputs.rings.len(), 1);
+    assert_eq!(inputs.rings[0].stroke_rgba, Some([0x25, 0x63, 0xEB, 255]));
+    assert_eq!(inputs.rings[0].fill_rgba, Some([0x25, 0x63, 0xEB, 50]));
+    assert!((inputs.rings[0].stroke_width_pt - mm_to_pdf_points(2.4)).abs() < 1e-6);
+    assert_eq!(inputs.labels.len(), 1);
+    assert!((inputs.labels[0].size_pt - 11.5).abs() < 1e-6);
+    assert_eq!(inputs.labels[0].color_rgb, [15, 23, 42]);
+    assert_eq!(inputs.labels[0].halo_rgb, Some([255, 255, 255]));
+
+    let pdf = super::build_vector_pdf(&inputs, None, [0, 0]).expect("vector PDF");
+    let raw = String::from_utf8_lossy(&pdf);
+    assert!(raw.contains("/ExtGState << /GS50_255"));
+    assert!(raw.contains(&format!("{:.2} w 0.145 0.388 0.922 RG", mm_to_pdf_points(2.4))));
+    assert!(raw.contains("/F1 11.5 Tf"));
+}

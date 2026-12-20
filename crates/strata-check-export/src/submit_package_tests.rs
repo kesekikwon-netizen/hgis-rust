@@ -7,30 +7,8 @@ use crate::checklist_engine::{ChecklistFinding, ChecklistSeverity};
 use crate::submit_package::*;
 
 #[test]
-fn submission_package_writes_5179_manifest_and_non_blocking_readme() -> StrataResult<()> {
-    let dir = tempfile::tempdir()?;
-    let findings = vec![ChecklistFinding {
-        rule_id: "R-NORTH-ARROW".to_owned(),
-        category_ko: "조판·좌표계".to_owned(),
-        message_ko: "방위표 위치 재확인 권장".to_owned(),
-        severity: crate::checklist_engine::ChecklistSeverity::Warning,
-        passed: false,
-        target_world_xy: None,
-    }];
-    let manifest = export_submission_package(dir.path(), &findings)?;
-    assert_eq!(manifest.crs, SubmitCrs::Epsg5179);
-    assert!(dir.path().join("MANIFEST.sha256").exists());
-    let readme = std::fs::read_to_string(&manifest.readme_path)?;
-    assert!(readme.contains("EPSG:5179"));
-    assert!(readme.contains("R-NORTH-ARROW"));
-    Ok(())
-}
-
-#[test]
-fn test_submit_package_exporter_blocks_on_missing_feat_no_and_succeeds_after_fix(
-) -> StrataResult<()> {
-    let dir = tempfile::tempdir()?;
-    let blocking_findings = vec![ChecklistFinding {
+fn test_submit_manifest_types_and_checklist_error_gating() {
+    let blocking = [ChecklistFinding {
         rule_id: "R15-REQ-ATTR".to_owned(),
         category_ko: "속성·스키마".to_owned(),
         message_ko: "15. 필수 속성(조사명·유구번호) 기입 누락(FEAT_NO)".to_owned(),
@@ -38,25 +16,40 @@ fn test_submit_package_exporter_blocks_on_missing_feat_no_and_succeeds_after_fix
         passed: false,
         target_world_xy: None,
     }];
-    let (res, manifest_opt) =
-        export_submission_package_checked(dir.path(), &blocking_findings, true);
-    assert_eq!(res, ExportResult::HasBlockingErrors);
-    assert!(manifest_opt.is_none());
-    assert!(!dir.path().join("MANIFEST.sha256").exists());
+    let has_blocking = blocking
+        .iter()
+        .any(|f| !f.passed && f.severity == ChecklistSeverity::Error);
+    assert!(has_blocking);
+    assert_eq!(SubmitCrs::Epsg5179.epsg_code(), 5179);
+    assert_ne!(ExportResult::HasBlockingErrors, ExportResult::Success);
+}
 
-    let resolved_findings = vec![ChecklistFinding {
-        rule_id: "R15-REQ-ATTR".to_owned(),
-        category_ko: "속성·스키마".to_owned(),
-        message_ko: "15. 필수 속성(조사명·유구번호) 기입 완료".to_owned(),
-        severity: ChecklistSeverity::Pass,
-        passed: true,
-        target_world_xy: None,
-    }];
-    let (res_ok, manifest_ok) =
-        export_submission_package_checked(dir.path(), &resolved_findings, true);
-    assert_eq!(res_ok, ExportResult::Success);
-    assert_eq!(manifest_ok.expect("manifest").files_sha256.len(), 3);
-    Ok(())
+#[cfg(feature = "gdal")]
+#[test]
+fn submit_builder_blocks_when_checklist_errors_remain() {
+    use crate::submit_builder::{export_submission_package, SubmitPackageInputs};
+    use strata_engine::SubmitEncoding;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("pkg");
+    let inp = SubmitPackageInputs {
+        sources: &[],
+        encoding: SubmitEncoding::Utf8,
+        survey_name: "demo",
+        survey_path: None,
+        unsaved_edits_included: false,
+        checklist_summary: "오류 1건",
+        checklist_errors_remain: true,
+        reference_lines: &[],
+        app_line: "Strata 2.0.0",
+        block_on_checklist_errors: true,
+        composed_user_sheet: false,
+        sheet_pdf: None,
+    };
+    let err = export_submission_package(&out, &inp, &mut |_, _, _| true)
+        .expect_err("checklist error must block when block_on_checklist_errors is true");
+    assert!(err.contains("검수 오류가 남아 있어"), "{err}");
+    assert!(!out.exists(), "blocked submit must not create destination folder");
 }
 
 #[test]

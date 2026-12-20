@@ -9,9 +9,10 @@ use crate::app_state::StrataAppState;
 
 
 
-pub use crate::ri_types::{KA_STYLE_PALETTE, HGIS_DEFAULT_ELEVATION_VAL, HGIS_MIN_ELEVATION_M,
-    HGIS_MAX_ELEVATION_M, KA_BUILTIN_KINDS, KA_BUILTIN_PERIODS,
-    KaPeriodInk, AttributeSaveResult, BatchUpdateResult, InspectorCardTab, RightInspectorState};
+pub use crate::ri_types::{
+    BatchUpdateResult, InspectorCardTab, KaPeriodInk, RightInspectorState, HGIS_MAX_ELEVATION_M,
+    HGIS_MIN_ELEVATION_M, KA_BUILTIN_KINDS, KA_BUILTIN_PERIODS, KA_STYLE_PALETTE,
+};
 
 impl RightInspectorState {
     #[must_use]
@@ -19,26 +20,14 @@ impl RightInspectorState {
         Self {
             active_card: InspectorCardTab::FeatureAttributeCard,
             selected_layer_key: None,
-            selected_feature_id: Some(1),
-            feature_no: "1호 주거지".to_owned(),
-            feature_type: "주거지".to_owned(),
             style_color_index: 1,
             no_fill: false,
             no_stroke: false,
             stroke_width_mm: 1.5,
-            fill_opacity: 0.35,
             show_draw_tooltip: false,
             left_panel_collapsed: false,
             right_panel_collapsed: false,
             map_focused: false,
-            feature_name: "1호 주거지".to_owned(),
-            site_name: "경주 월성북편 유적".to_owned(),
-            control_point_id: "CP-01".to_owned(),
-            control_x: 219_897.093,
-            control_y: 361_622.354,
-            control_z: 48.50,
-            section_id: "A-A'".to_owned(),
-            control_csv_path: String::new(),
         }
     }
 
@@ -61,12 +50,6 @@ impl RightInspectorState {
             format!("{area_m2:.2} ㎡ (약 {pyeong:.1} 평)"),
             format!("{perim_m:.2} m"),
         )
-    }
-
-    /// C++ `KaFeatureCard::saveCurrentAttributes() -> bool` 필수 항목(`FEAT_NO`, `FEAT_TYPE`) 검증 1:1
-    #[must_use]
-    pub fn save_current_attributes(&self) -> bool {
-        !self.feature_no.trim().is_empty() && !self.feature_type.trim().is_empty()
     }
 
     /// C++ `KaAttributeInspector::saveAttributes` — 숫자형 표고/깊이 파싱 및 NaN/Infinity/범위(`[-500.0, 9000.0]`) 이탈 시 기존 유효값 복원
@@ -253,7 +236,7 @@ impl StrataAppState {
             .exact_width(crate::gui_tab_map::UX_MAP_RIGHT_WIDTH)
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(245, 244, 237))
+                    .fill(crate::gui_theme_fonts::ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show_inside(ui, |ui| {
