@@ -147,15 +147,11 @@ fn draw_path(painter: &egui::Painter, d: &str, to_pt: &dyn Fn(f32, f32) -> Pos2,
             cmd = c;
             i += 1;
             if c == 'Z' || c == 'z' {
-                let mut closed = std::mem::take(&mut pts);
-                let s_pt = to_pt(start.0, start.1);
-                if closed.len() >= 2 && (closed[closed.len() - 1] - s_pt).length() < 0.2 {
-                    closed.pop();
-                }
-                if closed.len() >= 3 {
-                    painter.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line(&closed, stroke));
-                } else if closed.len() == 2 {
-                    painter.add(egui::Shape::line(closed, stroke));
+                let closed = std::mem::take(&mut pts);
+                if closed.len() >= 2 {
+                    painter.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line_tol(
+                        &closed, stroke, 1e-3,
+                    ));
                 }
                 cur = start;
                 last_ctrl = None;

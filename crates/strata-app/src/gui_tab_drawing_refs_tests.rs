@@ -62,14 +62,31 @@ fn the_survey_area_is_drawn_in_the_map_frame_at_the_size_of_the_paper() {
     let out = ctx.run(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0))), ..RawInput::default() }, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &view, zoom));
     });
+    assert!(
+        !out.shapes.iter().any(|c| matches!(&c.shape, Shape::Path(p) if p.closed)),
+        "survey area outline must not emit epaint closed_line"
+    );
     let outlines: Vec<(Rect, f32)> = out
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             Shape::Path(path)
-                if path.closed || (path.points.len() >= 4 && path.points.first() == path.points.last()) =>
+                if !path.closed && path.points.len() >= 5 && path.points.first() == path.points.last() =>
             {
                 Some((Rect::from_points(&path.points), path.stroke.width))
+            }
+            Shape::Vec(parts) if !parts.is_empty() => {
+                let mut bbox = Rect::NOTHING;
+                let mut width = None;
+                for part in parts {
+                    let Shape::Path(path) = part else { return None };
+                    if path.closed || path.points.len() < 2 {
+                        return None;
+                    }
+                    bbox = bbox.union(Rect::from_points(&path.points));
+                    width = Some(path.stroke.width);
+                }
+                width.map(|w| (bbox, w))
             }
             _ => None,
         })

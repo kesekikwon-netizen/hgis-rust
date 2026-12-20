@@ -113,7 +113,7 @@ impl StrataAppState {
             for (width, color) in [(5.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), (3.0, Color32::from_rgb(30, 103, 198))] {
                 let stroke = Stroke::new(width, color);
                 p.add(if closed {
-                    crate::gui_tab_map::beveled_stroke::beveled_closed_line(&pts, stroke)
+                    super::beveled_stroke::beveled_closed_line(&pts, stroke)
                 } else {
                     egui::Shape::line(pts.clone(), stroke)
                 });
