@@ -278,25 +278,5 @@ mod more_menu_input_tests;
 mod drawing_context_input_tests;
 
 #[cfg(test)]
-mod startup_home_tests {
-    use super::*;
-
-    /// Owner directive 2026-12-20: startup opens directly on `MainTab::Home` on frame 1 without a splash gate.
-    #[test]
-    fn startup_opens_directly_on_home_frame_one() {
-        let mut app = StrataAppState::new_startup();
-        assert_eq!(app.active_tab, MainTab::Home);
-        assert!((eframe::App::clear_color(&app, &egui::Visuals::light())[3] - 1.0).abs() < 1e-6);
-        let ctx = egui::Context::default();
-        let input = egui::RawInput {
-            time: Some(0.0),
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
-            ..Default::default()
-        };
-        let mut rect = egui::Rect::NOTHING;
-        let _ = ctx.run(input, |ctx| { rect = app.render_workspace_egui(ctx); });
-        assert_eq!(app.active_tab, MainTab::Home);
-        assert!(rect.width() > 0.0 && rect.height() > 0.0, "frame 1 must render Home directly");
-        assert_eq!(app.last_window_title, "Strata");
-    }
-}
+#[path = "startup_home_tests.rs"]
+mod startup_home_tests;
