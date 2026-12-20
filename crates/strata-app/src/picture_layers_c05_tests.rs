@@ -12,8 +12,55 @@ use gdal::DriverManager;
 use strata_engine::PictureInfo;
 use strata_types::crs::WorkCrs;
 
-use super::PictureLayer;
+use super::read::{PictureCache, ReadPayload, Reading, SLOT_MAP};
+use super::{PictureLayer, Wanted};
 use crate::app_state::StrataAppState;
+
+impl PictureLayer {
+    pub(crate) fn fixture(key: &str) -> Self {
+        Self {
+            key: key.to_owned(),
+            file: PathBuf::from("picture.png"),
+            size: [4, 4],
+            transform: [0.0, 1.0, 0.0, 0.0, 0.0, -1.0],
+            source_epsg: Some(5187),
+            align_pending: false,
+            knock_out_white: false,
+            brightness: 0,
+            cache_epoch: 0,
+            cache: PictureCache::default(),
+        }
+    }
+
+    pub(crate) fn has_pending_brightness(&self) -> bool {
+        self.cache.pending_brightness_at.is_some()
+    }
+
+    pub(crate) fn failed_message(&self) -> Option<&str> {
+        self.cache.slots[SLOT_MAP].failed.as_ref().map(|f| f.message.as_str())
+    }
+
+    pub(crate) fn spawn_count(&self) -> u32 {
+        self.cache.slots[SLOT_MAP].spawn_count
+    }
+
+    pub(crate) fn shown_brightness(&self) -> i32 {
+        self.cache.slots[SLOT_MAP].shown.as_ref().map_or(0, |(_, _, b)| *b)
+    }
+
+    pub(crate) fn inject_stale_reading_for_test(&mut self, want: Wanted, brightness: i32, stale_gen: u64) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let payload = ReadPayload { image: egui::ColorImage::new(want.size, Color32::GRAY), overview: None, paper_scan: false };
+        let _ = tx.send(Ok(Some(payload)));
+        self.cache.slots[SLOT_MAP].reading = Some(Reading {
+            want,
+            gen: stale_gen,
+            brightness,
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            receive: rx,
+        });
+    }
+}
 
 fn make_tif(dir: &Path, name: &str) -> PathBuf {
     let mut mem = DriverManager::get_driver_by_name("MEM").unwrap().create_with_band_type::<u8, _>("", 64, 64, 3).unwrap();
@@ -117,7 +164,7 @@ fn brightness_debounce_keeps_existing_texture_and_discards_stale_worker_result()
 
     // Stale result from an older generation must be discarded without changing shown_brightness.
     app.pictures.layers[0].inject_stale_reading_for_test(want, 20, 0);
-    assert!(app.pictures.layers[0].take_arrived(&ctx).is_none());
+    assert!(app.pictures.layers[0].take_arrived(SLOT_MAP, &ctx).is_none());
     assert_eq!(app.pictures.layers[0].shown_brightness(), 0, "stale worker result must be ignored");
 
     // Once debounce completes, worker runs and updates shown_brightness to 80.

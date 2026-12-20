@@ -157,6 +157,7 @@ impl StrataAppState {
                     row.opacity = 1.0;
                     self.home_map.real_survey.layer_visible.insert(row.label_ko.clone(), true);
                 }
+                self.restack_picture_row(&key);
                 self.align.applied = true;
                 self.align.transform = Some(fit);
                 self.is_dirty = true;

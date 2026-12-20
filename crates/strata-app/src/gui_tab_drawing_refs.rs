@@ -55,14 +55,15 @@ impl StrataAppState {
         self.home_map.viewport = of_the_map;
     }
 
-    /// The base map, the tile maps and the cadastral picture that are checked on the map, in the order of
-    /// the map (`gui_tab_map_canvas.rs`), under everything else of the frame.
-    fn paint_sheet_tile_layers(&mut self, f: &SheetFrame, view: ViewportTransform, paper_zoom: f32) {
+    /// The base map, tile maps, cadastral tiles, and aligned user pictures (`MainWindowAlign.cpp:653-664`)
+    /// checked on the map, clipped to the sheet map frame under the reference vector and survey layers.
+    pub(super) fn paint_sheet_tile_layers(&mut self, f: &SheetFrame, view: ViewportTransform, paper_zoom: f32) {
         let ctx = f.map_p.ctx().clone();
         self.with_map_view(view, paper_zoom, |app| {
             app.paint_basemap_layer(&ctx, &f.map_p, f.map_rect);
             app.paint_reference_tile_layers(&ctx, &f.map_p, f.map_rect);
             app.paint_cadastral_layer(&ctx, &f.map_p, f.map_rect);
+            app.paint_picture_layers(&ctx, &f.map_p, f.map_rect);
         });
     }
 

@@ -1,6 +1,7 @@
 //! Shared isolated sheet rendering, target/cpp-ref/src/app/KaDrawingStudio.cpp:3758-3855.
 use super::sheet_pdf_file::{picture_size, TILE_WAIT_SECONDS};
 use super::sheet_raster::{self, Picture, Textures};
+use crate::app_state::picture_layers::{PictureCacheSet, PICTURE_PREFIX};
 use crate::app_state::StrataAppState;
 use crate::basemap_cadastral_jobs::{shared_tile_fetchers, BasemapFetcher, CadastralFetcher};
 use crate::basemap_paint::{CadastralCellCache, TileTextureCache};
@@ -54,6 +55,7 @@ pub(crate) struct SheetScene {
     pixels_per_point: f32,
     tiles: TileSide,
     pictures: PictureSet,
+    user_pictures: PictureCacheSet,
     passes: u32,
     quiet: u32,
     requests: usize,
@@ -112,6 +114,7 @@ impl SheetScene {
             pixels_per_point: dpi / 25.4 / px_per_mm,
             tiles: TileSide::fresh(),
             pictures: PictureSet::made_at_once(),
+            user_pictures: PictureCacheSet::for_sheet(),
             passes: 0,
             quiet: 0,
             requests: 0,
@@ -142,6 +145,7 @@ impl SheetScene {
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.pixels_per_point);
         self.tiles.swap(app);
         app.ref_vectors.swap_pictures(&mut self.pictures);
+        app.pictures.swap_caches(&mut self.user_pictures);
         let (px_per_mm, backdrop_only) = (self.px_per_mm, self.backdrop_only);
         let out = self.ctx.run(raw, |ctx| {
             if backdrop_only {
@@ -150,8 +154,8 @@ impl SheetScene {
                 app.paint_sheet_for_print(ctx, paper, px_per_mm);
             }
         });
-        // P0-1: inspect offscreen ref-vector busy state BEFORE swapping screen pictures back so
-        // an in-flight screen raster/label job or hidden loading row never blocks SheetScene.
+        // P0-1: inspect offscreen ref-vector and picture busy state BEFORE swapping screen caches
+        // back so an in-flight screen job or hidden loading row never blocks SheetScene.
         let shown_refs: Vec<&str> = app
             .left_layers
             .entries
@@ -162,7 +166,19 @@ impl SheetScene {
             })
             .map(|e| e.layer_key.as_str())
             .collect();
+        let shown_pics: Vec<&str> = app
+            .left_layers
+            .entries
+            .iter()
+            .filter(|e| {
+                e.layer_key.starts_with(PICTURE_PREFIX)
+                    && app.home_map.real_survey.is_layer_visible(&e.label_ko)
+            })
+            .map(|e| e.layer_key.as_str())
+            .collect();
         let offscreen_ref_vectors_busy = app.ref_vectors.is_shown_busy(&shown_refs);
+        let offscreen_pictures_busy = app.pictures.is_shown_busy(&shown_pics);
+        app.pictures.swap_caches(&mut self.user_pictures);
         app.ref_vectors.swap_pictures(&mut self.pictures);
         self.tiles.swap(app);
         self.textures.apply(&out.textures_delta);
@@ -176,7 +192,9 @@ impl SheetScene {
         let quiet = requests == self.requests
             && self.tiles.settled()
             && !self.pictures.still_drawing()
+            && !self.user_pictures.still_reading()
             && !offscreen_ref_vectors_busy
+            && !offscreen_pictures_busy
             && !badges_busy_during_pass
             && !app.sheet_numbers.is_busy();
         self.quiet = if quiet { self.quiet + 1 } else { 0 };

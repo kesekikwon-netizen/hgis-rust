@@ -148,3 +148,90 @@ fn a_picture_comes_back_when_the_survey_is_opened_again() {
     assert_eq!(opened.pictures.layers.iter().map(|l| l.file.clone()).collect::<Vec<_>>(), [tif]);
     assert!(opened.home_map.real_survey.is_layer_visible("평면도"));
 }
+
+/// C++ `MainWindow::applyAlignMove` (`MainWindowAlign.cpp:653-664`): a placed picture row
+/// stacks above basemap and cadastral rows (not buried beneath opaque satellite/cadastral layers).
+#[test]
+fn aligned_picture_stacks_above_basemap_and_cadastral_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = StrataAppState::new_startup();
+    app.work_crs = WorkCrs::Epsg5187;
+    app.left_layers.ensure_domain_layer(strata_types::schema::DomainLayerKey::SurveyArea);
+    app.left_layers.add_cadastral_wms_layer();
+    app.left_layers.add_satellite_basemap_layer();
+
+    let tif = picture(dir.path(), "스캔도면.tif", "GTiff", [64, 64], Some([219_000.0, 0.5, 0.0, 360_032.0, 0.0, -0.5]), Some(5187));
+    let (layer, _) = super::picture_layer_of(&tif, "picture:스캔도면".to_owned(), 5187).unwrap();
+    app.put_picture_row(layer, "스캔도면");
+
+    let pos = |k: &str| app.left_layers.entries.iter().position(|e| e.layer_key == k).unwrap();
+    let pic_i = pos("picture:스캔도면");
+    let cad_i = pos("vworld_cadastral_wms");
+    let base_i = pos("vworld_satellite");
+    assert!(pic_i < cad_i, "picture ({pic_i}) must stack above cadastral ({cad_i})");
+    assert!(pic_i < base_i, "picture ({pic_i}) must stack above basemap ({base_i})");
+}
+
+/// C++ `KaAlignImageDetail.cpp:16-96`: panning/zooming debounces full-detail reloads by 200 ms,
+/// resetting the timer if the target window changes mid-drag.
+#[test]
+fn pan_zoom_debounces_detail_reload_for_200ms() {
+    let ctx = egui::Context::default();
+    let mut layer = PictureLayer::fixture("picture:big");
+    let want_a = Wanted { window: [0, 0, 4, 4], size: [4, 4] };
+    let want_b = Wanted { window: [0, 0, 2, 2], size: [2, 2] };
+    let t0 = Instant::now();
+    assert!(!layer.poll_detail_debounce(0, want_a, t0, &ctx), "must wait 200 ms on first view change");
+    assert!(!layer.poll_detail_debounce(0, want_a, t0 + Duration::from_millis(150), &ctx), "still within 200 ms");
+    assert!(!layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(160), &ctx), "view change resets 200 ms timer");
+    assert!(!layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(300), &ctx), "only 140 ms elapsed since reset");
+    assert!(layer.poll_detail_debounce(0, want_b, t0 + Duration::from_millis(365), &ctx), "must fire after 200 ms at rest");
+}
+
+/// P0-1 + P0-2: visible georeferenced `picture:*` layers render inside the Drawing sheet map frame
+/// through isolated `SheetScene` (`swap_caches` + `is_quiet`), without clobbering live map textures.
+#[test]
+fn drawing_sheet_paints_visible_georeferenced_picture_inside_map_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = survey(dir.path());
+    app.home_map.real_survey.layer_visible.insert("위성지도 (VWorld)".to_owned(), false);
+    app.home_map.real_survey.layer_visible.insert("연속지적도 (VWorld WMS)".to_owned(), false);
+    let tif = picture(dir.path(), "배치도.tif", "GTiff", [64, 64], Some([219_000.0, 1.0, 0.0, 360_064.0, 0.0, -1.0]), Some(5187));
+    app.activate_drawer_file(&tif);
+    app.drawing.sheet_center = Some([219_032.0, 360_032.0]);
+    app.drawing.sheet.scale_denominator = 1_000;
+
+    // Populate live Map slot (slot 0) first to prove SheetScene cache swap isolates it cleanly.
+    let map_ctx = egui::Context::default();
+    let map_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+    let end = Instant::now() + Duration::from_secs(10);
+    while app.pictures.layers[0].shown().is_none() && Instant::now() < end {
+        let _ = map_ctx.run(egui::RawInput { screen_rect: Some(map_rect), ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let r = ui.max_rect();
+                app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
+                app.paint_picture_layers(ctx, &ui.painter_at(r), r);
+            });
+        });
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let map_epoch = app.pictures.layers[0].cache_epoch;
+
+    // Run isolated SheetScene (same pipeline as print & Drawing Studio PDF) until settled_local().
+    let mut scene = crate::gui_tab_drawing::sheet_scene::SheetScene::new([297.0, 210.0], 1.5, 72.0);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !scene.settled_local() && Instant::now() < deadline {
+        scene.pass(&mut app);
+        if !scene.is_quiet() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert!(scene.settled_local(), "SheetScene must settle once offscreen picture worker finishes");
+    let raster = scene.raster().paint();
+    assert_eq!(raster.unknown_pictures, 0, "SheetScene must upload its own texture (no foreign TextureId)");
+    let chrome = app.drawing.sheet.standard_chrome().map;
+    let cx = ((chrome.x_mm + chrome.width_mm * 0.5) / 25.4 * 72.0) as usize;
+    let cy = ((chrome.y_mm + chrome.height_mm * 0.5) / 25.4 * 72.0) as usize;
+    assert_eq!(raster.at([cx, cy]), [90, 90, 90], "real raster pixels must appear inside the sheet map frame");
+    assert_eq!(app.pictures.layers[0].cache_epoch, map_epoch, "SheetScene swap must not clobber live map cache");
+}
