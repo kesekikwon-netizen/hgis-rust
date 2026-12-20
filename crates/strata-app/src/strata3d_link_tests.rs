@@ -268,3 +268,25 @@ fn protocol_payloads_cli_args_precheck_and_cpp_timeouts_match_cpp_ref() {
     assert!(rs.ok, "{}", rs.error);
     assert!(t.timeouts.lock().unwrap().iter().any(|(c, d)| c == "renderSheet" && *d == Duration::from_secs(180)));
 }
+
+#[test]
+fn survey_switch_clears_connecting_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let survey_a = dir.path().join("a.gpkg");
+    let survey_b = dir.path().join("b.gpkg");
+    std::fs::write(&survey_a, b"a").unwrap();
+    std::fs::write(&survey_b, b"b").unwrap();
+
+    let slow = Arc::new(MockTransport { delay: Duration::from_millis(80), ..Default::default() });
+    let mut ui = Strata3dUiState::default();
+    assert!(ui.start_open_with(Some(&survey_a), "p".to_owned(), None, slow));
+    assert!(ui.status.contains("연결 중"));
+
+    assert!(!ui.poll_for_survey(Some(&survey_b)));
+    assert!(!ui.busy);
+    assert!(ui.status.is_empty(), "survey switch must clear connecting status, got: {:?}", ui.status);
+
+    ui.status = "strata-3d 연동 완료".to_owned();
+    ui.reset();
+    assert!(!ui.busy && ui.status.is_empty(), "reset must clear completed status too");
+}

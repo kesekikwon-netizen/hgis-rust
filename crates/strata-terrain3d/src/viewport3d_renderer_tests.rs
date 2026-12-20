@@ -63,10 +63,10 @@ fn test_terrain_camera_pitch_clamping_120deg_clamps_to_exact_89deg() {
 #[test]
 fn test_section_profile_bilinear_interpolation_center_10_20_30_40_yields_exact_25() {
     let mut cam = OrbitCamera3D::default();
-    cam.set_vertical_exaggeration(12.0);
-    assert!((cam.z_exaggeration - 5.0).abs() < 1e-6);
-    cam.set_vertical_exaggeration(0.2);
-    assert!((cam.z_exaggeration - 1.0).abs() < 1e-6);
+    cam.set_vertical_exaggeration(15.0);
+    assert!((cam.z_exaggeration - HGIS_Z_EXAG_MAX).abs() < 1e-6);
+    cam.set_vertical_exaggeration(0.05);
+    assert!((cam.z_exaggeration - HGIS_Z_EXAG_MIN).abs() < 1e-6);
 
     let grid = [10.0_f32, 20.0, 30.0, 40.0];
     let z_center = sample_dem_bilinear(&grid, 2, 2, 0.0, 0.0, 10.0, 5.0, 5.0, true);
@@ -77,15 +77,9 @@ fn test_section_profile_bilinear_interpolation_center_10_20_30_40_yields_exact_2
 }
 
 #[test]
-fn test_paleo_vertical_exaggeration_clamping_25_to_10_neg2_to_05_and_reset_to_north() {
+fn test_vertical_exaggeration_nan_fallback_and_reset_to_north() {
     let mut cam = OrbitCamera3D::default();
-    cam.set_paleo_vertical_exaggeration(25.0);
-    assert!((cam.z_exaggeration - 10.0).abs() < 1e-6);
-
-    cam.set_paleo_vertical_exaggeration(-2.0);
-    assert!((cam.z_exaggeration - 0.5).abs() < 1e-6);
-
-    cam.set_paleo_vertical_exaggeration(f32::NAN);
+    cam.set_vertical_exaggeration(f32::NAN);
     assert!((cam.z_exaggeration - HGIS_Z_EXAG_DEFAULT).abs() < 1e-6);
 
     let dist = cam.reset_to_north(f32::NAN);

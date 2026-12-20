@@ -117,6 +117,8 @@ pub struct HomeMapTabState {
         strata_geo::grid_transform::GridTransform,
         Vec<f64>,
     )>,
+    /// Real Terrain 3D session, cached render texture, and background worker state (`gui_tab_terrain3d_view.rs`).
+    pub(crate) terrain3d: crate::gui_tab_terrain3d::Terrain3dSessionState,
 }
 
 impl Default for HomeMapTabState {
@@ -187,6 +189,7 @@ impl Default for HomeMapTabState {
             basemap_brightness: HGIS_BASEMAP_DEFAULT_BRIGHTNESS,
             real_survey,
             dem_grid: None,
+            terrain3d: crate::gui_tab_terrain3d::Terrain3dSessionState::default(),
         }
     }
 }

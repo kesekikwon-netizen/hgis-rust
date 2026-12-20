@@ -117,6 +117,10 @@ impl StrataAppState {
         self.drop_topographic_post();
         self.drop_heritage_run();
         (self.dem_look, self.dem_follow, self.dem_zoom_wanted) = Default::default();
+        self.home_map.dem_grid = None;
+        self.home_map.terrain3d.reset();
+        self.terrain3d_z_exaggeration = strata_terrain3d::terrain3d_camera::HGIS_Z_EXAG_DEFAULT;
+        self.modals.strata3d.reset();
         self.right_inspector = crate::right_inspector::RightInspectorState::new_default();
         self.home_map.scene = strata_canvas2d::painter_scene::MapSceneModel::default();
         self.home_map.selected_feature_idx = None;
