@@ -1,7 +1,5 @@
 //! PERF-04 tests: revision-based cache reuse/invalidation, viewport bbox culling, and shared local earcut.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -86,7 +84,12 @@ fn viewport_bbox_culling_skips_offscreen_features_and_keeps_visible_ones() {
     let closed_paths = out
         .shapes
         .iter()
-        .filter(|s| matches!(&s.shape, Shape::Path(path) if path.closed))
+        .filter(|s| {
+            matches!(
+                &s.shape,
+                Shape::Path(path) if path.closed || (path.points.len() >= 4 && path.points.first() == path.points.last())
+            )
+        })
         .count();
     assert_eq!(closed_paths, 1, "off-screen polygon must be culled before emitting shapes");
 }

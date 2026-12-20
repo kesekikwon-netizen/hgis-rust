@@ -1,7 +1,5 @@
 //! The map frame of a sheet as a view of the map, for the reference layers.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use eframe::egui::{self, epaint::Shape, pos2, vec2, RawInput, Rect};
 
 use super::*;
@@ -68,7 +66,11 @@ fn the_survey_area_is_drawn_in_the_map_frame_at_the_size_of_the_paper() {
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            Shape::Path(path) if path.closed => Some((Rect::from_points(&path.points), path.stroke.width)),
+            Shape::Path(path)
+                if path.closed || (path.points.len() >= 4 && path.points.first() == path.points.last()) =>
+            {
+                Some((Rect::from_points(&path.points), path.stroke.width))
+            }
             _ => None,
         })
         .collect();
