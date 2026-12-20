@@ -191,12 +191,12 @@ fn style_tab_edits_the_chosen_layer_in_place() {
 fn style_tab_fill_and_outline_can_be_turned_off() {
     let mut h = Harness::open_demo();
     h.app.right_inspector.selected_layer_key = Some("유구 (면)".to_owned());
-    h.click_text("채우기 없음 (외곽선만)");
+    h.click_text("채우기 없음 (선만)");
     let s1 = h.style_of("feature_poly");
     assert_eq!(s1.fill[3], 0);
     assert!(s1.stroke[3] > 0);
-    h.click_text("채우기 없음 (외곽선만)");
-    h.click_text("외곽선 없음");
+    h.click_text("채우기 없음 (선만)");
+    h.click_text("선 없음");
     let s2 = h.style_of("feature_poly");
     assert!(s2.fill[3] > 0);
     assert_eq!(s2.stroke[3], 0);
@@ -223,7 +223,7 @@ fn plate_tab_swatch_width_row_and_geometry_labels() {
     // Line layer hides fill/stroke checkboxes, shows 「선 굵기」, and preserves section_line white casing.
     h.app.right_inspector.selected_layer_key = Some("단면선".to_owned());
     let line_txt = h.texts();
-    assert!(line_txt.contains("선 굵기") && !line_txt.contains("채우기 없음 (외곽선만)") && !line_txt.contains("외곽선 없음"), "{line_txt}");
+    assert!(line_txt.contains("선 굵기") && !line_txt.contains("채우기 없음 (선만)") && !line_txt.contains("선 없음"), "{line_txt}");
     h.click_swatch(4);
     let sec = h.style_of("section_line");
     assert_eq!(sec.stroke, [0x25, 0x63, 0xEB, 255]);
@@ -232,7 +232,7 @@ fn plate_tab_swatch_width_row_and_geometry_labels() {
     // Point layer shows both checkboxes and 「점 크기」, editing marker_size_mm.
     h.app.right_inspector.selected_layer_key = Some("유물".to_owned());
     let pt_txt = h.texts();
-    assert!(pt_txt.contains("점 크기") && pt_txt.contains("채우기 없음 (외곽선만)") && pt_txt.contains("외곽선 없음"), "{pt_txt}");
+    assert!(pt_txt.contains("점 크기") && pt_txt.contains("채우기 없음 (선만)") && pt_txt.contains("선 없음"), "{pt_txt}");
     h.set_spin_mm("5.2");
     assert!((h.style_of("artifact_point").marker_size_mm - 5.2).abs() < 1e-4);
 }
@@ -243,8 +243,8 @@ fn checkbox_and_point_colour_invariants_match_cpp() {
     let mut h = Harness::open_demo();
     h.app.right_inspector.selected_layer_key = Some("유구 (면)".to_owned());
     h.click_swatch(4);
-    h.click_text("채우기 없음 (외곽선만)");
-    h.click_text("외곽선 없음");
+    h.click_text("채우기 없음 (선만)");
+    h.click_text("선 없음");
     let look = h.style_of("feature_poly");
     assert_eq!(look.stroke[3], 0);
     assert_eq!(look.fill, [0x25, 0x63, 0xEB, 50], "not a grey hairline");
@@ -252,7 +252,7 @@ fn checkbox_and_point_colour_invariants_match_cpp() {
 
     // polygonColourKeepsNoOutline (:136-145)
     h.app.right_inspector.selected_layer_key = Some("조사구역".to_owned());
-    h.click_text("외곽선 없음");
+    h.click_text("선 없음");
     h.click_swatch(4);
     let area = h.style_of("survey_area");
     assert_eq!((area.stroke[3], area.fill), (0, [0x25, 0x63, 0xEB, 50]));
@@ -267,11 +267,11 @@ fn checkbox_and_point_colour_invariants_match_cpp() {
 
     // pointComesBackSolidWithAVisibleOutline (:160-174)
     h.app.home_map.real_survey.layer_styles.remove("artifact_point");
-    h.click_text("채우기 없음 (외곽선만)");
-    h.click_text("채우기 없음 (외곽선만)");
+    h.click_text("채우기 없음 (선만)");
+    h.click_text("채우기 없음 (선만)");
     assert_eq!(h.style_of("artifact_point").fill[3], 255);
-    h.click_text("외곽선 없음");
-    h.click_text("외곽선 없음");
+    h.click_text("선 없음");
+    h.click_text("선 없음");
     let pt = h.style_of("artifact_point");
     assert_eq!(pt.stroke[3], 255);
     assert_ne!([pt.stroke[0], pt.stroke[1], pt.stroke[2]], [pt.fill[0], pt.fill[1], pt.fill[2]]);
@@ -290,6 +290,6 @@ fn boxes_follow_external_change_and_most_recent_layer_choice() {
     let shapes = h.settle();
     assert!(all_texts(&shapes).iter().any(|t| t == "1.0 mm"));
     assert!(swatch_rects(&shapes)[0].1 >= 2.5, "red swatch follows external change");
-    h.click_text("채우기 없음 (외곽선만)");
+    h.click_text("채우기 없음 (선만)");
     assert!(h.style_of("trial_trench").fill[3] > 0);
 }

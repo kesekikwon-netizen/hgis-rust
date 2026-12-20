@@ -25,6 +25,8 @@ pub struct SheetPdfLabel {
     pub text: String,
     pub xy: [f64; 2],
     pub size_pt: f64,
+    pub color_rgb: [u8; 3],
+    pub halo_rgb: Option<[u8; 3]>,
 }
 
 /// What one sheet PDF draws. `map_center_xy`, `rings` and `labels` are work-CRS metres.
@@ -46,22 +48,31 @@ pub struct VectorSheetPdf<'a> {
     pub map_jpeg_px: [u32; 2],
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Run {
     pub(crate) size: f64,
     pub(crate) x: f64,
     pub(crate) y: f64,
     pub(crate) max_width_pt: Option<f64>,
     pub(crate) text: String,
+    pub(crate) color_rgb: Option<[u8; 3]>,
+    pub(crate) halo_rgb: Option<[u8; 3]>,
+    pub(crate) clip_pt: Option<[f64; 4]>,
 }
 
 /// Vector paths and text runs of one sheet in sheet PDF coordinates (`LayoutService.cpp`).
+#[cfg(test)]
 pub(crate) fn sheet_runs_and_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
-    let (mut runs, body) = page_body(doc);
-    for label in doc.labels {
-        let at = doc.sheet.world_to_sheet_mm(doc.map_center_xy, label.xy);
-        text_at(&mut runs, doc.sheet.height_mm, at[0], at[1], label.size_pt, &label.text);
-    }
+    sheet_runs_and_body_styled(doc, &[])
+}
+
+/// Vector paths (legacy rings plus styled rings) and text runs of one sheet.
+pub(crate) fn sheet_runs_and_body_styled(
+    doc: &VectorSheetPdf<'_>,
+    styled_rings: &[StyledSheetRing],
+) -> (Vec<Run>, String) {
+    let (mut runs, body) = page_body(doc, styled_rings);
+    style::push_feature_labels(&mut runs, doc);
     (runs, body)
 }
 
@@ -71,23 +82,42 @@ pub(crate) fn append_runs(body: &mut String, runs: &[Run], cids: &std::collectio
         if hex.is_empty() {
             continue;
         }
-        let size = format!("{:.2}", run.size).trim_end_matches('0').trim_end_matches('.').to_owned();
-        body.push_str(&format!("BT /F1 {size} Tf {:.2} {:.2} Td <{hex}> Tj ET\n", run.x, run.y));
+        style::append_run(body, run, &hex);
     }
 }
 
 /// Bytes of the vector sheet. A picture of the whole page is not this file.
 pub fn render_vector_sheet_pdf(doc: &VectorSheetPdf<'_>) -> StrataResult<Vec<u8>> {
-    let (runs, body) = sheet_runs_and_body(doc);
-    let face = font::embed_face(runs.iter().flat_map(|run| run.text.chars()));
-    render_vector_sheet_pdf_with_face(doc, runs, body, face)
+    render_vector_sheet_pdf_styled(doc, &[])
 }
 
+/// Bytes of the vector sheet with per-layer styled vector rings.
+pub fn render_vector_sheet_pdf_styled(
+    doc: &VectorSheetPdf<'_>,
+    styled_rings: &[StyledSheetRing],
+) -> StrataResult<Vec<u8>> {
+    let (runs, body) = sheet_runs_and_body_styled(doc, styled_rings);
+    let ext_gstate = style::collect_ext_gstate(styled_rings);
+    let face = font::embed_face(runs.iter().flat_map(|run| run.text.chars()));
+    render_vector_sheet_pdf_with_face_and_gstate(doc, runs, body, face, &ext_gstate)
+}
+
+#[cfg(test)]
 pub(crate) fn render_vector_sheet_pdf_with_face(
+    doc: &VectorSheetPdf<'_>,
+    runs: Vec<Run>,
+    body: String,
+    face: Option<font::EmbeddedFace>,
+) -> StrataResult<Vec<u8>> {
+    render_vector_sheet_pdf_with_face_and_gstate(doc, runs, body, face, "")
+}
+
+pub(crate) fn render_vector_sheet_pdf_with_face_and_gstate(
     doc: &VectorSheetPdf<'_>,
     runs: Vec<Run>,
     mut body: String,
     face: Option<font::EmbeddedFace>,
+    ext_gstate: &str,
 ) -> StrataResult<Vec<u8>> {
     let Some(face) = face.filter(|f| !f.ttf.is_empty()) else {
         return Err(StrataError::Export(
@@ -115,10 +145,11 @@ pub(crate) fn render_vector_sheet_pdf_with_face(
     let family = &face.family;
     let widths = encode::width_array(&face.width);
     let base = family.replace(' ', "");
+    let page = style::inject_ext_gstate(encode::page_dict(doc, image.is_some(), image_obj), ext_gstate);
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        encode::page_dict(doc, image.is_some(), image_obj),
+        page,
         encode::stream_obj(&body),
         format!("<< /Type /Font /Subtype /Type0 /BaseFont /{base} /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 8 0 R >>").into_bytes(),
         format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity {widths} >>").into_bytes(),
@@ -133,7 +164,7 @@ pub(crate) fn render_vector_sheet_pdf_with_face(
     Ok(encode::pdf_file(&objects, info))
 }
 
-fn page_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
+fn page_body(doc: &VectorSheetPdf<'_>, styled_rings: &[StyledSheetRing]) -> (Vec<Run>, String) {
     let sheet = doc.sheet;
     let h = sheet.height_mm;
     let mut body = String::from("0.85 w 0.067 0.094 0.153 RG 0.067 0.094 0.153 rg\n");
@@ -144,6 +175,7 @@ fn page_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
     body.push_str(&paths::rect_op(h, &sheet.title_block_rect, "S"));
     body.push_str(&paths::north_path(h, &sheet.north_arrow_rect));
     body.push_str(&paths::rings_path(sheet, doc.map_center_xy, doc.rings));
+    body.push_str(&style::styled_rings_path(sheet, doc.map_center_xy, styled_rings));
     let mut runs = Vec::new();
     // LayoutService.cpp:414 — title band, 15 pt, 10 mm from the left and 5 mm from the top.
     text_at(&mut runs, h, 10.0, 5.0, 15.0, doc.title);
@@ -159,30 +191,9 @@ fn page_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
         );
     }
     // KaDrawingStudio.cpp:2915 — the words under the scale bar.
-    text_at(
-        &mut runs,
-        h,
-        sheet.scale_text_rect.x_mm,
-        sheet.scale_text_rect.y_mm,
-        9.0,
-        doc.scale_label,
-    );
-    text_at(
-        &mut runs,
-        h,
-        sheet.crs_label_rect.x_mm,
-        sheet.crs_label_rect.y_mm,
-        8.0,
-        doc.crs_label,
-    );
-    text_at(
-        &mut runs,
-        h,
-        sheet.north_arrow_rect.x_mm,
-        sheet.north_arrow_rect.y_mm,
-        12.0,
-        doc.north_label,
-    );
+    text_at(&mut runs, h, sheet.scale_text_rect.x_mm, sheet.scale_text_rect.y_mm, 9.0, doc.scale_label);
+    text_at(&mut runs, h, sheet.crs_label_rect.x_mm, sheet.crs_label_rect.y_mm, 8.0, doc.crs_label);
+    text_at(&mut runs, h, sheet.north_arrow_rect.x_mm, sheet.north_arrow_rect.y_mm, 12.0, doc.north_label);
     text_at(
         &mut runs,
         h,
@@ -193,14 +204,7 @@ fn page_body(doc: &VectorSheetPdf<'_>) -> (Vec<Run>, String) {
     );
     let row = (f64::from(sheet.legend_font_pt.max(6)) - 1.0).max(5.0);
     for (i, name) in doc.legend_rows.iter().enumerate() {
-        text_at(
-            &mut runs,
-            h,
-            sheet.legend_rect.x_mm + 1.5,
-            sheet.legend_rect.y_mm + 6.0 + row * 0.35 * i as f64,
-            row,
-            name,
-        );
+        text_at(&mut runs, h, sheet.legend_rect.x_mm + 1.5, sheet.legend_rect.y_mm + 6.0 + row * 0.35 * i as f64, row, name);
     }
     (runs, body)
 }
@@ -215,6 +219,9 @@ pub(crate) fn text_at(runs: &mut Vec<Run>, page_h: f64, x_mm: f64, top_mm: f64, 
         y: mm_to_pdf_points(page_h - top_mm) - size * 0.8,
         max_width_pt: None,
         text: text.to_owned(),
+        color_rgb: None,
+        halo_rgb: None,
+        clip_pt: None,
     });
 }
 
@@ -236,6 +243,9 @@ pub(crate) fn text_at_elided(
         y: mm_to_pdf_points(page_h - top_mm) - size * 0.8,
         max_width_pt: Some(mm_to_pdf_points(max_width_mm)),
         text: text.to_owned(),
+        color_rgb: None,
+        halo_rgb: None,
+        clip_pt: None,
     });
 }
 
@@ -245,8 +255,11 @@ mod paths;
 pub(crate) mod encode;
 #[path = "sheet_pdf_font.rs"]
 pub(crate) mod font;
+#[path = "sheet_pdf_vector_style.rs"]
+pub(crate) mod style;
 
 pub use encode::extracted_text;
+pub use style::StyledSheetRing;
 
 #[cfg(test)]
 #[path = "sheet_pdf_vector_tests.rs"]

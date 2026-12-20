@@ -4,7 +4,6 @@
 //! 기존 호출부의 `strata_check_export::submit_package::<이름>` 경로는 그대로 동작한다.
 
 pub use crate::submit_audit::*;
-pub use crate::submit_export::*;
 pub use crate::submit_manifest::*;
 
 #[cfg(test)]

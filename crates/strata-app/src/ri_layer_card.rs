@@ -5,19 +5,20 @@ use eframe::egui::{self, Color32, Pos2, RichText, Stroke, Vec2};
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
+use crate::feature_style::StyleMode;
 use crate::gui_tab_home::saved_gpkg_layer_title;
+use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::{read_simple_vector_style, KA_STYLE_PALETTE};
 use crate::survey_paint_layers::base_style_for_table;
 use crate::survey_style::{mm_to_points, DomainStyle, GeomKind, MARKER_OUTLINE_MM};
-
-const INK: Color32 = Color32::from_rgb(0x1F, 0x23, 0x28);
-const MUTED: Color32 = Color32::from_rgb(0x65, 0x6D, 0x76);
-const BORDER: Color32 = Color32::from_rgb(0xD0, 0xCD, 0xC2);
 
 const EMPTY_SENTENCE: &str =
     "지도에서 도형을 고르거나 왼쪽 목록에서 레이어를 고르면 그 레이어의 색과 굵기를 여기서 바로 바꿉니다.";
 const LINE_MAP_SENTENCE: &str =
     "선으로 된 지도의 선 색은 왼쪽 목록에서 그 레이어를 오른쪽 클릭해 「면·외곽선 색」으로 바꿉니다.";
+/// Automatic-style guidance (`target/cpp-ref/src/app/KaInspectorStyle.cpp:160`).
+const AUTOMATIC_MODE_NOTE: &str =
+    "지금은 종류·시대별 색입니다. 여기서 색·굵기나 채우기·선을 바꾸면 한 가지 색으로 바뀝니다.";
 
 #[derive(Clone, Default)]
 struct StyleSourceMemory {
@@ -76,12 +77,12 @@ fn paint_layer_swatch(ui: &mut egui::Ui, kind: GeomKind, s: DomainStyle) {
             }
         }
     }
-    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, ui_colors::ink()), egui::StrokeKind::Inside);
 }
 
 fn sentence(ui: &mut egui::Ui, text: &str) {
     ui.add_space(16.0);
-    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(MUTED)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(ui_colors::ink_muted())).wrap());
     ui.add_space(16.0);
 }
 
@@ -184,10 +185,10 @@ impl StrataAppState {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 paint_layer_swatch(ui, kind, domain);
-                ui.add(egui::Label::new(RichText::new(&name).size(13.0).color(INK)).wrap());
+                ui.add(egui::Label::new(RichText::new(&name).size(13.0).color(ui_colors::ink())).wrap());
             });
             // Colour swatches: label "색" above 2x4 grid of 44x24 buttons (`KaInspectorStyle.cpp:55-70, 213-225`).
-            ui.label(RichText::new("색").size(12.0).color(INK));
+            ui.label(RichText::new("색").size(12.0).color(ui_colors::ink()));
             let simple = read_simple_vector_style(&table, &self.home_map.real_survey.layer_styles);
             let current = if kind == GeomKind::Point || simple.no_stroke { simple.fill } else { simple.stroke };
             let mut picked: Option<[u8; 3]> = None;
@@ -197,7 +198,7 @@ impl StrataAppState {
                     for &(r, g, b, tip) in row {
                         let chosen = current[3] > 0 && [r, g, b] == [current[0], current[1], current[2]];
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 24.0), egui::Sense::click());
-                        let stroke = if chosen { Stroke::new(3.0, INK) } else { Stroke::new(1.0, BORDER) };
+                        let stroke = if chosen { Stroke::new(3.0, ui_colors::ink()) } else { Stroke::new(1.0, ui_colors::border()) };
                         ui.painter().rect(rect, 4.0, Color32::from_rgb(r, g, b), stroke, egui::StrokeKind::Inside);
                         if resp.on_hover_text(tip).clicked() {
                             picked = Some([r, g, b]);
@@ -208,16 +209,18 @@ impl StrataAppState {
             if let Some(rgb) = picked {
                 self.style_tab_pick_color(&table, kind, rgb);
             }
-            // Checkboxes hidden on Line layers (`KaInspectorStyle.cpp:72-79, 131-133, 156-157`).
+            // Checkboxes hidden on Line layers (`KaInspectorStyle.cpp:72-79, 131-133, 150-157`).
             if kind != GeomKind::Line {
+                let automatic = self.is_automatic_style(&table);
                 let cur = read_simple_vector_style(&table, &self.home_map.real_survey.layer_styles);
-                let mut nf = cur.no_fill;
-                if ui.checkbox(&mut nf, "채우기 없음 (외곽선만)").changed() {
+                let mut nf = cur.no_fill && !automatic;
+                if ui.checkbox(&mut nf, "채우기 없음 (선만)").changed() {
                     self.style_tab_set_off(&table, kind, true, nf);
                 }
+                let automatic = self.is_automatic_style(&table);
                 let cur = read_simple_vector_style(&table, &self.home_map.real_survey.layer_styles);
-                let mut ns = cur.no_stroke;
-                if ui.checkbox(&mut ns, "외곽선 없음").changed() {
+                let mut ns = cur.no_stroke && !automatic;
+                if ui.checkbox(&mut ns, "선 없음").changed() {
                     self.style_tab_set_off(&table, kind, false, ns);
                 }
             }
@@ -232,7 +235,7 @@ impl StrataAppState {
             let clamped = f64::from(raw_mm).clamp(0.2, 12.0);
             let mut val = clamped;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(width_label).size(12.0).color(INK));
+                ui.label(RichText::new(width_label).size(12.0).color(ui_colors::ink()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let drag = egui::DragValue::new(&mut val)
                         .range(0.2..=12.0)
@@ -245,7 +248,19 @@ impl StrataAppState {
                     }
                 });
             });
+            // Automatic mode guidance (`KaInspectorStyle.cpp:99-102, 160-162`).
+            if self.is_automatic_style(&table) {
+                ui.add(egui::Label::new(RichText::new(AUTOMATIC_MODE_NOTE).size(12.0).color(ui_colors::ink_muted())).wrap());
+            }
         });
+    }
+
+    fn is_automatic_style(&self, table: &str) -> bool {
+        self.home_map
+            .real_survey
+            .layer_styles
+            .get(table)
+            .is_some_and(|s| s.mode != StyleMode::Single)
     }
 }
 

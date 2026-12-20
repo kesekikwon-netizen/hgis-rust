@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use strata_types::error::{StrataError, StrataResult};
 
 use crate::sheet_pdf_export::mm_to_pdf_points;
-use crate::sheet_pdf_vector::{append_runs, encode, font, sheet_runs_and_body, Run, VectorSheetPdf};
+use crate::sheet_pdf_vector::{
+    append_runs, encode, font, sheet_runs_and_body_styled, style, Run, StyledSheetRing, VectorSheetPdf,
+};
 
 #[path = "sheet_pdf_tiled_marks.rs"]
 mod marks;
@@ -81,6 +83,18 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
     cancel: Option<&AtomicBool>,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> StrataResult<Vec<u8>> {
+    render_tiled_vector_sheet_pdf_styled_with_cancel(doc, &[], plan, cancel, progress)
+}
+
+/// Renders a multi-page tiled vector PDF with per-layer styled vector rings
+/// (`TilePrint::renderTiles`, `TilePrint.cpp:419-453`).
+pub fn render_tiled_vector_sheet_pdf_styled_with_cancel(
+    doc: &VectorSheetPdf<'_>,
+    styled_rings: &[StyledSheetRing],
+    plan: &TiledPdfPlan<'_>,
+    cancel: Option<&AtomicBool>,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> StrataResult<Vec<u8>> {
     if plan.paper_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) || !plan.scale.is_finite() || plan.scale <= 0.0 {
         return Err(StrataError::Export("도면이나 용지 크기를 알 수 없습니다.".to_owned()));
     }
@@ -92,7 +106,8 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
     }
     let total = plan.pages.len() + usize::from(plan.overview);
     let mut done = 0usize;
-    let (sheet_runs, mut sheet_body) = sheet_runs_and_body(doc);
+    let (sheet_runs, mut sheet_body) = sheet_runs_and_body_styled(doc, styled_rings);
+    let ext_gstate = style::collect_ext_gstate(styled_rings);
     let mut page_parts: Vec<(String, Vec<Run>)> = Vec::with_capacity(total);
     if plan.overview {
         page_parts.push(marks::build_overview_page(doc, plan));
@@ -133,7 +148,7 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
     let all_runs: Vec<Run> = sheet_runs
         .iter()
         .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
-        .map(|r| Run { size: r.size, x: r.x, y: r.y, max_width_pt: None, text: r.text.clone() })
+        .cloned()
         .collect();
     let (cids, cmap) = encode::unicode_map(&all_runs, &face.cid);
     append_runs(&mut sheet_body, &sheet_runs, &cids);
@@ -167,8 +182,9 @@ pub fn render_tiled_vector_sheet_pdf_with_cancel(
     } else {
         String::new()
     };
+    let form_extgstate = if ext_gstate.is_empty() { String::new() } else { format!(" {ext_gstate}") };
     let form_dict = format!(
-        "<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R >>{form_xobj} >> /Length {} >>\nstream\n{sheet_body}endstream",
+        "<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 {:.2} {:.2}] /Resources << /Font << /F1 3 0 R >>{form_xobj}{form_extgstate} >> /Length {} >>\nstream\n{sheet_body}endstream",
         mm_to_pdf_points(doc.sheet.width_mm),
         mm_to_pdf_points(doc.sheet.height_mm),
         sheet_body.len()

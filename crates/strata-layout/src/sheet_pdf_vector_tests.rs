@@ -9,8 +9,10 @@
 use crate::picture_pdf::picture_page_pdf;
 use crate::sheet_composer::{DrawingSheet, SheetOrientation, SheetPaperSize};
 use crate::sheet_pdf_export::mm_to_pdf_points;
+use crate::sheet_pdf_tiled::{render_tiled_vector_sheet_pdf_styled_with_cancel, TiledPdfPage, TiledPdfPlan};
 use crate::sheet_pdf_vector::{
-    extracted_text, render_vector_sheet_pdf, SheetPdfLabel, SheetVectorRing, VectorSheetPdf,
+    extracted_text, render_vector_sheet_pdf, render_vector_sheet_pdf_styled, SheetPdfLabel,
+    SheetVectorRing, StyledSheetRing, VectorSheetPdf,
 };
 
 fn pt(mm: f64) -> String {
@@ -155,7 +157,13 @@ fn a_survey_ring_is_a_path_at_the_paper_scale() {
 fn a_feature_label_is_extractable_text() {
     let sheet = page(SheetPaperSize::A4, SheetOrientation::Portrait);
     let center = [200_000.0, 400_000.0];
-    let label = SheetPdfLabel { text: "1호 주거지".to_owned(), xy: center, size_pt: 8.0 };
+    let label = SheetPdfLabel {
+        text: "1호 주거지".to_owned(),
+        xy: center,
+        size_pt: 8.0,
+        color_rgb: [31, 35, 40],
+        halo_rgb: Some([255, 255, 255]),
+    };
     let pdf = render_vector_sheet_pdf(&VectorSheetPdf {
         sheet: &sheet,
         title: "유구",
@@ -230,4 +238,61 @@ fn font_failure_or_empty_ttf_returns_error_and_never_emits_zero_byte_fontfile2()
     let raw = String::from_utf8_lossy(&ok_pdf);
     assert!(raw.contains("/FontFile2 9 0 R"), "missing FontFile2 reference");
     assert!(!raw.contains("9 0 obj\n<< /Length 0 >>"), "FontFile2 stream must not be 0 bytes");
+}
+
+#[test]
+fn styled_rings_and_labels_emit_extgstate_widths_halos_and_tiled_form_resources() {
+    let mut sheet = page(SheetPaperSize::A4, SheetOrientation::Portrait);
+    sheet.scale_denominator = 5_000;
+    let center = [200_000.0, 400_000.0];
+    let styled = [
+        StyledSheetRing {
+            xy: vec![center, [center[0] + 80.0, center[1]], [center[0] + 80.0, center[1] + 40.0]],
+            closed: true,
+            stroke_rgba: Some([0x25, 0x63, 0xEB, 255]),
+            stroke_width_pt: mm_to_pdf_points(1.8),
+            fill_rgba: Some([0x25, 0x63, 0xEB, 50]),
+            dashed: false,
+        },
+        StyledSheetRing {
+            xy: vec![center, [center[0] - 40.0, center[1]]],
+            closed: false,
+            stroke_rgba: Some([190, 24, 93, 255]),
+            stroke_width_pt: mm_to_pdf_points(1.2),
+            fill_rgba: None,
+            dashed: true,
+        },
+    ];
+    let labels = [SheetPdfLabel {
+        text: "T-1\n(40.0 ㎡)".to_owned(),
+        xy: center,
+        size_pt: 11.5,
+        color_rgb: [15, 23, 42],
+        halo_rgb: Some([255, 255, 255]),
+    }];
+    let doc = VectorSheetPdf {
+        sheet: &sheet, title: "유구", lines: &[], scale_label: "축척 1 : 5000", crs_label: "EPSG:5187",
+        legend_title: "범례", legend_rows: &[], north_label: "N", map_center_xy: center,
+        rings: &[], labels: &labels, map_jpeg: None, map_jpeg_px: [0, 0],
+    };
+    let pdf = render_vector_sheet_pdf_styled(&doc, &styled).expect("styled vector PDF");
+    let raw = String::from_utf8_lossy(&pdf);
+    assert!(raw.contains("/ExtGState << /GS50_255 << /Type /ExtGState /ca 0.196 /CA 1.000 >> >>"), "{raw}");
+    assert!(raw.contains("/GS50_255 gs") && raw.contains("h B\nQ\n") && raw.contains("[5.67 2.83] 0 d"));
+    assert!(raw.contains(&format!("{:.2} w 0.145 0.388 0.922 RG", mm_to_pdf_points(1.8))));
+    assert!(raw.contains("1 j 1 J") && raw.contains("/Artifact BMC") && raw.contains("1 Tr") && raw.contains("0 Tr"));
+    assert!(raw.contains("/F1 11.5 Tf"), "label font size_pt must be forwarded");
+    let text = extracted_text(&pdf);
+    assert!(text.contains("T-1") && text.contains("(40.0 ㎡)"), "{text}");
+
+    let tile = [TiledPdfPage { source_mm: [0.0, 0.0, 200.0, 287.0], target_mm: [5.0, 5.0, 200.0, 287.0], row: 0, col: 0 }];
+    let plan = TiledPdfPlan {
+        paper_mm: [210.0, 297.0], printable_mm: [5.0, 5.0, 200.0, 287.0], landscape: false,
+        scale: 1.0, overlap_mm: 10.0, rows: 1, cols: 1, marks: false, overview: false,
+        sheet_name: "A4", paper_scale_text: "1:5,000", pages: &tile,
+    };
+    let tiled = render_tiled_vector_sheet_pdf_styled_with_cancel(&doc, &styled, &plan, None, &mut |_, _| true)
+        .expect("styled tiled PDF");
+    let tiled_raw = String::from_utf8_lossy(&tiled);
+    assert!(tiled_raw.contains("/Subtype /Form") && tiled_raw.contains("/ExtGState << /GS50_255"));
 }
