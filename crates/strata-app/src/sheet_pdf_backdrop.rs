@@ -35,12 +35,6 @@ impl StrataAppState {
         })
     }
 
-    /// True when the sheet has at least one visible tile layer or downloaded reference vector
-    /// layer capable of contributing a map backdrop.
-    pub(crate) fn has_visible_sheet_backdrop(&self) -> bool {
-        self.has_visible_sheet_tile_layers() || self.has_visible_sheet_ref_vectors()
-    }
-
     /// True when `scene` painted either arrived tile layers or visible downloaded reference
     /// vectors, shared by both Drawing Studio PDF export and submit-package `조사도면.pdf`.
     pub(crate) fn has_rendered_sheet_backdrop(&self, scene: &SheetScene) -> bool {
@@ -49,10 +43,13 @@ impl StrataAppState {
 
     /// Renders the offscreen backdrop-only JPEG inside `self.drawing.sheet.map_frame`.
     ///
-    /// Returns `None` when neither tile layers arrived nor visible reference vectors exist,
-    /// preserving pure vector PDFs when no backdrop was painted.
+    /// Returns `None` immediately before creating `SheetScene` when offline with no visible
+    /// reference vectors (or when neither tiles nor reference vectors are visible), preserving
+    /// pure vector PDFs and avoiding host tile cache / API key reads in offline mode.
     pub(crate) fn sheet_pdf_map_jpeg(&mut self) -> Option<(Vec<u8>, [u32; 2])> {
-        if !self.has_visible_sheet_backdrop() {
+        let wait_for_tiles =
+            self.has_visible_sheet_tile_layers() && strata_net::network::is_allowed();
+        if !wait_for_tiles && !self.has_visible_sheet_ref_vectors() {
             return None;
         }
         let paper_mm = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
@@ -60,8 +57,6 @@ impl StrataAppState {
         let dpi = print_dpi(paper_mm);
         let mut scene = SheetScene::new_backdrop(paper_mm, px_per_mm, dpi);
         let deadline = Instant::now() + SUBMIT_BACKDROP_MAX_WAIT;
-        let wait_for_tiles =
-            self.has_visible_sheet_tile_layers() && strata_net::network::is_allowed();
         loop {
             scene.pass(self);
             let done = if wait_for_tiles {
@@ -79,7 +74,11 @@ impl StrataAppState {
         if !self.has_rendered_sheet_backdrop(&scene) {
             return None;
         }
-        let f = self.drawing.sheet.map_frame;
+        let f = if self.drawing.sheet.map_frame.is_valid() {
+            self.drawing.sheet.map_frame
+        } else {
+            self.drawing.sheet.standard_chrome().map
+        };
         let raster = scene.raster();
         encode_basemap_jpeg(&raster, [f.x_mm, f.y_mm, f.width_mm, f.height_mm], dpi)
     }

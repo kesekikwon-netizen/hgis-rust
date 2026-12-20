@@ -74,27 +74,31 @@ fn checklist_revision_key(app: &StrataAppState) -> u64 {
     h.u64(s.map_frame.width_mm.to_bits());
     h.u64(s.map_frame.height_mm.to_bits());
     h.u64(u64::from(s.legend_visible));
-    let center = app
-        .drawing
-        .sheet_center
-        .or_else(|| app.reference_circle_centre())
-        .unwrap_or(app.home_map.viewport.center_xy);
-    h.u64(u64::from(app.drawing.sheet_center.is_some()));
-    h.u64(center[0].to_bits());
-    h.u64(center[1].to_bits());
+    match app.drawing.sheet_center {
+        Some([cx, cy]) => {
+            h.u64(1);
+            h.u64(cx.to_bits());
+            h.u64(cy.to_bits());
+        }
+        None => {
+            h.u64(0);
+            h.u64(app.home_map.viewport.center_xy[0].to_bits());
+            h.u64(app.home_map.viewport.center_xy[1].to_bits());
+        }
+    }
     h.u64(app.drawing.removed_items.len() as u64);
     for &item in &app.drawing.removed_items {
         h.u64(item as u64);
     }
     for e in &app.left_layers.entries {
-        let is_domain = crate::checklist_state::DOMAIN_KEYS.contains(&e.layer_key.as_str());
-        let is_survey_ref = e.group == strata_types::schema::LegendGroup::SurveyData
-            && app.ref_vectors.has(&e.layer_key);
+        let is_survey = e.group == strata_types::schema::LegendGroup::SurveyData
+            || crate::checklist_state::DOMAIN_KEYS.contains(&e.layer_key.as_str());
         let is_heritage = e.layer_key.starts_with(crate::heritage_run::KEY_PREFIX);
-        if is_domain || is_survey_ref || is_heritage {
+        if is_survey || is_heritage {
             h.bytes(e.layer_key.as_bytes());
             h.bytes(e.label_ko.as_bytes());
             h.u64(u64::from(rs.is_layer_visible(&e.label_ko)));
+            h.u64(u64::from(app.ref_vectors.has(&e.layer_key)));
         }
     }
     for t in &app.survey_tables {

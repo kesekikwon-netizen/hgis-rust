@@ -17,13 +17,12 @@ pub fn default_map_rect_mm(paper_w_mm: f64, paper_h_mm: f64) -> SheetRectMm {
     }
 }
 
-/// C++ `LayoutService::standardSheetChrome(const QRectF& page, const QRectF& requestedMap)`
-/// (`target/cpp-ref/src/core/LayoutService.cpp:895-966`) 1:1 이식
+/// Port of C++ `LayoutService::standardSheetChrome` (`target/cpp-ref/src/core/LayoutService.cpp:895-966`).
+/// Intentionally sets `K_CHROME_H = 30.0` (vs C++ `33.0`) so `K_CHROME_H + K_MARGIN == 38.0 == K_FIELD_BOTTOM_CHROME_MM`,
+/// aligning `chrome.map` to 0.00 mm with `default_map_rect_mm` / `DrawingSheet::map_frame` across preview, backdrop, and PDF.
 #[must_use]
 pub fn standard_sheet_chrome(page: SheetRectMm, requested_map: SheetRectMm) -> SheetChromeRects {
-    // K_CHROME_H (30.0) + K_MARGIN (8.0) == K_FIELD_BOTTOM_CHROME_MM (38.0) so `default_map_rect_mm`
-    // is never shrunk by 3 mm, keeping `DrawingSheet::map_frame`, screen preview, raster backdrop
-    // crop, checklist extent, and `VectorSheetPdf` aligned to 0.00 mm (gap 7 + bar 12 + label 9.5 = 28.5 <= 30.0).
+    // gap (7) + bar (12) + label_gap (2.5) + label (7) = 28.5 <= 30.0; north arrow 20.0 <= 30.0.
     const K_CHROME_H: f64 = 30.0;
     const K_GAP: f64 = 7.0;
     const K_MARGIN: f64 = 8.0;

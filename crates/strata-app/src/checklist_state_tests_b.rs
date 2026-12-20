@@ -230,4 +230,33 @@ fn cached_checklist_invalidates_on_heritage_pan_items_and_1d_line_intersects() {
         serde_json::json!(false),
         "1D line extending 5 km beyond frame must not count as covered"
     );
+
+    // P1-2 (`S3-15a-FIX2`): adding a non-domain `LegendGroup::SurveyData` entry and toggling its
+    // visibility must invalidate `cached_checklist_snapshot`.
+    let _s7 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    let before = app.modals.checklist_eval_count();
+    app.left_layers.entries.push(crate::left_layer_panel::LayerTreeEntry {
+        layer_key: "user_vector:custom_survey".to_owned(),
+        label_ko: "사용자 조사도형".to_owned(),
+        group: strata_types::schema::LegendGroup::SurveyData,
+        visible: true,
+        opacity: 1.0,
+        brightness: 0.0,
+        read_only: true,
+        snap_enabled: false,
+        feature_count: 1,
+    });
+    let _s8 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(
+        app.modals.checklist_eval_count(),
+        before + 1,
+        "adding a non-domain SurveyData legend entry must invalidate checklist cache"
+    );
+    app.home_map.real_survey.layer_visible.insert("사용자 조사도형".to_owned(), false);
+    let _s9 = crate::modal_export::cached_checklist_snapshot(&mut app);
+    assert_eq!(
+        app.modals.checklist_eval_count(),
+        before + 2,
+        "toggling non-domain SurveyData visibility must invalidate checklist cache"
+    );
 }

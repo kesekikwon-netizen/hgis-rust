@@ -21,9 +21,17 @@ fn demo(dir: &Path) -> std::path::PathBuf {
     path
 }
 
+fn empty_vworld_key() -> crate::basemap_cadastral_jobs::CachedApiKey {
+    crate::basemap_cadastral_jobs::CachedApiKey::with_reader_and_clock(
+        std::sync::Arc::new(String::new),
+        std::sync::Arc::new(std::time::Instant::now),
+    )
+}
+
 fn opened(dir: &Path) -> StrataAppState {
     let path = demo(dir);
     let mut app = StrataAppState::new_startup();
+    app.vworld_api_key = empty_vworld_key();
     assert!(app.open_survey_gpkg(&path));
     app
 }

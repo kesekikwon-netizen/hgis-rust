@@ -91,10 +91,30 @@ fn online_source(key: &str, vworld_key: &str, history_key: &str) -> OnlineStatus
     OnlineStatus::NotOnline
 }
 
+fn has_visible_vworld_layer(app: &StrataAppState) -> bool {
+    let active_basemap = app.basemap_kind_to_paint();
+    app.left_layers.entries.iter().any(|entry| {
+        if !app.home_map.real_survey.is_layer_visible(&entry.label_ko) {
+            return false;
+        }
+        match entry.layer_key.as_str() {
+            "vworld_satellite" => active_basemap == Some(TileKind::Satellite),
+            "vworld_base" => active_basemap == Some(TileKind::Base),
+            "vworld_cadastral_wms" => true,
+            _ => false,
+        }
+    })
+}
+
 /// Lists visible reference, cadastral, and active basemap layers actually drawn onto the sheet
 /// for `README_submit.txt` (`SubmitReadme.cpp:66-90`).
-pub(super) fn submit_reference_lines(app: &mut StrataAppState) -> Vec<String> {
-    let vworld_key = app.vworld_api_key.get_with_change().0.to_owned();
+pub(crate) fn submit_reference_lines(app: &mut StrataAppState) -> Vec<String> {
+    // Query the VWorld credential store lazily only when a visible VWorld layer will be listed.
+    let vworld_key = if has_visible_vworld_layer(app) {
+        app.vworld_api_key.get_with_change().0.to_owned()
+    } else {
+        String::new()
+    };
     let history_key = app.history_gis_key.clone();
     submit_reference_lines_with(app, &vworld_key, &history_key)
 }

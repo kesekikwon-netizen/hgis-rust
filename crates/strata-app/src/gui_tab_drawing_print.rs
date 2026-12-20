@@ -187,7 +187,11 @@ impl StrataAppState {
             Stage::Painting => {
                 job.scene.pass(self);
                 if job.scene.ready() {
-                    let f = self.drawing.sheet.map_frame;
+                    let f = if self.drawing.sheet.map_frame.is_valid() {
+                        self.drawing.sheet.map_frame
+                    } else {
+                        self.drawing.sheet.standard_chrome().map
+                    };
                     let basemap = if self.has_rendered_sheet_backdrop(&job.scene) {
                         Some((job.scene.raster(), [f.x_mm, f.y_mm, f.width_mm, f.height_mm], job.scene.dpi))
                     } else {

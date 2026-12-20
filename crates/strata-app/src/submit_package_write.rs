@@ -12,7 +12,7 @@ use crate::app_state::StrataAppState;
 #[path = "submit_package_refs.rs"]
 mod refs;
 #[cfg(test)]
-pub(super) use refs::submit_reference_lines_with;
+pub(super) use refs::{submit_reference_lines, submit_reference_lines_with};
 
 const NO_SURVEY: &str = "먼저 조사 파일을 열어 주세요.";
 const MADE_WITH_PDF: &str = "제출 꾸러미를 만들었습니다. 인트라넷에는 SHP를 하나씩 올리세요.";

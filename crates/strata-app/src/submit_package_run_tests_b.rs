@@ -9,7 +9,7 @@ use strata_engine::{write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, T
 use strata_refmap::heritage::{CODE_COLUMN, DATASETS, NAME_COLUMN, TABLE};
 use strata_refmap::heritage_load::Loaded;
 
-use super::{opened, run_package};
+use super::{empty_vworld_key, opened, run_package};
 use crate::app_state::{MainTab, StrataAppState};
 
 fn make_heritage_gpkg(dir: &Path, center_5187: [f64; 2]) -> Loaded {
@@ -78,6 +78,7 @@ fn composed_sheet_emits_pdf_when_drawing_tab_is_closed_and_after_reopen() {
     // Save `.strata-sheets.json` and reopen in a clean app without opening Drawing tab.
     assert!(app.save_survey_project(), "save survey + sheet sidecar");
     let mut reopened = StrataAppState::new_startup();
+    reopened.vworld_api_key = empty_vworld_key();
     assert!(reopened.open_survey_gpkg(&survey_path));
     hide_online_basemaps(&mut reopened);
     assert!(!reopened.open_studio_tabs.contains(&MainTab::Drawing));
@@ -223,4 +224,32 @@ fn submit_reference_lines_reflects_unkeyed_keyed_hosts_and_omits_pictures() {
     assert!(joined_keyed.contains("api.vworld.kr (wms)"), "{joined_keyed}");
     assert!(joined_keyed.contains("hgis.history.go.kr (wmts)"), "{joined_keyed}");
     assert!(!joined_keyed.contains("FAKE-VW-KEY") && !joined_keyed.contains("FAKE-HG-KEY"));
+}
+
+/// P0-2 (`S3-15a-FIX2`): `submit_reference_lines()` must NOT query `vworld_api_key` when all
+/// VWorld tile layers are unchecked/hidden.
+#[test]
+fn submit_reference_lines_does_not_query_vworld_key_when_vworld_layers_hidden() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let mut app = StrataAppState::new_startup();
+    app.left_layers.apply_default_basemaps();
+    hide_online_basemaps(&mut app);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reader_calls = Arc::clone(&calls);
+    app.vworld_api_key = crate::basemap_cadastral_jobs::CachedApiKey::with_reader_and_clock(
+        Arc::new(move || {
+            reader_calls.fetch_add(1, Ordering::SeqCst);
+            String::new()
+        }),
+        Arc::new(std::time::Instant::now),
+    );
+    let lines = crate::submit_package_run::write::submit_reference_lines(&mut app);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "vworld_api_key reader must not be queried when no VWorld layer is visible"
+    );
 }
