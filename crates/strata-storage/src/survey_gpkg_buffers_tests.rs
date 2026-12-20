@@ -2,7 +2,7 @@
 use crate::gpkg::GpkgRepository;
 use crate::survey_gpkg_buffers::read_buffers;
 use crate::survey_gpkg_read::read_survey_tables;
-use crate::survey_gpkg_save::save_survey;
+use crate::survey_gpkg_save::{save_survey, save_survey_with_buffers};
 use std::collections::BTreeMap;
 use strata_types::buffer::DistanceRing;
 use strata_types::crs::WorkCrs;
@@ -78,4 +78,44 @@ fn buffers_failed_generation_keeps_previous_bytes_and_allows_retry() {
     let (ordinary, decoded) = read_buffers(&path, read_survey_tables(&path).expect("tables")).expect("decode");
     assert_eq!(decoded, valid);
     assert_eq!(ordinary.iter().find(|t| t.table == "feature_poly").expect("source").layer.features.len(), 1);
+}
+
+#[test]
+fn authoritative_buffer_save_prunes_deleted_radii_and_allows_recreate() {
+    let dir = tempfile::tempdir().expect("temp");
+    let path = dir.path().join("prune.gpkg");
+    GpkgRepository::create_new_survey(&path, WorkCrs::Epsg5187).expect("schema");
+    let tables = read_survey_tables(&path).expect("tables");
+    let both = BTreeMap::from([(500, sample(WorkCrs::Epsg5187)), (1000, sample(WorkCrs::Epsg5186))]);
+    save_survey_with_buffers(&path, &tables, Some(&both)).expect("save both");
+
+    // Passing None preserves existing saved buffers.
+    save_survey_with_buffers(&path, &tables, None).expect("preserve with None");
+    let (_, kept) = read_buffers(&path, read_survey_tables(&path).expect("tables")).expect("decode");
+    assert_eq!(kept, both);
+
+    // Pruning 500m removes its tables, R-tree virtual tables, and metadata while keeping 1000m.
+    let only_1000 = BTreeMap::from([(1000, sample(WorkCrs::Epsg5186))]);
+    save_survey_with_buffers(&path, &tables, Some(&only_1000)).expect("prune 500m");
+    let (ordinary, decoded) = read_buffers(&path, read_survey_tables(&path).expect("tables")).expect("decode");
+    assert_eq!(decoded, only_1000);
+    assert_eq!(ordinary.len(), 7);
+    let conn = rusqlite::Connection::open(&path).expect("inspect sqlite");
+    let stale_500: i64 = conn
+        .query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE '%500m%'", [], |r| r.get(0))
+        .expect("check stale 500m tables");
+    assert_eq!(stale_500, 0, "dropped 500m buffer must leave no data or rtree tables behind");
+    drop(conn);
+
+    // Recreating 500m succeeds cleanly because R-tree shadow tables were dropped too.
+    save_survey_with_buffers(&path, &tables, Some(&both)).expect("recreate 500m");
+    let (_, recreated) = read_buffers(&path, read_survey_tables(&path).expect("tables")).expect("decode");
+    assert_eq!(recreated, both);
+
+    // Pruning to empty map deletes every owned buffer table so reopen shows zero zombie buffers.
+    let empty = BTreeMap::new();
+    save_survey_with_buffers(&path, &tables, Some(&empty)).expect("prune all");
+    let (ordinary_empty, decoded_empty) = read_buffers(&path, read_survey_tables(&path).expect("tables")).expect("decode");
+    assert!(decoded_empty.is_empty());
+    assert_eq!(ordinary_empty.len(), 7);
 }

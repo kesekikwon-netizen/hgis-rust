@@ -127,7 +127,10 @@ impl StrataAppState {
         self.handle_dropped_files(ctx);
         self.render_close_prompt(ctx);
         self.render_save_before(ctx);
+        let trench_dlg_open = self.modals.active == Some(ActiveModalDialog::TrenchGenerator);
+        let trench_pick_sentinel = crate::trench_place::origin::has_pick_sentinel(self);
         render_active_modal_dialogs(self, ctx);
+        crate::trench_place::origin::sync_after_modal(self, ctx, trench_dlg_open, trench_pick_sentinel);
         self.render_survey_area_setup(ctx);
         self.render_drawn_erase(ctx);
         self.render_feature_form(ctx);

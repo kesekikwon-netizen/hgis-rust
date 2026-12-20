@@ -158,6 +158,18 @@ pub(crate) fn render_trench_replace_ask(app: &mut StrataAppState, ctx: &egui::Co
     let Some(existing_count) = app.home_map.real_survey.trench_replace_ask.as_ref().map(|p| p.existing_count) else {
         return;
     };
+    let pass = ctx.cumulative_pass_nr();
+    let pass_id = egui::Id::new("ka_trench_replace_ask_pass");
+    let already_rendered = ctx.data_mut(|d| {
+        let seen = d.get_temp::<u64>(pass_id) == Some(pass);
+        if !seen {
+            d.insert_temp(pass_id, pass);
+        }
+        seen
+    });
+    if already_rendered {
+        return;
+    }
     let (mut replace, mut keep) = (false, false);
     egui::Window::new("시굴격자")
         .id(egui::Id::new("ka_trench_replace_ask"))

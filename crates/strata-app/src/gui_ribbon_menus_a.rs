@@ -6,6 +6,9 @@ use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_modal::ActiveModalDialog;
 use crate::gui_theme_fonts::ui_colors;
 
+#[path = "soil_local_import.rs"]
+mod soil_local_import;
+
 pub(super) fn menu_popup_frame(ctx: &egui::Context) -> egui::Frame {
     ui_colors::active_window_frame(&ctx.style())
         .fill(ui_colors::surface())
@@ -108,9 +111,14 @@ impl StrataAppState {
                         }
                     }
                 });
-            if let Some(_item) = picked {
+            if let Some(item) = picked {
                 self.ribbon.soil_menu_open = false;
-                self.handle_ribbon_click("토양");
+                // MainWindowRibbon.cpp:447-452: first row downloads NAAS soil terrain, second picks a local SHP/GPKG.
+                if item == "토양도 파일 불러오기(SHP·GPKG)" {
+                    self.pick_local_soil_file();
+                } else {
+                    self.request_reference_map_download(&crate::ref_vector::map::SOIL);
+                }
             }
         }
         // ── 지적 (2항목, MainWindowRibbon.cpp:477-478)

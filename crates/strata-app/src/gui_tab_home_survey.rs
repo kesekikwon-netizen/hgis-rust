@@ -107,17 +107,36 @@ impl StrataAppState {
         self.redo_tables.clear();
         self.is_dirty = false;
         self.active_tool = MapToolKind::Pan;
-        // 조사 데이터 레이어만 제거. 배경지도·지적은 호출부가 다시 보장한다.
+        // Drain all per-survey backing stores, then clear the legend so non-domain survey rows
+        // (e.g. `cadastral_copied`, extra basemaps, orphan rows) never leak across survey switches.
+        // Both callers immediately call `apply_default_basemaps()`.
         self.left_layers.remove_survey_domain_layers();
         self.remove_reference_tile_rows();
         self.stop_align_session();
         self.remove_reference_vector_rows();
         self.drain_retired_previews();
         self.remove_picture_layers();
+        self.left_layers.entries.clear();
         self.drop_reference_map_fetches();
         self.drop_cadastral_run();
         self.drop_topographic_post();
         self.drop_heritage_run();
+        crate::dialogs_modal::cancel_topo_import_modal_jobs(self);
+        self.modals.active = None;
+        self.modals.submit_result_banner = None;
+        self.modals.checklist_cache = None;
+        self.status_bar_hint.clear();
+        self.explorer.notice = None;
+        self.trench_place_job = None;
+        self.field_error = None;
+        self.submit_phase = None;
+        self.scale_menu_open = false;
+        self.map_context_menu_open = false;
+        self.map_menu_sub_open = false;
+        self.layer_context_menu_open = false;
+        self.layer_context_menu_key = None;
+        self.sheet_numbers = Default::default();
+        self.feature_bbox_cache = Default::default();
         (self.dem_look, self.dem_follow, self.dem_zoom_wanted) = Default::default();
         self.home_map.dem_grid = None;
         self.home_map.terrain3d.reset();
@@ -126,10 +145,35 @@ impl StrataAppState {
         self.right_inspector = crate::right_inspector::RightInspectorState::new_default();
         self.home_map.scene = strata_canvas2d::painter_scene::MapSceneModel::default();
         self.home_map.selected_feature_idx = None;
-        // 이전 조사의 고른 도형·방금 그린 도형·겹친 도형 돌기도 남기지 않는다.
+        self.home_map.active_basemap = strata_net::tile_fetcher::BasemapSource::VworldSatellite;
+        // Clear all transient selection, editing, overlay, and card state from the previous survey.
         self.home_map.selected_shape = None;
+        self.home_map.also_selected.clear();
+        self.home_map.active_vertex = None;
+        self.home_map.merge_ask = None;
+        self.home_map.splitting = None;
+        self.home_map.select_box = None;
+        self.home_map.held_vertex = None;
+        self.home_map.select_menu_open = false;
+        self.home_map.section_split_open = false;
+        self.home_map.legend_drag = None;
         self.home_map.last_drawn_shape = None;
         self.home_map.pick_cycle = None;
+        self.home_map.survey_area_setup = None;
+        self.home_map.feature_form = None;
+        self.home_map.feature_record = None;
+        self.home_map.drawn_erase = None;
+        self.home_map.menu_hit = None;
+        self.home_map.card = None;
+        self.home_map.card_drafts.clear();
+        self.home_map.card_failure = None;
+        self.home_map.card_tool = None;
+        self.home_map.rename_layer = None;
+        self.home_map.inline_rename = None;
+        self.home_map.snap_hit = None;
+        self.home_map.parcel_clipboard.clear();
+        self.home_map.extent_history = Default::default();
+        self.home_map.draw_guide_message = None;
         self.home_map.cad = strata_canvas2d::cad_session::CadSessionController::default();
         self.home_map.real_survey =
             crate::real_survey::RealSurveyData::new_empty_survey();

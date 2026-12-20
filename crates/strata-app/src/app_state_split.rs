@@ -23,8 +23,17 @@ fn polygon_wkt(rings: Rings) -> String {
     parts_wkt(&[WkbGeometry::Polygon(rings)])
 }
 
-fn without_uid(mut values: BTreeMap<String, String>) -> BTreeMap<String, String> {
+/// Copy sibling attributes with a fresh UUID v4 in the table's `uid` column (if present).
+/// Prevents duplicate `uid` values across split/erased pieces and skips tables without `uid` (e.g. `trial_trench`).
+pub(super) fn sibling_attributes(
+    base: &BTreeMap<String, String>,
+    columns: &[(String, String)],
+) -> BTreeMap<String, String> {
+    let mut values = base.clone();
     values.retain(|name, _| !name.eq_ignore_ascii_case("uid"));
+    if let Some(col) = super::app_state_draw_commit::column(columns, "uid") {
+        values.insert(col.to_owned(), uuid::Uuid::new_v4().to_string());
+    }
     values
 }
 
@@ -117,7 +126,7 @@ impl StrataAppState {
             }
             let mut pieces = pieces.into_iter();
             changes.extend(pieces.next().map(|largest| (f.fid, polygon_wkt(largest))));
-            additions.extend(pieces.map(|piece| (polygon_wkt(piece), without_uid(f.attributes.clone()))));
+            additions.extend(pieces.map(|piece| (polygon_wkt(piece), sibling_attributes(&f.attributes, &t.columns))));
         }
         if changes.is_empty() {
             return self.show_status_message(format!("{FAILED} 분할선이 관통하는 폴리곤이 없습니다. 폴리곤 양쪽 경계를 완전히 가로질러야 합니다."));
@@ -139,9 +148,19 @@ impl StrataAppState {
         if shared.is_empty() {
             return self.show_status_message("두 도형의 겹친 구간을 나누지 못했습니다. 선택한 두 도형이 서로 겹치지 않습니다. 겹치는 도형 두 개를 Shift+클릭으로 다시 고른 뒤 누르세요.");
         }
-        let Some(values) = self.survey_tables.iter().find(|t| t.table == target.0).and_then(|t| t.layer.features.iter().find(|f| f.fid == target.1)).map(|f| without_uid(f.attributes.clone())) else { return };
-        // A layer of single polygons keeps each piece as a shape of its own.
-        let additions = shared.into_iter().map(|piece| (polygon_wkt(piece), values.clone())).collect();
+        let Some((base_attrs, cols)) = self
+            .survey_tables
+            .iter()
+            .find(|t| t.table == target.0)
+            .and_then(|t| t.layer.features.iter().find(|f| f.fid == target.1).map(|f| (f.attributes.clone(), t.columns.clone())))
+        else {
+            return;
+        };
+        // A layer of single polygons keeps each piece as a shape of its own with a distinct UUID v4.
+        let additions = shared
+            .into_iter()
+            .map(|piece| (polygon_wkt(piece), sibling_attributes(&base_attrs, &cols)))
+            .collect();
         if self.apply_split(&target.0, &[], additions) {
             self.show_status_message("선택한 두 도형의 겹치는 구간을 잘라 분할했습니다! (A, B, 중첩부 3개로 분할됨)");
         }
@@ -158,7 +177,7 @@ impl StrataAppState {
             let Some(shape) = polygons(&f.wkt_geom).filter(|shape| shape.len() > 1) else { continue };
             let mut parts = shape.into_iter();
             changes.extend(parts.next().map(|first| (f.fid, polygon_wkt(first))));
-            additions.extend(parts.map(|part| (polygon_wkt(part), without_uid(f.attributes.clone()))));
+            additions.extend(parts.map(|part| (polygon_wkt(part), sibling_attributes(&f.attributes, &t.columns))));
         }
         let key = key.clone();
         if changes.is_empty() || !self.apply_split(&key, &changes, additions) {

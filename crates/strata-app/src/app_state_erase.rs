@@ -174,8 +174,6 @@ impl StrataAppState {
             } else {
                 rest.into_iter().map(|rings| parts_wkt(&[WkbGeometry::Polygon(rings)])).collect()
             };
-            let mut attributes = feature.attributes.clone();
-            attributes.retain(|name, _| !name.eq_ignore_ascii_case("uid"));
             let at = edits.iter().position(|(key, _)| *key == target.0).unwrap_or_else(|| {
                 edits.push((target.0.clone(), LayerEdit::default()));
                 edits.len() - 1
@@ -183,7 +181,9 @@ impl StrataAppState {
             added += pieces.len().saturating_sub(1);
             let mut pieces = pieces.into_iter();
             edits[at].1.changes.extend(pieces.next().map(|largest| (target.1, largest)));
-            edits[at].1.additions.extend(pieces.map(|piece| (piece, attributes.clone())));
+            edits[at].1.additions.extend(pieces.map(|piece| {
+                (piece, super::app_state_split::sibling_attributes(&feature.attributes, &table.columns))
+            }));
         }
         for cutter in cutters {
             match edits.iter_mut().find(|(key, _)| *key == cutter.0) {

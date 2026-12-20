@@ -22,6 +22,8 @@ mod geom;
 pub(crate) mod guard;
 #[path = "trench_place_job.rs"]
 mod job;
+#[path = "trench_place_origin.rs"]
+pub(crate) mod origin;
 #[path = "trench_slope_job.rs"]
 pub(crate) mod slope_job;
 use geom::{auth_of, cell_feature, cells_center, extent_center, geometry_from_wkt, same_layout};
@@ -75,7 +77,7 @@ fn place_manual(app: &mut StrataAppState, area_m2: f64) {
     };
     if app.survey_tables[trench_i].layer.features.is_empty() {
         // `beginTrenchOriginPick` (`MainWindow.cpp:1998-2021`). Not a placement.
-        app.show_status_message("시굴격자: 놓을 자리(원점)를 지도에서 누르세요.");
+        origin::begin_trench_origin_pick(app);
         return;
     }
     let mut spec = spec_from_dialog(app);
@@ -186,6 +188,9 @@ pub(super) fn commit_cells_confirmed(
     app.home_map.real_survey.layer_visible.insert("시굴격자".to_owned(), true);
     app.after_layer_edit("trial_trench");
     guard::remember_placed_layout(app);
+    if app.active_tool == strata_canvas2d::map_tools::MapToolKind::TrenchPlace {
+        app.active_tool = strata_canvas2d::map_tools::MapToolKind::Pan;
+    }
     // `MainWindow.cpp:2138-2152`.
     app.show_status_message(success_message(cells, area_m2, target_pct));
 }
