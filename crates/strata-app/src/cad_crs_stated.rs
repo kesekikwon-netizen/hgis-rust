@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-/// `CadCrsGuess.cpp:52-59` `candidateAuthIds`, in that order.
-pub(crate) const CANDIDATE_AUTH_IDS: [&str; 21] = [
+/// `CadCrsGuess.cpp:52-59` `candidateAuthIds`, extended with `EPSG:5178` (KATEC) and `EPSG:3857` (Web Mercator).
+pub(crate) const CANDIDATE_AUTH_IDS: [&str; 23] = [
     "EPSG:5186",
     "EPSG:5187",
     "EPSG:5185",
@@ -22,8 +22,10 @@ pub(crate) const CANDIDATE_AUTH_IDS: [&str; 21] = [
     "EPSG:2096",
     "EPSG:2098",
     "EPSG:5179",
+    "EPSG:5178",
     "EPSG:32652",
     "EPSG:32651",
+    "EPSG:3857",
     "EPSG:4326",
 ];
 
@@ -58,8 +60,10 @@ pub(crate) fn crs_label(auth_id: &str) -> &str {
         ("EPSG:2096", "베셀 동부원점"),
         ("EPSG:2098", "베셀 서부원점"),
         ("EPSG:5179", "UTM-K"),
+        ("EPSG:5178", "베셀 UTM-K(KATEC)"),
         ("EPSG:32652", "UTM 52N"),
         ("EPSG:32651", "UTM 51N"),
+        ("EPSG:3857", "웹 메르카토르(WGS84)"),
         ("EPSG:4326", "경위도(WGS84)"),
     ];
     LABELS
@@ -120,7 +124,10 @@ fn prj_auth(path: &Path) -> Option<String> {
     if bytes.len() > 65_536 {
         return None;
     }
-    strata_net::topographic_catalog::crs_auth_id_from_wkt(&String::from_utf8_lossy(&bytes))
+    let wkt = String::from_utf8_lossy(&bytes);
+    strata_engine::wkt_to_epsg(&wkt)
+        .map(|code| format!("EPSG:{code}"))
+        .or_else(|| strata_net::topographic_catalog::crs_auth_id_from_wkt(&wkt))
 }
 
 fn stated_from_stem(stem: &str, out: &mut Vec<String>) {
@@ -188,6 +195,9 @@ fn from_text(text: &str, out: &mut Vec<String>) {
     if text::has_utmk(text) {
         add_auth(out, "EPSG:5179");
     }
+    if text::has_katec(text) {
+        add_auth(out, "EPSG:5178");
+    }
     let Some(origin) = text::find_origin(text) else {
         return;
     };
@@ -205,7 +215,7 @@ fn from_text(text: &str, out: &mut Vec<String>) {
 }
 
 #[path = "cad_crs_text.rs"]
-mod text;
+pub(crate) mod text;
 
 fn starts_ci(hay: &[char], needle: &[char]) -> bool {
     hay.len() >= needle.len()

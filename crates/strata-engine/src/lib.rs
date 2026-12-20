@@ -55,7 +55,7 @@ pub use dem_raster::{read_float_band, read_float_window, slope_degrees, DemGrid,
 #[cfg(feature = "gdal")]
 pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent, DxfLine, DxfShape};
 #[cfg(feature = "gdal")]
-pub use dxf_shapes::{read_dxf_features, DxfFeatures, DxfPoint, DxfPolygon};
+pub use dxf_shapes::{decode_cad_text, insunits_scale, read_dxf_features, DxfFeatures, DxfPoint, DxfPolygon};
 #[cfg(feature = "gdal")]
 pub use elevation::{check_elevation_file, read_elevation_grid, ElevationGrid};
 #[cfg(feature = "gdal")]
@@ -181,9 +181,9 @@ fn same_tm_params(a: &gdal::spatial_ref::SpatialRef, b: &gdal::spatial_ref::Spat
 #[cfg(feature = "gdal")]
 pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u32> {
     use gdal::spatial_ref::SpatialRef;
-    const KNOWN_EPSG: [u32; 20] = [
+    const KNOWN_EPSG: [u32; 23] = [
         5185, 5186, 5187, 5188, 5179, 5173, 5174, 5175, 5176, 5177, 5178, 5180, 5181, 5182, 5183,
-        5184, 4326, 3857, 32651, 32652,
+        5184, 2096, 2097, 2098, 4326, 3857, 32651, 32652,
     ];
     let read = |s: &SpatialRef| {
         (s.auth_name().as_deref() == Some("EPSG"))
@@ -223,6 +223,27 @@ pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u3
                     return Some(code);
                 }
             }
+        }
+    }
+    None
+}
+
+/// Resolves an OGC WKT or ESRI `.prj` definition string to a known EPSG code via GDAL/PROJ.
+#[cfg(feature = "gdal")]
+pub fn wkt_to_epsg(wkt: &str) -> Option<u32> {
+    use gdal::spatial_ref::SpatialRef;
+    let trimmed = wkt.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(srs) = SpatialRef::from_wkt(trimmed) {
+        if let Some(code) = spatial_ref_epsg(&srs) {
+            return Some(code);
+        }
+    }
+    if let Ok(srs) = SpatialRef::from_esri(trimmed) {
+        if let Some(code) = spatial_ref_epsg(&srs) {
+            return Some(code);
         }
     }
     None

@@ -4,7 +4,8 @@ use std::path::Path;
 
 use crate::app_state::user_files::{dxf, Refused};
 use crate::app_state::StrataAppState;
-use crate::cad_crs_stated::{crs_label, stated_auth_ids, CANDIDATE_AUTH_IDS};
+use crate::cad_crs_stated::text::rank_crs_candidates;
+use crate::cad_crs_stated::{crs_label, stated_auth_ids};
 use crate::dialogs_modal::ActiveModalDialog;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,21 +28,20 @@ pub(crate) struct CadCrsNotice {
 }
 
 /// `used_auth_id` is left out (`KaCadImportNotice.cpp:54`).
-/// `recent` is `CadCrsGuess.cpp:181-184`: stated ids share the low base, then the recent index.
+/// `recent` is `CadCrsGuess.cpp:181-184`: stated ids lead, then recent, then work/default order.
 #[must_use]
 pub(crate) fn notice_for(path: &Path, used_auth_id: &str, recent: &[String]) -> CadCrsNotice {
     let header = header_text(path);
-    let texts = header.as_slice();
-    let stated = stated_auth_ids(path, texts);
-    let mut ids: Vec<&str> = CANDIDATE_AUTH_IDS.to_vec();
-    ids.sort_by_key(|id| crs_rank(id, &stated, recent));
+    let stated = stated_auth_ids(path, header.as_slice());
+    let work_epsg = dxf::parse_epsg_auth(used_auth_id).unwrap_or(5187);
+    let ranked = rank_crs_candidates(&stated, None, recent, work_epsg);
     let mut menu = Vec::new();
-    for id in ids.into_iter().filter(|id| *id != used_auth_id) {
+    for item in ranked.into_iter().filter(|item| item.auth_id != used_auth_id) {
         menu.push(CadNoticeLine {
             kind: CadNoticeKind::OtherCrs {
-                auth_id: id.to_owned(),
+                auth_id: item.auth_id.to_owned(),
             },
-            label: format!("{} ({id})", crs_label(id)),
+            label: format!("{} ({})", crs_label(item.auth_id), item.auth_id),
         });
     }
     menu.push(CadNoticeLine {
@@ -88,14 +88,19 @@ impl StrataAppState {
                 Err(Refused::Unreadable) => format!("파일을 열지 못했습니다: {name}"),
             },
             CadNoticeKind::Align => {
-                if self.has_dxf_layer_for(&path) {
-                    "도면이 지도에 올라와 있습니다. 기준점으로 직접 맞추세요.".to_owned()
+                // `KaCadImportNotice.cpp:62-65`: start GCP align session directly on the imported DXF layer.
+                let target = self.dxf_align_key_for(&path).or_else(|| {
+                    self.add_user_dxf(&path, dxf::DxfCrsChoice::NoCoordinates).ok()?;
+                    self.dxf_align_key_for(&path)
+                });
+                self.modals.active = None;
+                if let Some(key) = target {
+                    self.right_inspector.selected_layer_key = Some(key.clone());
+                    self.start_align_session(&key);
                 } else {
-                    match self.add_user_dxf(&path, dxf::DxfCrsChoice::NoCoordinates) {
-                        Ok(added) => added.words,
-                        Err(_) => notice_choice_status(&name, kind),
-                    }
+                    self.show_status_message(notice_choice_status(&name, kind));
                 }
+                return;
             }
         };
         self.show_status_message(words);
@@ -113,19 +118,6 @@ fn header_text(path: &Path) -> Vec<String> {
         return Vec::new();
     }
     vec![strata_storage::csv_control_points::decode_korean_text(&bytes)]
-}
-
-fn crs_rank(id: &str, stated: &[String], recent: &[String]) -> i32 {
-    let base = if stated.iter().any(|item| item == id) {
-        0
-    } else {
-        1000
-    };
-    let place = recent
-        .iter()
-        .position(|item| item == id)
-        .map_or(100, |index| i32::try_from(index).unwrap_or(100));
-    base + place
 }
 
 #[cfg(test)]

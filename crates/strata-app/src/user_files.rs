@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use strata_engine::{ShapeKind, Transformer};
+use strata_engine::{read_shapefile, write_new_table, ColumnKind, Row, ShapeKind, Shapes, TableLayout, Transformer};
 use strata_types::crs::CrsCode;
 
 use crate::app_state::{MainTab, StrataAppState};
@@ -78,17 +78,71 @@ pub(super) fn user_look(kind: ShapeKind) -> Look {
     }
 }
 
+fn reproject_unstated_shapefile(
+    path: &Path,
+    encoding: &str,
+    facts: &strata_engine::TableFacts,
+    carry: &Transformer,
+    work_epsg: u32,
+) -> Result<(PathBuf, u64), Refused> {
+    let mut seen = std::collections::HashSet::from(["fid".to_owned(), "geom".to_owned()]);
+    let cols: Vec<(String, ColumnKind)> = facts
+        .columns
+        .iter()
+        .filter(|(name, _)| seen.insert(name.to_ascii_lowercase()))
+        .cloned()
+        .collect();
+    let col_names: Vec<&str> = cols.iter().map(|(n, _)| n.as_str()).collect();
+    let (mut rows, mut failed) = (Vec::new(), false);
+    read_shapefile(path, encoding, &col_names, &mut |row: Row| {
+        let mapped = match row.shapes {
+            Shapes::Points(pts) => carry.transform_all(&pts).map(Shapes::Points),
+            Shapes::Lines(lines) => lines.iter().map(|l| carry.transform_all(l)).collect::<Result<Vec<_>, _>>().map(Shapes::Lines),
+            Shapes::Polygons(polys) => polys
+                .iter()
+                .map(|rings| rings.iter().map(|r| carry.transform_all(r)).collect::<Result<Vec<_>, _>>())
+                .collect::<Result<Vec<_>, _>>()
+                .map(Shapes::Polygons),
+        };
+        match mapped {
+            Ok(shapes) => { rows.push(Row { shapes, cells: row.cells }); true }
+            Err(_) => { failed = true; false }
+        }
+    })
+    .map_err(|_| Refused::Unreadable)?;
+    if failed {
+        return Err(Refused::Unreadable);
+    }
+    let dir = std::env::temp_dir().join("strata_user_imports");
+    std::fs::create_dir_all(&dir).map_err(|_| Refused::Unreadable)?;
+    let out = dir.join(format!("shp_reproj_{}.gpkg", uuid::Uuid::new_v4()));
+    let layout_cols: Vec<(&str, ColumnKind)> = cols.iter().map(|(n, k)| (n.as_str(), *k)).collect();
+    let layout = TableLayout { table: "features", epsg: work_epsg, kind: facts.kind, columns: &layout_cols };
+    let written = write_new_table(&out, &layout, &mut rows.into_iter()).map_err(|_| Refused::Unreadable)?;
+    Ok((out, written))
+}
+
 /// The layer of a user shapefile, with its number of shapes, its box in the work CRS (none when the file
-/// has no box), and whether a known EPSG code was identified (`facts.epsg.is_some()`). A shapefile that
-/// names no CRS is taken to be in the work CRS (`openVectorLayer` :2618-2624).
+/// has no box), and whether a known EPSG code was identified (`facts.epsg.is_some()` or PROJ-ranked).
+/// An unstated shapefile whose coordinates fit the work CRS stays zero-copy (`openVectorLayer`, :2618-2624).
 pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u64, Option<[f64; 4]>, bool), Refused> {
     let encoding = strata_refmap::heritage::shapefile_encoding(path);
     let facts = strata_engine::shapefile_facts(path, &encoding).map_err(|_| Refused::Unreadable)?;
+    let source_box = strata_engine::shapefile_extent(path, &encoding).ok().filter(|b| b.iter().all(|v| v.is_finite()) && b[2] >= b[0] && b[3] >= b[1]);
+    if facts.epsg.is_none() {
+        let stated = crate::cad_crs_stated::stated_auth_ids(path, &[]);
+        if let Some(guessed) = crate::cad_crs_stated::text::pick_best_crs(&stated, source_box, &[], work_epsg).filter(|&c| c != work_epsg) {
+            let carry = Transformer::new(guessed, work_epsg).map_err(|_| Refused::Unreadable)?;
+            let work_box = source_box.and_then(|b| carry.transform_box(b).ok());
+            let (file, written) = reproject_unstated_shapefile(path, &encoding, &facts, &carry, work_epsg)?;
+            let spec = LoadSpec { file, table: "features".to_owned(), work_epsg, look: user_look(facts.kind), label: None };
+            return Ok((spec, written, work_box, true));
+        }
+    }
     let has_epsg = facts.epsg.is_some();
     let epsg = facts.epsg.unwrap_or(work_epsg);
     // A CRS PROJ cannot carry into the work CRS would leave a row that draws nothing.
     let carry = Transformer::new(epsg, work_epsg).map_err(|_| Refused::Unreadable)?;
-    let source_box = strata_engine::shapefile_extent(path, &encoding).ok().filter(|b| b.iter().all(|v| v.is_finite()) && b[2] >= b[0] && b[3] >= b[1]);
     let work_box = source_box.and_then(|b| if epsg == work_epsg { Some(b) } else { carry.transform_box(b).ok() });
     let spec = LoadSpec { file: path.to_path_buf(), table: String::new(), work_epsg, look: user_look(facts.kind), label: None };
     Ok((spec, facts.rows, work_box, has_epsg))
