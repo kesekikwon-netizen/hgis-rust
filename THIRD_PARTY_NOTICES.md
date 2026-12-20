@@ -38,9 +38,9 @@ Rust 래퍼·빌드 크레이트(`crates/strata-engine/Cargo.toml`):
 
 | 크레이트 | 판 | 라이선스 | 공식 근거 |
 | --- | --- | --- | --- |
-| `proj` · `proj-sys` | 0.31.0 · 0.27.0 | MIT 또는 Apache-2.0 | https://github.com/georust/proj |
+| `proj` · `proj-sys` | `=0.31.0` · 0.27.0 (`gdal-src` 0.3.0+3.12.1 이 `proj-sys ^0.27.0` (`links = "proj"`) 을 고정하므로 `proj` 0.32.0/`proj-sys` 0.28.0 으로 올리지 않음, U4-2) | MIT 또는 Apache-2.0 | https://github.com/georust/proj |
 | `geos` · `geos-sys` · `geos-src` | 11.3.1 · 2.0.10 · 0.2.5 | 크레이트 MIT (컴파일되는 GEOS C++ 소스는 위 표의 LGPL-2.1) | https://github.com/georust/geos |
-| `libsqlite3-sys` | 0.30.1 | 크레이트 MIT (컴파일되는 SQLite C 소스는 Public domain) | https://github.com/rusqlite/rusqlite |
+| `libsqlite3-sys` | `=0.30.1` (`gdal-src` 0.3.0+3.12.1 · `proj-sys` 0.27.0 이 `<0.36` 만 허용; `RUSTSEC-2026-0459` 해소는 `gdal-src`/`proj-sys` 가 `>=0.39` 지원 후 전환 예정, U4-2) | 크레이트 MIT (컴파일되는 SQLite C 소스는 Public domain) | https://github.com/rusqlite/rusqlite |
 | `link-cplusplus` | 1.0.12 | MIT 또는 Apache-2.0 | https://github.com/dtolnay/link-cplusplus |
 | `gdal` · `gdal-sys` (기능 `gdal`) | 0.19.0 · 0.12.0 | MIT | https://github.com/georust/gdal |
 | `gdal-src` (기능 `gdal`) | 0.3.0+3.12.1 | 빌드 스크립트 MIT, 동봉 GDAL 3.12.1 소스는 `source/LICENSE.TXT` (위 GDAL/OGR 행 참조) | https://github.com/georust/gdal |
@@ -106,7 +106,7 @@ VWorld, 국토정보플랫폼, 국가유산 공간정보, 흙토람, KIGAM 등�
 | 구성 | 판 | 라이선스 | 공식 근거 |
 | --- | --- | --- | --- |
 | RustGIS 크레이트 `rustgis-data` · `rustgis-geom` · `rustgis-map` · `rustgis-render` (그 안에서 `rustgis-tiles`) — crates.io 에 없어 git 커밋으로 고정 | v0.6.0 (`6db08fe7203a54d568deeefcc21f6a7dcc38f26a`, 2026-11-09) | **Apache-2.0** | https://github.com/opengeos/RustGIS · https://rustgis.app · 저장소의 `LICENSE` · `ATTRIBUTION.md` · `THIRD-PARTY-LICENSES.txt` |
-| `rusqlite` 0.41.1 의 **고친 사본** (`third-party/rusqlite-0.41.1`, 네 군데, `STRATA-CHANGES.md`) — RustGIS 가 요구하는 판을 GDAL 빌드 부품이 받는 SQLite 연결 부품(`libsqlite3-sys` 0.30)에 맞춘 것 | 0.41.1 | MIT (사본 폴더의 `LICENSE`) | https://github.com/rusqlite/rusqlite |
+| `rusqlite` `=0.41.1` 의 **고친 사본** (`third-party/rusqlite-0.41.1`, 네 군데, `STRATA-CHANGES.md`) — U4-2 에서 워크스페이스 전체(`strata-storage`·`strata-paleo`·`strata-app`·`strata-check-export`·`rustgis-data`)를 `0.32`/`0.41` 이중 링크 없이 단일 `=0.41.1` (`default-features = false`, `bundled`·`functions`) 로 통합하고 GDAL·PROJ 가 받는 `libsqlite3-sys` `=0.30.1` 에 맞춤 | `=0.41.1` (2026-10-28) | MIT (사본 폴더의 `LICENSE`) | https://github.com/rusqlite/rusqlite |
 | Natural Earth 1:110m 자료 5개 (`third-party/rustgis-data`, RustGIS 그리기 크레이트가 빌드할 때 넣는 견본; Strata 화면에는 쓰지 않음) | RustGIS v0.6.0 배포본 | Public domain | https://www.naturalearthdata.com/about/terms-of-use/ |
 | `geo` (0.29 → 0.33, RustGIS 와 같은 판) 과 그 하위 `i_overlay` · `i_float` · `i_shape` 등 | Cargo.lock 기록 판 | MIT 또는 Apache-2.0 · MIT | https://github.com/georust/geo |
 | RustGIS 가 끌어오는 그 밖의 크레이트 181개 (2026-11-15 `cargo metadata` 로 확인: `parquet` · `arrow-*` · `lyon` · `ab_glyph` · `proj4rs` · `flatgeobuf` · `calamine` · `rustls` · `aws-lc-rs` 등) | Cargo.lock 기록 판 | MIT · Apache-2.0 · BSD-2-Clause · BSD-3-Clause · ISC · Zlib · CC0-1.0 · Unlicense · Unicode-3.0 · CDLA-Permissive-2.0(인증서 목록) · `epaint_default_fonts` 0.37 의 글꼴(OFL-1.1, Ubuntu Font Licence 1.0). **GPL · AGPL · LGPL · MPL 없음** | 각 크레이트의 crates.io 기록 |

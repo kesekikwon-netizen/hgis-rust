@@ -2360,15 +2360,6 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-dependencies = [
- "ahash",
-]
-
-[[package]]
-name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
@@ -2394,15 +2385,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "foldhash 0.2.0",
-]
-
-[[package]]
-name = "hashlink"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba4ff7128dee98c7dc9794b6a411377e1404dba1c97deb8d1a55297bd25d8af"
-dependencies = [
- "hashbrown 0.14.5",
 ]
 
 [[package]]
@@ -4559,26 +4541,12 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.32.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7753b721174eb8ff87a9a0e799e2d7bc3749323e773db92e0984debb00019d6e"
-dependencies = [
- "bitflags 2.13.2",
- "fallible-iterator 0.3.0",
- "fallible-streaming-iterator",
- "hashlink 0.9.1",
- "libsqlite3-sys",
- "smallvec",
-]
-
-[[package]]
-name = "rusqlite"
 version = "0.41.1"
 dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator 0.3.0",
  "fallible-streaming-iterator",
- "hashlink 0.12.2",
+ "hashlink",
  "libsqlite3-sys",
  "smallvec",
  "sqlite-wasm-rs",
@@ -4628,7 +4596,7 @@ dependencies = [
  "postgres",
  "proj4rs",
  "roxmltree",
- "rusqlite 0.41.1",
+ "rusqlite",
  "rustgis-geom",
  "rustix 1.1.6",
  "rustls",
@@ -5299,7 +5267,7 @@ dependencies = [
  "image",
  "rfd",
  "rodio",
- "rusqlite 0.32.1",
+ "rusqlite",
  "serde",
  "serde_json",
  "strata-canvas2d",
@@ -5334,7 +5302,7 @@ dependencies = [
  "chrono",
  "iana-time-zone",
  "quick-xml 0.37.5",
- "rusqlite 0.32.1",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5445,7 +5413,7 @@ name = "strata-paleo"
 version = "2.0.0"
 dependencies = [
  "rayon",
- "rusqlite 0.32.1",
+ "rusqlite",
  "serde",
  "strata-geo",
  "strata-net",
@@ -5488,7 +5456,7 @@ dependencies = [
  "encoding_rs",
  "geo",
  "quick-xml 0.37.5",
- "rusqlite 0.32.1",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha1",

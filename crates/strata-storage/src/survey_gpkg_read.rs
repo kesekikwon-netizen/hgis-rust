@@ -148,7 +148,7 @@ fn read_table(conn: &Connection, table: &str, geom_col: Option<&str>) -> StrataR
         .query_row(&format!("SELECT name FROM pragma_table_info('{}') WHERE pk = 1", table.replace('\'', "''")), [], |r| r.get(0))
         .map_err(db)?;
     let mut stmt = conn.prepare(&format!("SELECT * FROM {quoted}")).map_err(db)?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_owned()).collect();
+    let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = stmt.query([]).map_err(db)?;
     let mut layer = DomainLayerKey::from_id(table).map_or_else(LayerEditBuffer::default, LayerEditBuffer::new);
     while let Some(row) = rows.next().map_err(db)? {
