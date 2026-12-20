@@ -13,19 +13,9 @@ use crate::ref_vector::raster::{render as render_vector, Raster, RasterView};
 
 #[derive(Default)]
 struct LoadSlot(Option<Receiver<Result<RefVectorData, String>>>);
-impl Clone for LoadSlot {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
-}
 
 #[derive(Default)]
-struct RenderSlot(Option<Receiver<Option<Raster>>>);
-impl Clone for RenderSlot {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
-}
+struct RenderSlot(Option<(RasterView, Receiver<Option<Raster>>)>);
 
 /// Cartesian Y-up source viewer for vector/CAD alignment (`MainWindowAlign.cpp:255-282,404-420`).
 /// Geometry loading and rasterization both run off the UI thread with single-slot coalescing.
@@ -34,10 +24,12 @@ pub(crate) struct VectorView {
     loading: LoadSlot,
     render: RenderSlot,
     shown: Option<(RasterView, TextureHandle)>,
+    failed: Option<RasterView>,
     bbox: [f64; 4],
     pub(crate) centre: [f64; 2],
     pub(crate) zoom: f64,
     pub(crate) error: Option<String>,
+    reported_error: Option<String>,
 }
 
 impl std::fmt::Debug for VectorView {
@@ -48,13 +40,13 @@ impl std::fmt::Debug for VectorView {
 
 impl Clone for VectorView {
     fn clone(&self) -> Self {
-        Self { data: self.data.clone(), loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, bbox: self.bbox, centre: self.centre, zoom: self.zoom, error: self.error.clone() }
+        Self { data: self.data.clone(), loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, failed: None, bbox: self.bbox, centre: self.centre, zoom: self.zoom, error: self.error.clone(), reported_error: self.reported_error.clone() }
     }
 }
 
 impl VectorView {
     pub(crate) fn new(spec: LoadSpec, ready: Option<Arc<RefVectorData>>) -> Self {
-        let mut view = Self { data: None, loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, bbox: [0.0, 0.0, 1.0, 1.0], centre: [0.5, 0.5], zoom: 1.0, error: None };
+        let mut view = Self { data: None, loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, failed: None, bbox: [0.0, 0.0, 1.0, 1.0], centre: [0.5, 0.5], zoom: 1.0, error: None, reported_error: None };
         if let Some(d) = ready {
             view.install_data(d);
         } else {
@@ -66,7 +58,16 @@ impl VectorView {
     }
     #[cfg(test)]
     pub(crate) fn empty_for_test() -> Self {
-        Self { data: None, loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, bbox: [0.0, 0.0, 1.0, 1.0], centre: [0.5, 0.5], zoom: 1.0, error: None }
+        Self { data: None, loading: LoadSlot::default(), render: RenderSlot::default(), shown: None, failed: None, bbox: [0.0, 0.0, 1.0, 1.0], centre: [0.5, 0.5], zoom: 1.0, error: None, reported_error: None }
+    }
+
+    pub(crate) fn is_ready(&self) -> bool { self.data.is_some() }
+    pub(crate) fn take_unreported_error(&mut self) -> Option<String> {
+        if self.error != self.reported_error {
+            self.reported_error.clone_from(&self.error);
+            return self.error.clone();
+        }
+        None
     }
 
     fn install_data(&mut self, data: Arc<RefVectorData>) {
@@ -82,6 +83,7 @@ impl VectorView {
     pub(crate) fn fit_view(&mut self) {
         self.zoom = 1.0;
         self.centre = [(self.bbox[0] + self.bbox[2]) * 0.5, (self.bbox[1] + self.bbox[3]) * 0.5];
+        self.failed = None;
         self.error = None;
     }
 
@@ -114,37 +116,40 @@ impl VectorView {
                 }
             }
         }
-        if let Some(recv) = self.render.0.take() {
+        if let Some((view, recv)) = self.render.0.take() {
             match recv.try_recv() {
                 Ok(Some(raster)) => {
                     let img = ColorImage::from_rgba_premultiplied([raster.view.width as usize, raster.view.height as usize], &raster.rgba);
                     let tex = ctx.load_texture("align_vector_source", img, TextureOptions::LINEAR);
                     self.shown = Some((raster.view, tex));
+                    self.failed = None;
                 }
-                Ok(None) | Err(TryRecvError::Disconnected) => {}
+                Ok(None) | Err(TryRecvError::Disconnected) => self.failed = Some(view),
                 Err(TryRecvError::Empty) => {
-                    self.render.0 = Some(recv);
+                    self.render.0 = Some((view, recv));
                     ctx.request_repaint_after(Duration::from_millis(30));
                 }
             }
         }
         if let Some(data) = &self.data {
-            let ppp = ctx.pixels_per_point().max(1.0);
-            let cap = (ctx.input(|i| i.max_texture_side).min(4096) as f32).max(1.0);
-            let pw = (rect.width() * ppp).round().clamp(1.0, cap) as u32;
-            let ph = (rect.height() * ppp).round().clamp(1.0, cap) as u32;
+            let ppp = f64::from(ctx.pixels_per_point().max(1.0));
+            let cap = f64::from(ctx.input(|i| i.max_texture_side).clamp(1, 4096) as u32);
+            let (rw, rh) = (f64::from(rect.width()).max(1.0) * ppp, f64::from(rect.height()).max(1.0) * ppp);
+            let shrink = (cap / rw.max(rh)).min(1.0);
+            let (pw, ph) = ((rw * shrink).round().max(1.0) as u32, (rh * shrink).round().max(1.0) as u32);
             let [left, top] = self.world(rect, rect.left_top());
             let [right, _] = self.world(rect, rect.right_bottom());
             let mpp = ((right - left) / f64::from(pw)).abs();
-            let wanted = RasterView { left, top, metres_per_pixel: mpp, width: pw, height: ph, pixels_per_mm: (ppp * 96.0 / 25.4).max(1.0) };
-            if mpp.is_finite() && mpp > 0.0 && self.render.0.is_none() && self.shown.as_ref().is_none_or(|(v, _)| !v.same_as(&wanted)) {
+            let wanted = RasterView { left, top, metres_per_pixel: mpp, width: pw, height: ph, pixels_per_mm: ((ppp * shrink * 96.0 / 25.4) as f32).max(1.0) };
+            let stale = self.shown.as_ref().is_none_or(|(v, _)| !v.same_as(&wanted)) && self.failed.as_ref().is_none_or(|v| !v.same_as(&wanted));
+            if mpp.is_finite() && mpp > 0.0 && self.render.0.is_none() && stale {
                 let (send, recv) = mpsc::channel();
                 let (owned, wake) = (Arc::clone(data), ctx.clone());
                 std::thread::spawn(move || {
                     drop(send.send(render_vector(&owned, wanted)));
                     wake.request_repaint();
                 });
-                self.render.0 = Some(recv);
+                self.render.0 = Some((wanted, recv));
             }
         }
         if let Some((sv, tex)) = &self.shown {
@@ -164,9 +169,7 @@ pub(crate) fn mark(p: &egui::Painter, at: Pos2, index: usize, pending: bool) {
 }
 
 impl StrataAppState {
-    pub(crate) fn align_split_shown(&self) -> bool {
-        self.align.is_active() && !self.align.applied
-    }
+    pub(crate) fn align_split_shown(&self) -> bool { self.align.is_active() && !self.align.applied }
 
     pub(crate) fn render_align_source(&mut self, ui: &mut egui::Ui) {
         let available = ui.available_width();
@@ -228,7 +231,7 @@ impl StrataAppState {
                 s.view.pan_by(rect, response.drag_delta());
             }
             let mut action = None;
-            if !s.busy {
+            if !s.busy && s.view.is_ready() {
                 if response.drag_started_by(egui::PointerButton::Primary) {
                     if let Some(at) = ui.input(|i| i.pointer.press_origin()) {
                         *s.drag = self.align.pairs.iter().enumerate().find(|(_, pair)| s.view.screen(rect, pair.src).distance(at) <= 10.0).map(|(index, _)| (true, index));
@@ -241,7 +244,7 @@ impl StrataAppState {
                         }
                     }
                 } else if response.clicked() {
-                    if let Some(at) = response.interact_pointer_pos() {
+                    if let Some(at) = response.interact_pointer_pos().filter(|at| rect.contains(*at)) {
                         action = Some((None, s.view.to_source(rect, at)));
                     }
                 }
@@ -272,18 +275,12 @@ impl StrataAppState {
     }
 
     pub(crate) fn delete_selected_align_point(&mut self) {
-        if self.align.ui_ref().is_some_and(|u| u.busy) {
-            return;
-        }
+        if self.align.ui_ref().is_some_and(|u| u.busy) { return; }
+        let was_applied = self.align.applied;
         let selected = self.align.ui_ref().and_then(|u| u.selected);
-        if let Some(index) = selected.filter(|i| *i < self.align.pairs.len()) {
-            self.align.remove_pair_at(index);
-        } else {
-            self.align.remove_last_pair();
-        }
-        if let Some(s) = active_ui_mut(&mut self.align.raster, &mut self.align.vector) {
-            *s.selected = None;
-        }
+        if let Some(index) = selected.filter(|i| *i < self.align.pairs.len()) { self.align.remove_pair_at(index); } else { self.align.remove_last_pair(); }
+        if let Some(s) = active_ui_mut(&mut self.align.raster, &mut self.align.vector) { *s.selected = None; }
+        if was_applied && !self.align.applied && self.align.vector.is_some() { self.restore_vector_layer(false); }
         self.status_bar_hint = self.align.status_text();
     }
 }

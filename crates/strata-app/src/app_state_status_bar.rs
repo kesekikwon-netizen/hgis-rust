@@ -203,6 +203,7 @@ impl StrataAppState {
             self.home_map.cursor_world_xy = pt;
         }
         self.home_map.real_survey.distance_rings = new_rings;
+        self.on_align_work_crs_changed();
     }
 
     /// `stopCaptureTool`(MainWindowEditing.cpp:274-285) — 이동 도구로, 그리던 점은 지운다.

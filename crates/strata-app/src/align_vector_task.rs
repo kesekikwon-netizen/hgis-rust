@@ -1,9 +1,10 @@
-//! Vector/CAD alignment worker, atomic GPKG staging, and session state.
+//! Vector/CAD alignment worker, atomic no-clobber GPKG staging, and session state.
 //! C++ `KaAlignMapTool.cpp:133-175,280-390`, `KaAlignMapToolSave.cpp:46-81`, `GeorefService.cpp:352-498`.
 use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
 use strata_engine::{read_shapefile, read_table, shapefile_facts, table_facts, write_new_table, ColumnKind, Row, Shapes, TableLayout, Transformer};
 use strata_geo::align_fit::AlignAffine;
@@ -51,12 +52,15 @@ pub(crate) struct VectorTask {
     pub purpose: VectorPurpose,
 }
 
+impl Drop for VectorTask {
+    fn drop(&mut self) {
+        if let Ok(Ok(out)) = self.receive.try_recv() { remove_gpkg_files(&out.file); }
+    }
+}
 #[derive(Debug, Default)]
 pub(crate) struct VectorTaskSlot(pub Option<VectorTask>);
 impl Clone for VectorTaskSlot {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
+    fn clone(&self) -> Self { Self(None) }
 }
 
 #[derive(Debug, Clone)]
@@ -91,8 +95,9 @@ impl VectorSession {
             _ => (spec.work_epsg, None),
         };
         let view_spec = LoadSpec { work_epsg: view_epsg, ..spec.clone() };
+        let visible = app.home_map.real_survey.is_layer_visible(&row.label_ko);
         Some(Self {
-            original: VectorOriginal { key: row.layer_key.clone(), label_ko: row.label_ko.clone(), spec, view_epsg, visible: row.visible, opacity: row.opacity },
+            original: VectorOriginal { key: row.layer_key.clone(), label_ko: row.label_ko.clone(), spec, view_epsg, visible, opacity: row.opacity },
             map_epsg: CrsCode::from(app.work_crs).epsg_number(),
             preview: None,
             saved: false,
@@ -111,26 +116,12 @@ impl VectorSession {
     #[cfg(test)]
     pub(crate) fn for_unit_test() -> Self {
         let spec = LoadSpec { file: PathBuf::new(), table: String::new(), work_epsg: 5187, look: Look::Lines { stroke: [0, 0, 0, 255], width_mm: 0.2 }, label: None };
-        Self {
-            original: VectorOriginal { key: "user:cad".to_owned(), label_ko: "cad".to_owned(), spec, view_epsg: 5187, visible: true, opacity: 1.0 },
-            map_epsg: 5187,
-            preview: None,
-            saved: false,
-            pending_save_dir: None,
-            task: VectorTaskSlot::default(),
-            view: VectorView::empty_for_test(),
-            source_rect: None,
-            map_rect: None,
-            selected: None,
-            drag: None,
-            snap: Default::default(),
-            target_cursor: None,
-        }
+        Self { original: VectorOriginal { key: "user:cad".to_owned(), label_ko: "cad".to_owned(), spec, view_epsg: 5187, visible: true, opacity: 1.0 }, map_epsg: 5187, preview: None, saved: false, pending_save_dir: None, task: VectorTaskSlot::default(), view: VectorView::empty_for_test(), source_rect: None, map_rect: None, selected: None, drag: None, snap: Default::default(), target_cursor: None }
     }
 }
 
 pub(crate) fn validate_fit(fit: AlignAffine, work_epsg: u32) -> Result<(), String> {
-    if !matches!(work_epsg, 5186 | 5187) || Transformer::new(work_epsg, work_epsg).is_err() {
+    if !matches!(work_epsg, 5186 | 5187) {
         return Err("좌표계가 없습니다".to_owned());
     }
     let det = fit.a * fit.e - fit.b * fit.d;
@@ -141,7 +132,8 @@ pub(crate) fn validate_fit(fit: AlignAffine, work_epsg: u32) -> Result<(), Strin
 }
 
 fn has_prj_sidecar(path: &Path) -> bool {
-    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem().and_then(|s| s.to_str())) else { return false };
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { return false };
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
     let want = format!("{}.prj", stem.to_ascii_lowercase());
     std::fs::read_dir(dir).ok().into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == want)
 }
@@ -170,25 +162,14 @@ pub(crate) fn aligned_look(original: &Look) -> Look {
     }
 }
 
-pub(crate) fn remove_gpkg_files(path: &Path) {
-    let base = path.as_os_str();
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let mut s = base.to_os_string();
-        s.push(suffix);
-        let _ = std::fs::remove_file(PathBuf::from(s));
-    }
+fn gpkg_sidecars(path: &Path) -> [PathBuf; 4] {
+    ["", "-wal", "-shm", "-journal"].map(|s| { let mut os = path.as_os_str().to_os_string(); os.push(s); PathBuf::from(os) })
 }
-
-pub(crate) fn remove_gpkg_async(path: PathBuf) {
-    std::thread::spawn(move || {
-        for _ in 0..8 {
-            remove_gpkg_files(&path);
-            if !path.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    });
+pub(crate) fn remove_gpkg_files(path: &Path) {
+    for p in gpkg_sidecars(path) { let _ = std::fs::remove_file(p); }
+}
+pub(crate) fn gpkg_any_exists(path: &Path) -> bool {
+    gpkg_sidecars(path).into_iter().any(|p| p.exists())
 }
 
 fn transform_pts(pts: &[[f64; 2]], carry: Option<&Transformer>, fit: AlignAffine, bbox: &mut Option<[f64; 4]>) -> Result<Vec<[f64; 2]>, String> {
@@ -213,6 +194,7 @@ fn transform_pts(pts: &[[f64; 2]], carry: Option<&Transformer>, fit: AlignAffine
 
 pub(crate) fn write_aligned_vector_gpkg(spec: &LoadSpec, view_epsg: u32, fit: AlignAffine, work_epsg: u32, dest_dir: &Path, final_stem: Option<&str>) -> Result<VectorOutput, String> {
     validate_fit(fit, work_epsg)?;
+    Transformer::new(work_epsg, work_epsg).map_err(|_| "좌표계가 없습니다".to_owned())?;
     let is_shp = spec.file.extension().is_some_and(|e| e.eq_ignore_ascii_case("shp"));
     let encoding = is_shp.then(|| strata_refmap::heritage::shapefile_encoding(&spec.file));
     let facts = match &encoding {
@@ -234,14 +216,8 @@ pub(crate) fn write_aligned_vector_gpkg(spec: &LoadSpec, view_epsg: u32, fit: Al
             Shapes::Polygons(polys) => polys.iter().map(|rings| rings.iter().map(|r| transform_pts(r, carry.as_ref(), fit, &mut bbox)).collect::<Result<Vec<_>, _>>()).collect::<Result<Vec<_>, _>>().map(Shapes::Polygons),
         };
         match mapped {
-            Ok(shapes) => {
-                rows.push(Row { shapes, cells: row.cells });
-                true
-            }
-            Err(why) => {
-                fail = Some(why);
-                false
-            }
+            Ok(shapes) => { rows.push(Row { shapes, cells: row.cells }); true }
+            Err(why) => { fail = Some(why); false }
         }
     };
     match &encoding {
@@ -258,7 +234,7 @@ pub(crate) fn write_aligned_vector_gpkg(spec: &LoadSpec, view_epsg: u32, fit: Al
     let table = if spec.table.trim().is_empty() { "aligned".to_owned() } else { spec.table.clone() };
     let layout_cols: Vec<(&str, ColumnKind)> = cols.iter().map(|(n, k)| (n.as_str(), *k)).collect();
     let layout = TableLayout { table: &table, epsg: work_epsg, kind: facts.kind, columns: &layout_cols };
-    let written = write_new_table(&staged, &layout, &mut rows.into_iter()).map_err(|e| e.0)?;
+    let written = write_new_table(&staged, &layout, &mut rows.into_iter()).map_err(|e| { remove_gpkg_files(&staged); e.0 })?;
     if !matches!(table_facts(&staged, &table), Ok(ref f) if f.epsg == Some(work_epsg) && f.kind == facts.kind && f.rows == written) {
         remove_gpkg_files(&staged);
         return Err("맞춘 GPKG 검증에 실패했습니다".to_owned());
@@ -267,29 +243,44 @@ pub(crate) fn write_aligned_vector_gpkg(spec: &LoadSpec, view_epsg: u32, fit: Al
     let dy = if b[3] - b[1] < 1e-3 { 5.0 } else { 0.0 };
     match install_staged(&staged, dest_dir, final_stem) {
         Ok(file) => Ok(VectorOutput { file, table, bbox: [b[0] - dx, b[1] - dy, b[2] + dx, b[3] + dy], fit }),
-        Err(why) => {
-            remove_gpkg_files(&staged);
-            Err(why)
+        Err(why) => { remove_gpkg_files(&staged); Err(why) }
+    }
+}
+
+/// Atomic no-clobber installation on Windows & Unix: `hard_link` refuses to overwrite existing files,
+/// falling back to `create_new(true)` copy on filesystems without hard-link support.
+pub(crate) fn install_no_clobber(staged: &Path, target: &Path) -> std::io::Result<()> {
+    match std::fs::hard_link(staged, target) {
+        Ok(()) => { remove_gpkg_files(staged); Ok(()) }
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            let mut dst = OpenOptions::new().write(true).create_new(true).open(target)?;
+            let copied = File::open(staged).and_then(|mut src| std::io::copy(&mut src, &mut dst));
+            if let Err(err) = copied {
+                drop(dst);
+                let _ = std::fs::remove_file(target);
+                return Err(err);
+            }
+            drop(dst);
+            remove_gpkg_files(staged);
+            Ok(())
         }
+        Err(e) => Err(e),
     }
 }
 
 fn install_staged(staged: &Path, dest_dir: &Path, final_stem: Option<&str>) -> Result<PathBuf, String> {
     let Some(stem) = final_stem else {
         let target = dest_dir.join(format!("preview_{}.gpkg", uuid::Uuid::new_v4()));
-        std::fs::rename(staged, &target).map_err(|e| e.to_string())?;
+        install_no_clobber(staged, &target).map_err(|e| e.to_string())?;
         return Ok(target);
     };
     let safe = sanitize_stem(stem);
     for idx in 1..=10_000_u32 {
         let name = if idx == 1 { format!("{safe}_aligned.gpkg") } else { format!("{safe}_aligned_{idx}.gpkg") };
         let target = dest_dir.join(name);
-        if target.exists() {
-            continue;
-        }
-        match std::fs::rename(staged, &target) {
+        match install_no_clobber(staged, &target) {
             Ok(()) => return Ok(target),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.to_string()),
         }
     }

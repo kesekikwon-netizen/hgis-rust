@@ -222,7 +222,7 @@ fn align_vector_source_pane_renders_cad_header_and_picks_y_up_source_coords() {
     while Instant::now() < deadline {
         let out = run_frame(&mut app, vec![]);
         saw_cad_header |= out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("왼쪽 · CAD")));
-        if saw_cad_header && app.align.ui_ref().is_some_and(|u| u.source_rect.is_some() && u.map_rect.is_some()) {
+        if saw_cad_header && app.align.vector.as_ref().is_some_and(|v| v.view.is_ready()) && app.align.ui_ref().is_some_and(|u| u.source_rect.is_some() && u.map_rect.is_some()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));

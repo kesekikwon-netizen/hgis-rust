@@ -67,6 +67,12 @@ impl SourceViewMut<'_> {
             }
         }
     }
+    pub(crate) fn is_ready(&self) -> bool {
+        match self {
+            Self::Raster(_) => true,
+            Self::Vector(v) => v.is_ready(),
+        }
+    }
     pub(crate) fn paint(&mut self, ctx: &egui::Context, p: &egui::Painter, rect: Rect) -> Option<String> {
         match self {
             Self::Raster(v) => {
@@ -75,9 +81,8 @@ impl SourceViewMut<'_> {
                 (v.error != prev).then(|| v.error.clone()).flatten()
             }
             Self::Vector(v) => {
-                let prev = v.error.clone();
                 v.paint(ctx, p, rect);
-                (v.error != prev).then(|| v.error.clone()).flatten()
+                v.take_unreported_error()
             }
         }
     }
@@ -130,6 +135,7 @@ pub struct AlignSessionState {
     pub(crate) picker: super::align_picker::PickerSlot,
     pub(crate) raster: Option<raster::RasterSession>,
     pub(crate) vector: Option<vector::VectorSession>,
+    pub(crate) retired_previews: Vec<std::path::PathBuf>,
     /// 맞출 도면 이름. `None` 이면 C++ `statusText()` 첫 줄(`맞출 도면을 고르세요`).
     pub target_layer: Option<String>,
     pub pairs: Vec<AlignPair>,

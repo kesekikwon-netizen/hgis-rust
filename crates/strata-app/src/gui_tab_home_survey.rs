@@ -110,6 +110,7 @@ impl StrataAppState {
         // 조사 데이터 레이어만 제거. 배경지도·지적은 호출부가 다시 보장한다.
         self.left_layers.remove_survey_domain_layers();
         self.remove_reference_tile_rows();
+        self.flush_align_previews_sync();
         self.remove_reference_vector_rows();
         self.remove_picture_layers();
         self.drop_reference_map_fetches();

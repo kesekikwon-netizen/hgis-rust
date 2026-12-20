@@ -4,7 +4,7 @@ use std::sync::mpsc;
 
 use super::gui_ribbon_align::{
     raster::{Outcome, Purpose, RasterSession, Task},
-    vector::{remove_gpkg_async, remove_gpkg_files, validate_fit, write_aligned_vector_gpkg, VectorOriginal, VectorPurpose, VectorSession, VectorTask},
+    vector::{remove_gpkg_files, validate_fit, write_aligned_vector_gpkg, VectorOriginal, VectorPurpose, VectorSession, VectorTask},
     AlignSessionState,
 };
 use crate::app_state::user_files::USER_PREFIX;
@@ -84,21 +84,27 @@ impl StrataAppState {
         }
     }
 
-    fn restore_vector_layer(&mut self, restore_visibility: bool) {
+    pub(crate) fn restore_vector_layer(&mut self, restore_visibility: bool) {
         let Some(session) = &mut self.align.vector else { return };
         let orig = session.original.clone();
         let old_preview = session.preview.take();
-        if let Some(label) = self.left_layers.entries.iter().find(|r| r.layer_key == orig.key).map(|r| r.label_ko.clone()) {
+        let need_swap = old_preview.is_some() || self.ref_vectors.spec_of(&orig.key) != Some(&orig.spec);
+        let row_label = self.left_layers.entries.iter().find(|r| r.layer_key == orig.key).map(|r| r.label_ko.clone());
+        if need_swap && self.ref_vectors.has(&orig.key) {
+            let label = row_label.clone().unwrap_or_else(|| orig.label_ko.clone());
             self.show_user_vector_layer(&orig.key, &label, orig.spec);
-            if let Some(row) = self.left_layers.entries.iter_mut().find(|r| r.layer_key == orig.key) {
-                let vis = restore_visibility && orig.visible;
-                row.visible = vis;
-                row.opacity = orig.opacity;
-                self.home_map.real_survey.layer_visible.insert(row.label_ko.clone(), vis);
+            if row_label.is_none() {
+                self.left_layers.entries.retain(|r| r.layer_key != orig.key);
             }
         }
-        if let Some(p) = old_preview.filter(|_| self.printing.job.0.is_none() && self.drawing.pdf.0.is_none()) {
-            remove_gpkg_async(p);
+        if let Some(row) = self.left_layers.entries.iter_mut().find(|r| r.layer_key == orig.key) {
+            let vis = restore_visibility && orig.visible;
+            row.visible = vis;
+            row.opacity = orig.opacity;
+            self.home_map.real_survey.layer_visible.insert(row.label_ko.clone(), vis);
+        }
+        if let Some(p) = old_preview {
+            self.retire_preview(p);
         }
     }
 
@@ -226,6 +232,7 @@ impl StrataAppState {
         if self.active_tool == MapToolKind::GeorefAlign {
             self.active_tool = MapToolKind::Pan;
         }
+        self.drain_retired_previews();
     }
 
     pub(crate) fn alignable_layer_name(&self) -> Option<String> {
@@ -285,3 +292,7 @@ mod raster_tests;
 #[cfg(test)]
 #[path = "align_vector_tests.rs"]
 mod vector_tests;
+
+#[cfg(test)]
+#[path = "align_vector_tests_b.rs"]
+mod vector_tests_b;
