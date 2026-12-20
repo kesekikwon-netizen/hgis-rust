@@ -176,3 +176,27 @@ fn test_r9_align_button_opens_session_for_reference_layer_only() {
         "지적 그림(vworld_)도 맞출 대상이 아니다"
     );
 }
+
+/// S3-7 — `user:*` 벡터/CAD 레이어를 선택(layer_key 또는 label_ko)하고 「정합」을 누르면
+/// 벡터 정합 세션이 열리고 `source_y_down == false` 가 된다(`GeorefService.cpp:502-512`).
+#[test]
+fn test_s3_7_align_button_opens_session_for_selected_user_vector_layer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dxf = dir.path().join("plan_local.dxf");
+    std::fs::write(
+        &dxf,
+        "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n10\n10\n0\n20\n10\n0\nENDSEC\n0\nEOF\n",
+    )
+    .expect("dxf");
+    let mut app = StrataAppState::new_startup();
+    assert!(app.add_user_dxf(&dxf, crate::app_state::user_files::dxf::DxfCrsChoice::NoCoordinates).is_ok());
+    // Left layer panel writes `label_ko` into `selected_layer_key` (gui_layer_panel_rows.rs:197).
+    app.right_inspector.selected_layer_key = Some("plan_local".to_owned());
+    assert_eq!(app.alignable_layer_name().as_deref(), Some("user:plan_local"));
+    app.handle_ribbon_click("정합");
+    assert!(app.ribbon.sub_toolbar_visible, "vector layer must open align subtoolbar");
+    assert_eq!(app.ribbon.sub_mode, SubToolsMode::Align);
+    assert_eq!(app.active_tool, MapToolKind::GeorefAlign);
+    assert!(!app.align.source_y_down(), "vector session must use source_y_down = false");
+    assert!(app.align_split_shown(), "split pane must open for vector alignment");
+}

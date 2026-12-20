@@ -19,7 +19,8 @@ use crate::ref_vector::cadastral::layer::{kept_style, CADASTRAL_KEY};
 use crate::ref_vector::map::{GEOLOGY, RIVER, SOIL};
 use crate::topo_download::dem::{files_of, DEM_KEY, RELIEF_KEY};
 use crate::topo_download::post::{held_topographic_merge, topo_spec, TOPO_KEY, TOPO_TITLE};
-use crate::app_state::user_files::{user_shapefile, USER_PREFIX};
+use crate::app_state::user_files::{user_look, user_shapefile, USER_PREFIX};
+use crate::ref_vector::data::LoadSpec;
 use crate::app_state::picture_layers::{picture_layer_of, PICTURE_PREFIX};
 
 /// The version of the list; a list of another version is not read.
@@ -36,6 +37,9 @@ struct KeptRow {
     /// none for a map of tiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<PathBuf>,
+    /// Table inside a user GeoPackage (`<stem>_aligned.gpkg`, etc.), when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    table: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -68,12 +72,29 @@ impl StrataAppState {
         let from_folder = |file: &Path| file.strip_prefix(&folder).unwrap_or(file).to_path_buf();
         let received = self.left_layers.entries.iter().filter(|e| kept_key(&e.layer_key));
         let rows: Vec<KeptRow> = received
-            .map(|e| KeptRow {
-                key: e.layer_key.clone(),
-                title: e.label_ko.clone(),
-                visible: visible(&e.label_ko),
-                opacity: e.opacity,
-                file: self.ref_vectors.spec_of(&e.layer_key).map(|spec| from_folder(&spec.file)).or_else(|| self.pictures.layers.iter().find(|l| l.key == e.layer_key).map(|l| from_folder(&l.file))),
+            .map(|e| {
+                // Never leak unsaved vector align preview paths or temporary split-pane visibility into strata-maps.json.
+                if let Some(s) = self.align.vector.as_ref().filter(|s| !s.saved && s.original.key == e.layer_key) {
+                    return KeptRow {
+                        key: e.layer_key.clone(),
+                        title: e.label_ko.clone(),
+                        visible: s.original.visible,
+                        opacity: s.original.opacity,
+                        file: Some(from_folder(&s.original.spec.file)),
+                        table: (!s.original.spec.table.is_empty()).then(|| s.original.spec.table.clone()),
+                    };
+                }
+                let spec = self.ref_vectors.spec_of(&e.layer_key);
+                KeptRow {
+                    key: e.layer_key.clone(),
+                    title: e.label_ko.clone(),
+                    visible: visible(&e.label_ko),
+                    opacity: e.opacity,
+                    file: spec
+                        .map(|s| from_folder(&s.file))
+                        .or_else(|| self.pictures.layers.iter().find(|l| l.key == e.layer_key).map(|l| from_folder(&l.file))),
+                    table: spec.and_then(|s| (!s.table.is_empty()).then(|| s.table.clone())),
+                }
             })
             .collect();
         if rows.is_empty() {
@@ -125,7 +146,26 @@ impl StrataAppState {
             return true;
         }
         if row.key.starts_with(USER_PREFIX) {
-            let Some(Ok((spec, _, _))) = file.map(|file| user_shapefile(&file, work_epsg)) else { return false };
+            let Some(file) = file else { return false };
+            let spec = if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gpkg")) {
+                let (table, epsg, kind) = if let Some(t) = row.table.as_deref().filter(|t| !t.is_empty()) {
+                    let Ok(facts) = strata_engine::table_facts(&file, t) else { return false };
+                    let Some(epsg) = facts.epsg else { return false };
+                    (t.to_owned(), epsg, facts.kind)
+                } else {
+                    let Ok(layers) = strata_engine::list_gpkg_layers(&file) else { return false };
+                    let Some(info) = layers.into_iter().next() else { return false };
+                    let Some(epsg) = info.epsg else { return false };
+                    (info.name, epsg, info.kind)
+                };
+                if strata_engine::Transformer::new(epsg, work_epsg).is_err() {
+                    return false;
+                }
+                LoadSpec { file, table, work_epsg, look: user_look(kind), label: None }
+            } else {
+                let Ok((spec, _, _)) = user_shapefile(&file, work_epsg) else { return false };
+                spec
+            };
             self.show_user_vector_layer(&row.key, &row.title, spec);
             return true;
         }

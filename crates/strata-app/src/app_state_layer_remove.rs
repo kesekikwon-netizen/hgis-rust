@@ -39,6 +39,9 @@ impl StrataAppState {
             self.show_status_message("제거할 레이어를 먼저 클릭하세요.".to_owned());
             return false;
         }
+        if self.align.target_layer.as_deref().is_some_and(|t| keys.iter().any(|k| k == t)) {
+            self.stop_align_session();
+        }
         let mut removed = Vec::with_capacity(picked.len());
         for &index in picked.iter().rev() {
             let entry = self.left_layers.entries.remove(index);

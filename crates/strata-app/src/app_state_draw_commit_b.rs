@@ -30,7 +30,14 @@ impl StrataAppState {
     /// (MainWindowUndo.cpp:325-363 undoMapAction), 레이어 삭제면 그 레이어들을 되돌린다(:369-389, 다시 실행은 없다).
     pub(crate) fn undo_map_action(&mut self) {
         if self.active_tool == strata_canvas2d::map_tools::MapToolKind::GeorefAlign {
+            if self.align.ui_ref().is_some_and(|u| u.busy) {
+                return;
+            }
+            let was_applied = self.align.applied;
             self.align.remove_last_pair();
+            if was_applied && !self.align.applied && self.align.vector.is_some() {
+                self.restore_vector_layer(false);
+            }
             self.status_bar_hint = self.align.status_text();
             return;
         }

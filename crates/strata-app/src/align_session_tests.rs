@@ -43,3 +43,24 @@ fn status_uses_cpp_affine_residuals_for_four_nonuniformly_scaled_pairs() {
     ];
     assert!(session.status_text().ends_with("평균 어긋남 0.00 m · 최대 0.00 m"), "wrong Helmert placeholder: {}", session.status_text());
 }
+
+#[test]
+fn vector_session_report_uses_cartesian_y_up_without_vertical_flip() {
+    // target/cpp-ref/tests/test_georef.cpp:54-90: 2-pt vector fit has det > 0 (source_y_down = false).
+    let mut session = AlignSessionState { target_layer: Some("user:cad".to_owned()), ..Default::default() };
+    assert!(session.source_y_down(), "default/raster sessions use image Y-down");
+    session.pairs = vec![
+        AlignPair { src: [100.0, 100.0], map: [200100.0, 450100.0] },
+        AlignPair { src: [900.0, 700.0], map: [200900.0, 450700.0] },
+    ];
+    let raster_fit = session.report().affine.expect("2-pt raster fit");
+    assert!(raster_fit.a * raster_fit.e - raster_fit.b * raster_fit.d < 0.0, "raster fit must flip Y");
+
+    // Flip to vector mode and verify source_y_down = false produces positive determinant.
+    session.vector = Some(vector::VectorSession::for_unit_test());
+    assert!(!session.source_y_down(), "vector sessions must set source_y_down = false");
+    let vector_fit = session.report().affine.expect("2-pt vector fit");
+    assert!(vector_fit.a * vector_fit.e - vector_fit.b * vector_fit.d > 0.0, "vector fit must not flip Y");
+    let third = vector_fit.apply([700.0, 200.0]);
+    assert!((third[0] - 200700.0).abs() < 1e-6 && (third[1] - 450200.0).abs() < 1e-6, "third point mismatch: {third:?}");
+}
