@@ -13,6 +13,10 @@ use crate::menu_popup::{show_menu, MenuPick};
 mod attrs;
 #[path = "layer_menu_clear.rs"]
 mod clear;
+#[path = "layer_menu_export5179.rs"]
+pub(crate) mod export5179;
+#[path = "layer_menu_export5179_source.rs"]
+pub(crate) mod export5179_source;
 #[path = "layer_menu_offline.rs"]
 mod offline;
 #[path = "layer_menu_offline_pack.rs"]
@@ -29,9 +33,37 @@ impl StrataAppState {
         ui_state::layer_menu_overlay_open(self)
     }
 
+    pub(crate) fn is_export5179_running(&self) -> bool {
+        export5179::is_export5179_running(self)
+    }
+
+    pub(crate) fn shutdown_export5179_on_exit(&mut self) {
+        export5179::shutdown_export5179(self);
+    }
+
+    pub(crate) fn normalized_shp_encoding_for(path: &std::path::Path) -> Option<String> {
+        export5179_source::normalized_shp_encoding(path)
+    }
+
+    pub(crate) fn target_conflicts_with_loaded_for_export(&self, raw_target: &std::path::Path) -> Option<&'static str> {
+        export5179::target_conflicts_with_loaded(self, raw_target)
+    }
+
+    pub(crate) fn parse_buffer_key_for_menu(key: &str) -> Option<(u32, bool)> {
+        export5179_source::parse_buffer_key(key)
+    }
+
+    pub(crate) fn resolve_contour_points_for_menu(&self, key: &str) -> Option<std::path::PathBuf> {
+        export5179_source::resolve_contour_points_gpkg(self, key)
+    }
+
     pub(crate) fn render_layer_context_menu(&mut self, ctx: &egui::Context) {
+        ui_state::with_ui_state(self, |st| {
+            st.ctx_wake = Some(ctx.clone());
+        });
         attrs::render_attr_picker(self, ctx);
         clear::render_clear_ask(self, ctx);
+        export5179::poll_export5179(self, ctx);
         offline::poll_and_render_offline(self, ctx);
         trench::poll_trench_outside_dialog(self, ctx);
 
@@ -160,6 +192,10 @@ impl StrataAppState {
             "layer.encodingValue" => {
                 let _ = self.set_shapefile_encoding(key.unwrap_or_default(), &pick.value);
             }
+            // Single-layer EPSG:5179 SHP export (`S3-EXP5179`, `MainWindowExport.cpp:100-129`).
+            "layer.export5179" => {
+                let _ = export5179::request_export5179(self, key.unwrap_or_default());
+            }
             // KaSubmitFlow.cpp:81 — the same ask as 「제출 꾸러미 만들기…」 in the review window.
             "layer.export" => self.begin_submit_package(),
             // removeLayersFromTree — 그 줄(묶음 머리면 그 묶음의 레이어 모두). 깨진 한글 바로잡기는 .shp 레이어에만 보인다.
@@ -188,3 +224,15 @@ mod action_tests;
 #[cfg(test)]
 #[path = "layer_menu_fix1_tests.rs"]
 mod fix1_tests;
+
+#[cfg(test)]
+#[path = "layer_menu_export5179_tests.rs"]
+mod export5179_tests;
+
+#[cfg(test)]
+#[path = "layer_menu_export5179_tests_b.rs"]
+mod export5179_tests_b;
+
+#[cfg(test)]
+#[path = "layer_menu_export5179_tests_c.rs"]
+mod export5179_tests_c;

@@ -6,6 +6,7 @@
 //! Here a layer is its legend row plus a file: it is read and drawn only while the row is in the legend and
 //! checked (owner 2026-11-15, docs/RUST_PLAN.md 2.9), off the UI thread, as one picture around the view.
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
@@ -68,6 +69,9 @@ enum Shapes {
 struct Layer {
     key: String,
     spec: LoadSpec,
+    /// True when imported without a real georeferenced CRS (e.g. `NoCoordinates` DXF or `.shp` without valid `.prj`).
+    /// Lives on `Layer` so Delete + `release()` + Ctrl+Z undo preserves it, while replacing/removing the layer resets it.
+    raw_local: bool,
     shapes: Shapes,
     slots: [SlotCache; 2],
     /// Name-column text and the provider encoding it was read with (`setProviderEncoding`, LayerOps.cpp:480).
@@ -79,6 +83,7 @@ impl Layer {
         Self {
             key,
             spec,
+            raw_local: false,
             shapes: Shapes::Wanted,
             slots: [SlotCache::default(), SlotCache::default()],
             label_names: None,
@@ -113,7 +118,7 @@ impl std::fmt::Debug for RefVectorLayers {
 /// A copy of the app state knows which layers there are; shapes and pictures stay with the original.
 impl Clone for RefVectorLayers {
     fn clone(&self) -> Self {
-        let layers = self.layers.iter().map(|l| Layer::new(l.key.clone(), l.spec.clone())).collect();
+        let layers = self.layers.iter().map(|l| { let mut c = Layer::new(l.key.clone(), l.spec.clone()); c.raw_local = l.raw_local; c }).collect();
         Self { layers, runner: Arc::clone(&self.runner), pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: self.policy.clone() }
     }
 }
@@ -159,19 +164,23 @@ impl RefVectorLayers {
     }
 
     /// The file the layer of this row is drawn from.
-    pub(crate) fn file_of(&self, key: &str) -> Option<&std::path::Path> {
-        self.layers.iter().find(|l| l.key == key).map(|l| l.spec.file.as_path())
+    pub(crate) fn file_of(&self, key: &str) -> Option<&Path> { self.layers.iter().find(|l| l.key == key).map(|l| l.spec.file.as_path()) }
+    /// All file paths currently backed by loaded reference/user vector layers.
+    pub(crate) fn file_paths(&self) -> Vec<PathBuf> { self.layers.iter().map(|l| l.spec.file.clone()).collect() }
+    /// Marks or clears `key` as raw-local (no real georeferenced CRS) on its `Layer`.
+    pub(crate) fn set_raw_local(&mut self, key: &str, raw: bool) {
+        if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) { layer.raw_local = raw; }
     }
-
+    /// Whether `key` was imported without a real georeferenced CRS.
+    pub(crate) fn is_raw_local(&self, key: &str) -> bool { self.layers.iter().any(|l| l.key == key && l.raw_local) }
+    /// Loaded row count when the layer's vector shapes have finished reading (`None` if unloaded or elevation).
+    pub(crate) fn loaded_row_count(&self, key: &str) -> Option<usize> {
+        self.layers.iter().find(|l| l.key == key).and_then(|l| match &l.shapes { Shapes::Ready(d) => d.rows().map(|n| usize::try_from(n).unwrap_or(usize::MAX)), _ => None })
+    }
     /// All that the layer of this row is drawn by.
-    pub(crate) fn spec_of(&self, key: &str) -> Option<&data::LoadSpec> {
-        self.layers.iter().find(|l| l.key == key).map(|l| &l.spec)
-    }
-
+    pub(crate) fn spec_of(&self, key: &str) -> Option<&data::LoadSpec> { self.layers.iter().find(|l| l.key == key).map(|l| &l.spec) }
     /// How the layer of this row is drawn (the legend menu offers what fits it).
-    pub(crate) fn look_of(&self, key: &str) -> Option<&Look> {
-        self.layers.iter().find(|l| l.key == key).map(|l| &l.spec.look)
-    }
+    pub(crate) fn look_of(&self, key: &str) -> Option<&Look> { self.layers.iter().find(|l| l.key == key).map(|l| &l.spec.look) }
 
     /// Another look for a layer. It keeps what it read and shows its picture until the next one is made; a
     /// relief is read again (its light is made when it is read).
@@ -207,33 +216,25 @@ impl RefVectorLayers {
     /// Layers are kept in the work CRS: when the user changes it they are read again into the new one.
     fn follow_work_crs(&mut self, work_epsg: u32) {
         for layer in self.layers.iter_mut().filter(|l| l.spec.work_epsg != work_epsg) {
+            let raw_local = layer.raw_local;
             *layer = Layer::new(layer.key.clone(), LoadSpec { work_epsg, ..layer.spec.clone() });
+            layer.raw_local = raw_local;
         }
     }
 
     /// Drops memory for removed rows (`!rows`), cancels in-flight jobs for unchecked rows, and keeps
-    /// hidden textures within the LRU byte budget (PERF-10).
+    /// hidden textures within the LRU byte budget (PERF-10). `layer.raw_local` is preserved for Ctrl+Z undo.
     fn release(&mut self, rows: &[&str], shown: &[&str]) {
         for layer in &mut self.layers {
             if !rows.contains(&layer.key.as_str()) {
                 layer.shapes = Shapes::Wanted;
-                for slot in &mut layer.slots {
-                    slot.clear_all();
-                }
+                for slot in &mut layer.slots { slot.clear_all(); }
             } else if !shown.contains(&layer.key.as_str()) {
-                if matches!(layer.shapes, Shapes::Loading(_)) {
-                    layer.shapes = Shapes::Wanted;
-                }
-                for slot in &mut layer.slots {
-                    slot.drawing = None;
-                }
+                if matches!(layer.shapes, Shapes::Loading(_)) { layer.shapes = Shapes::Wanted; }
+                for slot in &mut layer.slots { slot.drawing = None; }
             }
         }
-        let mut refs: Vec<(&str, &mut [SlotCache; 2])> = self
-            .layers
-            .iter_mut()
-            .map(|l| (l.key.as_str(), &mut l.slots))
-            .collect();
+        let mut refs: Vec<(&str, &mut [SlotCache; 2])> = self.layers.iter_mut().map(|l| (l.key.as_str(), &mut l.slots)).collect();
         evict_hidden_over_budget(&mut refs, shown, self.policy.hidden_budget_bytes);
     }
 

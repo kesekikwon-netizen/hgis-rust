@@ -16,7 +16,7 @@ pub(crate) fn left_utf8(text: &str, max_bytes: usize) -> &str {
 }
 
 /// `fieldNameFor` (SubmitShp.cpp:65-80) — the two legacy aliases, else a 10-byte cut; a serial
-/// suffix (2..=99) keeps names unique within `used`.
+/// suffix (2..=99) keeps DBF names case-insensitively unique within `used` (stores lowercase keys).
 pub(crate) fn field_name_for(name: &str, used: &mut HashSet<String>) -> String {
     let mapped = if name.len() > 10 {
         match name {
@@ -29,11 +29,11 @@ pub(crate) fn field_name_for(name: &str, used: &mut HashSet<String>) -> String {
     };
     let mut candidate = mapped.to_owned();
     let mut serial = 2;
-    while (used.contains(&candidate) || candidate.is_empty()) && serial <= 99 {
+    while (used.contains(&candidate.to_ascii_lowercase()) || candidate.is_empty()) && serial <= 99 {
         let suffix = serial.to_string();
         serial += 1;
         candidate = format!("{}{suffix}", left_utf8(mapped, 10 - suffix.len()));
     }
-    used.insert(candidate.clone());
+    used.insert(candidate.to_ascii_lowercase());
     candidate
 }

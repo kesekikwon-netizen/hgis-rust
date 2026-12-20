@@ -82,8 +82,12 @@ pub use vector_table::{read_shapefile, read_shapefile_within, shapefile_extent, 
 pub use vector_table::{append_to_table, read_table, table_facts, write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, TableFacts, TableLayout};
 #[cfg(feature = "gdal")]
 pub use submit_shp::{
-    convert_layer_to_shp_5179, install_submit_proj_db, set_gdal_proj_search_paths,
-    write_submit_shapefiles, ShpLayerReport, SubmitEncoding, SubmitSource, SUBMIT_KEYS,
+    convert_layer_to_shp_5179, export_layer_to_epsg5179_shp,
+    export_layer_to_epsg5179_shp_cancellable, export_memory_layer_to_epsg5179_shp,
+    export_memory_layer_to_epsg5179_shp_cancellable, install_submit_proj_db, normalized_path_key,
+    set_gdal_proj_search_paths, shapefile_has_valid_srs, write_submit_shapefiles, MemoryFeature,
+    MemoryFieldDef, MemoryFieldKind, MemoryGeomType, MemoryLayerExport, MemoryValue,
+    ShpLayerReport, SubmitEncoding, SubmitSource, TargetLockGuard, SUBMIT_KEYS,
 };
 
 /// 엔진 오류(PROJ·GEOS 가 돌려준 글).

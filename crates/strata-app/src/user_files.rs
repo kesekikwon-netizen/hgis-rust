@@ -78,18 +78,20 @@ pub(super) fn user_look(kind: ShapeKind) -> Look {
     }
 }
 
-/// The layer of a user shapefile, with its number of shapes and its box in the work CRS (none when the file
-/// has no box). A shapefile that names no CRS is taken to be in the work CRS (`openVectorLayer` :2618-2624).
-pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u64, Option<[f64; 4]>), Refused> {
+/// The layer of a user shapefile, with its number of shapes, its box in the work CRS (none when the file
+/// has no box), and whether a known EPSG code was identified (`facts.epsg.is_some()`). A shapefile that
+/// names no CRS is taken to be in the work CRS (`openVectorLayer` :2618-2624).
+pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u64, Option<[f64; 4]>, bool), Refused> {
     let encoding = strata_refmap::heritage::shapefile_encoding(path);
     let facts = strata_engine::shapefile_facts(path, &encoding).map_err(|_| Refused::Unreadable)?;
+    let has_epsg = facts.epsg.is_some();
     let epsg = facts.epsg.unwrap_or(work_epsg);
     // A CRS PROJ cannot carry into the work CRS would leave a row that draws nothing.
     let carry = Transformer::new(epsg, work_epsg).map_err(|_| Refused::Unreadable)?;
     let source_box = strata_engine::shapefile_extent(path, &encoding).ok().filter(|b| b.iter().all(|v| v.is_finite()) && b[2] >= b[0] && b[3] >= b[1]);
     let work_box = source_box.and_then(|b| if epsg == work_epsg { Some(b) } else { carry.transform_box(b).ok() });
     let spec = LoadSpec { file: path.to_path_buf(), table: String::new(), work_epsg, look: user_look(facts.kind), label: None };
-    Ok((spec, facts.rows, work_box))
+    Ok((spec, facts.rows, work_box, has_epsg))
 }
 
 /// Whether the GeoPackage holds the tables of a survey.
@@ -176,10 +178,12 @@ impl StrataAppState {
     /// `zoomToLayerMax`, :3010-3018).
     fn add_user_shapefile(&mut self, path: &Path) -> Result<Added, Refused> {
         let work_epsg = CrsCode::from(self.work_crs).epsg_number();
-        let (spec, shapes, work_box) = user_shapefile(path, work_epsg)?;
+        let (spec, shapes, work_box, has_epsg) = user_shapefile(path, work_epsg)?;
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let title = self.free_layer_title(&stem, USER_PREFIX);
-        self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, spec);
+        let key = format!("{USER_PREFIX}{title}");
+        self.show_user_vector_layer(&key, &title, spec);
+        self.ref_vectors.set_raw_local(&key, !has_epsg && !strata_engine::shapefile_has_valid_srs(path));
         if let Some(found) = work_box.filter(|b| self.sits_on_work_map(*b)) {
             self.home_map.set_view_extent(found);
         }

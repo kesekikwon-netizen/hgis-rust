@@ -5,7 +5,7 @@
 //! letters (GDAL gets it through its `PROJ_DATA` setting in UTF-8, not through an environment variable).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::EngineError;
 
@@ -17,13 +17,10 @@ const DEFAULT_DIR: &str = "strata-proj-9.8.1";
 
 /// One writer at a time inside this process.
 static INSTALL: Mutex<()> = Mutex::new(());
+/// Set once `PROJ_DATA` has been verified or installed under `INSTALL`, eliminating unlocked checks.
+static PROJ_READY: OnceLock<()> = OnceLock::new();
 
-/// Writes the shipped proj.db into `dir` unless an identical copy is already there, then hands `dir` to GDAL.
-///
-/// # Errors
-/// The folder or the file cannot be written, or GDAL refuses the setting.
-pub fn install_submit_proj_db(dir: &Path) -> Result<(), EngineError> {
-    let _one = INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
+fn write_and_point_proj_db(dir: &Path) -> Result<(), EngineError> {
     let db = dir.join("proj.db");
     let same = |p: &Path| std::fs::read(p).is_ok_and(|bytes| bytes == SUBMIT_PROJ_DB);
     if !same(&db) {
@@ -42,12 +39,31 @@ pub fn install_submit_proj_db(dir: &Path) -> Result<(), EngineError> {
     super::set_gdal_proj_search_paths(&[dir])
 }
 
+/// Writes the shipped proj.db into `dir` unless an identical copy is already there, then hands `dir` to GDAL.
+///
+/// # Errors
+/// The folder or the file cannot be written, or GDAL refuses the setting.
+pub fn install_submit_proj_db(dir: &Path) -> Result<(), EngineError> {
+    let _one = INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
+    write_and_point_proj_db(dir)?;
+    let _ = PROJ_READY.set(());
+    Ok(())
+}
+
 /// Before writing submit files: keep the caller's PROJ folder, else use the shipped database in
-/// `<temp>/strata-proj-9.8.1`.
+/// `<temp>/strata-proj-9.8.1`. Uses `OnceLock` + `INSTALL` mutex so concurrent threads never race.
 pub(crate) fn ensure_submit_proj_db() -> Result<(), EngineError> {
-    if !gdal::config::get_config_option("PROJ_DATA", "")?.is_empty() {
+    if PROJ_READY.get().is_some() {
         return Ok(());
     }
-    let dir: PathBuf = std::env::temp_dir().join(DEFAULT_DIR);
-    install_submit_proj_db(&dir)
+    let _one = INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
+    if PROJ_READY.get().is_some() {
+        return Ok(());
+    }
+    if gdal::config::get_config_option("PROJ_DATA", "")?.is_empty() {
+        let dir: PathBuf = std::env::temp_dir().join(DEFAULT_DIR);
+        write_and_point_proj_db(&dir)?;
+    }
+    let _ = PROJ_READY.set(());
+    Ok(())
 }

@@ -147,7 +147,7 @@ impl StrataAppState {
         }
         if row.key.starts_with(USER_PREFIX) {
             let Some(file) = file else { return false };
-            let spec = if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gpkg")) {
+            let (spec, raw_local) = if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gpkg")) {
                 let (table, epsg, kind) = if let Some(t) = row.table.as_deref().filter(|t| !t.is_empty()) {
                     let Ok(facts) = strata_engine::table_facts(&file, t) else { return false };
                     let Some(epsg) = facts.epsg else { return false };
@@ -161,12 +161,14 @@ impl StrataAppState {
                 if strata_engine::Transformer::new(epsg, work_epsg).is_err() {
                     return false;
                 }
-                LoadSpec { file, table, work_epsg, look: user_look(kind), label: None }
+                (LoadSpec { file, table, work_epsg, look: user_look(kind), label: None }, false)
             } else {
-                let Ok((spec, _, _)) = user_shapefile(&file, work_epsg) else { return false };
-                spec
+                let Ok((spec, _, _, has_epsg)) = user_shapefile(&file, work_epsg) else { return false };
+                let raw = !has_epsg && !strata_engine::shapefile_has_valid_srs(&file);
+                (spec, raw)
             };
             self.show_user_vector_layer(&row.key, &row.title, spec);
+            self.ref_vectors.set_raw_local(&row.key, raw_local);
             return true;
         }
         if row.key == TOPO_KEY {

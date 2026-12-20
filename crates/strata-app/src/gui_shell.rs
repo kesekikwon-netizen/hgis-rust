@@ -131,6 +131,7 @@ impl StrataAppState {
 impl eframe::App for StrataAppState {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.flush_align_previews_sync();
+        self.shutdown_export5179_on_exit();
         self.drop_heritage_run();
     }
 
