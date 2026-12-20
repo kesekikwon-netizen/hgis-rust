@@ -5552,6 +5552,7 @@ version = "2.0.0"
 dependencies = [
  "encoding_rs",
  "geo",
+ "quick-xml 0.37.5",
  "rusqlite 0.32.1",
  "serde",
  "serde_json",
@@ -5559,6 +5560,7 @@ dependencies = [
  "sha2 0.10.9",
  "strata-types",
  "tempfile",
+ "zip 2.6.1",
 ]
 
 [[package]]
