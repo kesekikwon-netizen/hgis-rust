@@ -122,16 +122,21 @@ fn locked_paper_size_is_a_reading_line_and_presets_follow_cpp_paper_dialog() {
         );
     }
 
-    // Initial A4 세로: reading lines "210" and "297" in dark ink, no numeric spin widgets.
+    // Initial A4 세로: reading lines "210" and "297" in readable Ash-Gold ink, no numeric spin widgets.
     assert!(nodes.iter().all(|n| n.num.is_none()), "spin visible on A4: {nodes:?}");
     let (_, w_col) = texts
         .iter()
         .find(|(t, _)| t == "210")
         .expect("reading '210' must be visible");
+    let contrast = strata_types::theme_tokens::ThemeTokens::compute_wcag_contrast_ratio(
+        [w_col.r(), w_col.g(), w_col.b(), w_col.a()],
+        app.theme.surface,
+    );
     assert!(
-        u16::from(w_col.r()) + u16::from(w_col.g()) + u16::from(w_col.b()) < 300
+        *w_col == crate::gui_theme_fonts::ui_colors::ink()
+            && contrast >= strata_types::theme_tokens::HGIS_WCAG_AAA_MIN_CONTRAST
             && w_col.a() > 200,
-        "reading must be in dark ink, got {w_col:?}"
+        "reading must be in readable Ash-Gold ink (WCAG AAA >= 7.0), got {w_col:?} (contrast={contrast:.2})"
     );
     assert!(texts.iter().any(|(t, _)| t == "297"));
     assert!(texts

@@ -45,7 +45,9 @@ impl ColorTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ThemeTokens {
+    pub abyss: [u8; 4],
     pub accent: [u8; 4],
     pub accent_hover: [u8; 4],
     pub accent_deep: [u8; 4],
@@ -66,6 +68,7 @@ pub struct ThemeTokens {
     pub chosen_fill: [u8; 4],
     pub border: [u8; 4],
     pub border_strong: [u8; 4],
+    pub border_hover: [u8; 4],
     pub danger: [u8; 4],
     pub danger_surface: [u8; 4],
     pub ok: [u8; 4],
@@ -77,6 +80,7 @@ pub struct ThemeTokens {
     pub tile: [u8; 4],
     pub tile_on: [u8; 4],
     pub glyph: [u8; 4],
+    pub glyph_idle: [u8; 4],
     pub glyph_on: [u8; 4],
 }
 
@@ -84,9 +88,12 @@ pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
     [r, g, b, 0xFF]
 }
 
+/// Single locked Ash-Gold theme palette (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2).
+pub const STRATA_ASH_GOLD: ThemeTokens = ThemeTokens::ash_gold();
+
 impl Default for ThemeTokens {
     fn default() -> Self {
-        Self::stock_tokens(false)
+        Self::ash_gold()
     }
 }
 
