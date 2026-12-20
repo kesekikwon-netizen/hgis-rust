@@ -25,6 +25,10 @@ mod trench;
 mod ui_state;
 
 impl StrataAppState {
+    pub(crate) fn layer_menu_overlay_open(&self) -> bool {
+        ui_state::layer_menu_overlay_open(self)
+    }
+
     pub(crate) fn render_layer_context_menu(&mut self, ctx: &egui::Context) {
         attrs::render_attr_picker(self, ctx);
         clear::render_clear_ask(self, ctx);
@@ -180,3 +184,7 @@ mod tests;
 #[cfg(test)]
 #[path = "layer_menu_actions_tests.rs"]
 mod action_tests;
+
+#[cfg(test)]
+#[path = "layer_menu_fix1_tests.rs"]
+mod fix1_tests;

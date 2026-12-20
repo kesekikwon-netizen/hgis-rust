@@ -3,7 +3,7 @@
 //! validates the vector layer and feature count, opens `open_feature_record` directly for a single
 //! feature, or shows a selectable attribute table modal when the layer has multiple features.
 
-use eframe::egui::{self, Color32, RichText, Vec2};
+use eframe::egui::{self, Color32, RichText};
 
 use crate::app_state::StrataAppState;
 
@@ -74,62 +74,59 @@ pub(crate) fn render_attr_picker(app: &mut StrataAppState, ctx: &egui::Context) 
     let mut open_fid: Option<i64> = None;
     let mut close = false;
     let title = format!("도형 선택 — {}", picker.layer_name);
-    egui::Window::new(title)
-        .id(egui::Id::new("ka_layer_attr_picker"))
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(520.0)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .show(ctx, |ui| {
-            ui.label(format!("속성을 편집할 도형 ({}개):", picker.rows.len()));
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical()
-                .id_salt("ka_layer_attr_picker_scroll")
-                .max_height(320.0)
-                .show(ui, |ui| {
-                    egui::Grid::new("ka_layer_attr_picker_grid")
-                        .num_columns(4)
-                        .striped(true)
-                        .spacing([12.0, 4.0])
-                        .show(ui, |ui| {
-                            ui.label(RichText::new("도형").strong());
-                            ui.label(RichText::new("유구종류").strong());
-                            ui.label(RichText::new("시대").strong());
-                            ui.label(RichText::new("비고").strong());
-                            ui.end_row();
-                            for (i, row) in picker.rows.iter().enumerate() {
-                                let selected = picker.selected_idx == i;
-                                let resp = ui.selectable_label(selected, &row.summary);
-                                if resp.clicked() {
-                                    picker.selected_idx = i;
-                                }
-                                if resp.double_clicked() {
-                                    open_fid = Some(row.fid);
-                                }
-                                ui.label(&row.kind);
-                                ui.label(&row.period);
-                                ui.label(&row.note);
-                                ui.end_row();
+    // target/cpp-ref/src/app/MainWindowEditing.cpp:365-404: modal picker blocks the underlying workspace.
+    egui::Modal::new(egui::Id::new("ka_layer_attr_picker")).show(ctx, |ui| {
+        ui.set_width((ctx.screen_rect().width() - 64.0).min(520.0));
+        ui.label(RichText::new(title).size(14.0).strong());
+        ui.add_space(4.0);
+        ui.label(format!("속성을 편집할 도형 ({}개):", picker.rows.len()));
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical()
+            .id_salt("ka_layer_attr_picker_scroll")
+            .max_height(320.0)
+            .show(ui, |ui| {
+                egui::Grid::new("ka_layer_attr_picker_grid")
+                    .num_columns(4)
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("도형").strong());
+                        ui.label(RichText::new("유구종류").strong());
+                        ui.label(RichText::new("시대").strong());
+                        ui.label(RichText::new("비고").strong());
+                        ui.end_row();
+                        for (i, row) in picker.rows.iter().enumerate() {
+                            let selected = picker.selected_idx == i;
+                            let resp = ui.selectable_label(selected, &row.summary);
+                            if resp.clicked() {
+                                picker.selected_idx = i;
                             }
-                        });
-                });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let edit_btn = egui::Button::new(
-                    RichText::new("속성 편집").color(Color32::WHITE),
-                )
-                .fill(Color32::from_rgb(181, 87, 58));
-                if ui.add(edit_btn).clicked() {
-                    if let Some(row) = picker.rows.get(picker.selected_idx) {
-                        open_fid = Some(row.fid);
-                    }
-                }
-                if ui.button("취소").clicked() {
-                    close = true;
-                }
+                            if resp.double_clicked() {
+                                open_fid = Some(row.fid);
+                            }
+                            ui.label(&row.kind);
+                            ui.label(&row.period);
+                            ui.label(&row.note);
+                            ui.end_row();
+                        }
+                    });
             });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let edit_btn = egui::Button::new(
+                RichText::new("속성 편집").color(Color32::WHITE),
+            )
+            .fill(Color32::from_rgb(181, 87, 58));
+            if ui.add(edit_btn).clicked() {
+                if let Some(row) = picker.rows.get(picker.selected_idx) {
+                    open_fid = Some(row.fid);
+                }
+            }
+            if ui.button("취소").clicked() {
+                close = true;
+            }
         });
+    });
     close |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if let Some(fid) = open_fid {
         let key = picker.layer_key;

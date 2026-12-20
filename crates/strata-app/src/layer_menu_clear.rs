@@ -3,7 +3,7 @@
 //! always confirms via modal prompt (never silent delete), deletes all features in that single domain
 //! layer as one `Ctrl+Z` undo step, and marks `is_dirty = true`.
 
-use eframe::egui::{self, Vec2};
+use eframe::egui::{self, RichText};
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
@@ -94,24 +94,21 @@ pub(crate) fn render_clear_ask(app: &mut StrataAppState, ctx: &egui::Context) {
         return;
     };
     let (mut yes, mut no) = (false, false);
-    egui::Window::new("그린 도형 삭제")
-        .id(egui::Id::new("ka_layer_clear_ask"))
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.label(format!(
-                "{}의 도형 {}개를 지웁니다. Ctrl+Z로 복원할 수 있습니다.\n계속할까요?",
-                ask.layer_name, ask.count
-            ));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                yes = ui.button("예").clicked();
-                no = ui.button("아니요").clicked();
-            });
+    // target/cpp-ref/src/app/MainWindowEditing.cpp:1491-1497: modal question blocks underlying workspace.
+    egui::Modal::new(egui::Id::new("ka_layer_clear_ask")).show(ctx, |ui| {
+        ui.set_width((ctx.screen_rect().width() - 64.0).min(420.0));
+        ui.label(RichText::new("그린 도형 삭제").size(14.0).strong());
+        ui.add_space(4.0);
+        ui.label(format!(
+            "{}의 도형 {}개를 지웁니다. Ctrl+Z로 복원할 수 있습니다.\n계속할까요?",
+            ask.layer_name, ask.count
+        ));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            yes = ui.button("예").clicked();
+            no = ui.button("아니요").clicked();
         });
+    });
     no |= ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if yes {
         confirm_clear_layer(app);

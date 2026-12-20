@@ -27,7 +27,7 @@ pub(crate) fn apply_trench_ratio(app: &mut StrataAppState, area_key: &str, targe
     let has_area = app
         .survey_tables
         .iter()
-        .find(|t| t.table == area_key || t.table == "survey_area")
+        .find(|t| t.table == area_key)
         .is_some_and(|t| !t.layer.features.is_empty());
     if !has_area {
         app.show_status_message("먼저 조사구역을 그린 뒤 그 레이어에서 우클릭하세요.");

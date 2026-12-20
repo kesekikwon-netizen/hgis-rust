@@ -58,8 +58,9 @@ pub(crate) struct OfflinePackOutcome {
     pub(crate) result: Result<usize, String>,
 }
 
-/// Running background offline tile pack job.
+/// Running background offline tile pack job, tagged with the survey path that launched it.
 pub(crate) struct OfflineJobState {
+    pub(crate) survey_path: Option<PathBuf>,
     pub(crate) layer_name: String,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) rx: Receiver<OfflinePackOutcome>,
@@ -86,7 +87,11 @@ pub(crate) fn with_ui_state<R>(app: &StrataAppState, f: impl FnOnce(&mut LayerMe
             st.attr_picker = None;
             st.clear_ask = None;
             st.offline_ask = None;
-            // Do not cancel an in-flight offline job just because survey_path changed in a test.
+        }
+        if st.offline_job.as_ref().is_some_and(|j| j.survey_path != app.survey_path) {
+            if let Some(job) = st.offline_job.take() {
+                job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         }
         f(&mut st)
     })

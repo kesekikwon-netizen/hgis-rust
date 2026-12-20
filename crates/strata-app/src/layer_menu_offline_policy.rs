@@ -51,12 +51,12 @@ fn percent_decode(input: &str) -> String {
 /// (`BasemapPolicy.h:26-53`).
 pub(crate) fn host_of(url_or_source: &str) -> String {
     let trimmed = url_or_source.trim();
-    let url = if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("http") {
+    let url = if trimmed.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("http")) {
         trimmed.to_owned()
     } else {
         let mut found = None;
         for part in trimmed.split('&') {
-            if part.len() >= 4 && part[..4].eq_ignore_ascii_case("url=") {
+            if part.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("url=")) {
                 found = Some(percent_decode(&part[4..]));
                 break;
             }
@@ -160,5 +160,31 @@ pub(crate) fn offline_caching_for_url(url_or_source: &str) -> OfflineDecision {
             ask_first: true,
             message: "이 배경지도의 제공처가 타일을 한꺼번에 받아 두는 것을 허용하는지 앱이 확인할 수 없습니다. 제공처의 이용조건을 확인한 경우에만 계속하세요.".to_owned(),
         },
+    }
+}
+
+/// Referer header for a tile request (`BasemapPolicy.h:122-127`): only VWorld receives one.
+pub(crate) fn referer_for_url(url_or_source: &str) -> &'static str {
+    if provider_for_url(url_or_source) == TileProvider::VWorld {
+        "https://localhost"
+    } else {
+        ""
+    }
+}
+
+/// Formats estimated byte count matching `QLocale::formattedDataSize(..., 0, DataSizeTraditionalFormat)`.
+pub(crate) fn format_data_size(bytes: i64) -> String {
+    const KB: i64 = 1024;
+    const MB: i64 = 1024 * 1024;
+    const GB: i64 = 1024 * 1024 * 1024;
+    let b = bytes.max(0);
+    if b >= GB {
+        format!("{} GB", (b + GB / 2) / GB)
+    } else if b >= MB {
+        format!("{} MB", (b + MB / 2) / MB)
+    } else if b >= KB {
+        format!("{} KB", (b + KB / 2) / KB)
+    } else {
+        format!("{b} B")
     }
 }
