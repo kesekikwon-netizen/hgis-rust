@@ -1,7 +1,10 @@
 //! 그리던 면의 꼭짓점 — C++ `KaCaptureMapTool`(KaCaptureMapTool.cpp)의 면(Polygon) 모드 규칙.
-//! 쉽게 그리기·따라 그리기(snap trace)는 나중 지시다.
+//! 쉽게그리기(`easy_draw`)는 `KaCaptureMapTool.cpp:278-285,323-362` 규칙.
 
 use crate::edit_geometry_repair::{close_polygon, same_point, PolygonResult};
+
+/// `KaEditTolerance::kEasyDrawDwellMs` (700 ms) — resting on an edge adds that point.
+pub(crate) const EASY_DRAW_DWELL_SECS: f64 = 0.7;
 
 /// `KaEditTolerance::kSketchVertexPx` — 새 점이 앞 점 위에 겹친 것으로 보는 화면 거리.
 const SKETCH_VERTEX_PX: f64 = 10.0;
@@ -28,9 +31,80 @@ pub(crate) enum FinishShort {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct DrawSketch {
     pub(crate) points: Vec<[f64; 2]>,
+    pub(crate) easy_draw: bool,
+    pub(crate) dwell_point: Option<[f64; 2]>,
+    pub(crate) dwell_started_at: Option<f64>,
 }
 
 impl DrawSketch {
+    /// Index of an earlier sketch vertex within `vertex_tolerance(mupp)`
+    /// (`target/cpp-ref/src/app/KaCaptureMapTool.cpp:146-151`).
+    pub(crate) fn index_of_vertex(&self, pt: [f64; 2], mupp: f64) -> Option<usize> {
+        self.points.iter().position(|&p| Self::near(p, pt, mupp))
+    }
+
+    pub(crate) fn clear_dwell(&mut self) {
+        self.dwell_point = None;
+        self.dwell_started_at = None;
+    }
+
+    /// Left click in easy-draw mode: clicking an earlier sketch vertex truncates back to it
+    /// (`target/cpp-ref/src/app/KaCaptureMapTool.cpp:278-285`). Returns `true` if truncated.
+    pub(crate) fn easy_press_left(&mut self, xy: [f64; 2], mupp: f64) -> bool {
+        self.clear_dwell();
+        if self.easy_draw && !self.points.is_empty() {
+            if let Some(idx) = self.index_of_vertex(xy, mupp) {
+                self.points.truncate(idx + 1);
+                return true;
+            }
+        }
+        self.press_left(xy, mupp);
+        false
+    }
+
+    /// Hover update in easy-draw mode (`target/cpp-ref/src/app/KaCaptureMapTool.cpp:323-362`):
+    /// vertex snaps append immediately; edge snaps dwell `EASY_DRAW_DWELL_SECS` (700 ms).
+    /// Returns `(added_vertex, repaint_after_secs)`.
+    pub(crate) fn easy_hover(
+        &mut self,
+        snapped_pt: Option<[f64; 2]>,
+        on_vertex: bool,
+        now_s: f64,
+        mupp: f64,
+    ) -> (bool, Option<f64>) {
+        if !self.easy_draw || self.points.is_empty() {
+            self.clear_dwell();
+            return (false, None);
+        }
+        let Some(pt) = snapped_pt else {
+            self.clear_dwell();
+            return (false, None);
+        };
+        if self.index_of_vertex(pt, mupp).is_some() {
+            self.clear_dwell();
+            return (false, None);
+        }
+        if on_vertex {
+            self.clear_dwell();
+            self.points.push(pt);
+            return (true, None);
+        }
+        if let (Some(dp), Some(started)) = (self.dwell_point, self.dwell_started_at) {
+            if Self::near(dp, pt, mupp) {
+                let elapsed = now_s - started;
+                if elapsed >= EASY_DRAW_DWELL_SECS {
+                    self.clear_dwell();
+                    self.points.push(dp);
+                    return (true, None);
+                }
+                return (false, Some((EASY_DRAW_DWELL_SECS - elapsed).max(0.02)));
+            }
+        }
+        self.dwell_point = Some(pt);
+        self.dwell_started_at = Some(now_s);
+        (false, Some(EASY_DRAW_DWELL_SECS))
+    }
+
     fn near(a: [f64; 2], b: [f64; 2], mupp: f64) -> bool {
         let tol = vertex_tolerance(mupp);
         (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) <= tol * tol
@@ -52,11 +126,13 @@ impl DrawSketch {
 
     /// `undoLastVertex` — 마지막 점을 뺀다. 뺀 점이 없으면 false.
     pub(crate) fn undo_last(&mut self) -> bool {
+        self.clear_dwell();
         self.points.pop().is_some()
     }
 
     /// `cancel` — 그리던 점을 모두 지운다. 지운 점이 있었으면 true(「그리던 도형을 지웠습니다.」).
     pub(crate) fn cancel(&mut self) -> bool {
+        self.clear_dwell();
         let had = !self.points.is_empty();
         self.points.clear();
         had

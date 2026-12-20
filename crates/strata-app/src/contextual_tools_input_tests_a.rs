@@ -41,19 +41,17 @@ fn context_tools_draw_icons_toggles_and_close_preserve_originals() {
     assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::Select);
     let easy_at = h.point_at("쉽게그리기");
     h.press(easy_at, PointerButton::Primary);
-    assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::Select, "unconnected easy draw acted enabled");
-    // egui 0.31.1 response.rs suppresses resting-after-click tooltips; deliberately leave, then hover.
-    h.frame(vec![egui::Event::PointerMoved(egui::pos2(700.0, 400.0))]);
-    for _ in 0..3 {
-        h.frame(vec![]);
-    }
-    h.frame(vec![egui::Event::PointerMoved(easy_at)]);
-    for _ in 0..20 {
-        h.frame(vec![]);
-    }
-    h.point_at("아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)");
-    h.save("context-draw-unconnected-tooltip");
-    h.frame(vec![egui::Event::PointerMoved(egui::pos2(700.0, 400.0))]);
+    assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::DrawPolygon, "easy draw must start polygon capture");
+    assert!(h.app.draw_sketch.easy_draw, "easy draw mode must be enabled");
+    assert!(
+        h.app.edit_layer_key.as_deref().is_some_and(|k| k.starts_with("user_poly")),
+        "easy draw must target a user_poly* layer"
+    );
+    assert_eq!(
+        h.app.status_left_message(),
+        "쉽게그리기 — 꼭짓점에 대면 바로, 선 위에서는 잠깐 멈추면 점이 찍힙니다. 우클릭·Enter로 완료"
+    );
+    h.save("context-draw-easy-active");
     for expected in [true, false] {
         let at = h.point_at("연속 그리기");
         h.press(at, PointerButton::Primary);
@@ -62,12 +60,20 @@ fn context_tools_draw_icons_toggles_and_close_preserve_originals() {
     let at = h.point_at("구간 분리");
     h.press(at, PointerButton::Primary);
     assert!(h.app.modals.active.is_none());
-    h.save("context-draw-selected-disabled");
+    h.frame(vec![]);
+    h.point_at("분리 실행");
+    let cancel_at = h.point_at("취소");
+    h.press(cancel_at, PointerButton::Primary);
+    h.save("context-draw-section-split-closed");
     let at = h.point_at("닫기");
     h.press(at, PointerButton::Primary);
     assert!(!h.app.draw_row_open());
     assert_eq!(h.app.active_tool, strata_canvas2d::map_tools::MapToolKind::Pan);
-    assert_eq!(super::super::vertex_crs_input_tests::records(&h), records);
+    let after_records: Vec<_> = super::super::vertex_crs_input_tests::records(&h)
+        .into_iter()
+        .filter(|(t, _)| !t.starts_with("user_poly"))
+        .collect();
+    assert_eq!(after_records, records);
     assert_eq!(format!("{:?}|{:?}", h.app.undo_tables, h.app.redo_tables), history);
     assert_eq!(std::fs::read(path).expect("after"), bytes);
 }

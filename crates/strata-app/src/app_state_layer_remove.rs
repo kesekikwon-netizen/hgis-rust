@@ -18,6 +18,8 @@ pub(crate) enum UndoStep {
     /// One edit that changed several tables at once (겹친 곳 지우기 across layers): they go back together
     /// (`undoLinkedEdit`, MainWindowUndo.cpp:343-344).
     Linked(Vec<String>),
+    /// A newly added layer (e.g. 구간 분리 clip output): Ctrl+Z removes it (`MainWindowUndo.cpp:394-402`).
+    LayerAdded(String),
 }
 
 /// 뺀 레이어 하나와 그 자리.

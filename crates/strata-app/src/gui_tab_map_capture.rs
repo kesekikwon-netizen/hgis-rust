@@ -42,9 +42,45 @@ impl StrataAppState {
                         d.insert_temp(presses_id, (last, Some(pos)));
                     });
                     let snapped = self.resolve_map_snap_point(s2w(rect, &self.home_map.viewport, pos));
-                    self.sketch_press(snapped);
+                    let mupp = self.home_map.viewport.meters_per_pixel;
+                    if self.draw_sketch.easy_draw
+                        && self.active_tool != MapToolKind::PlacePoint
+                        && !self.draw_sketch.points.is_empty()
+                        && self.draw_sketch.index_of_vertex(snapped, mupp).is_some()
+                    {
+                        self.draw_sketch.easy_press_left(snapped, mupp);
+                    } else {
+                        self.draw_sketch.clear_dwell();
+                        self.sketch_press(snapped);
+                    }
                 }
             }
+            // target/cpp-ref/src/app/KaCaptureMapTool.cpp:323-362: easy-draw hover auto-adds
+            // vertex snaps immediately and dwells 700 ms on edge snaps.
+            if self.draw_sketch.easy_draw
+                && self.active_tool != MapToolKind::PlacePoint
+                && !self.draw_sketch.points.is_empty()
+            {
+                let (snapped_pt, on_vertex) = match self.home_map.snap_hit {
+                    Some(hit) => (
+                        Some(hit.point),
+                        matches!(
+                            hit.kind,
+                            super::map_snap::MapSnapKind::Vertex
+                                | super::map_snap::MapSnapKind::Intersection
+                        ),
+                    ),
+                    None => (None, false),
+                };
+                let now_s = ui.input(|i| i.time);
+                let mupp = self.home_map.viewport.meters_per_pixel;
+                let (_, repaint_after) = self.draw_sketch.easy_hover(snapped_pt, on_vertex, now_s, mupp);
+                if let Some(secs) = repaint_after {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(secs));
+                }
+            }
+        } else if self.draw_sketch.dwell_point.is_some() {
+            self.draw_sketch.clear_dwell();
         }
         // Ignore double-click in Mode::Point (target/cpp-ref/src/app/KaCaptureMapTool.cpp:306); Qt counts double-clicks within 4 px.
         if self.active_tool != MapToolKind::PlacePoint && response.double_clicked() {

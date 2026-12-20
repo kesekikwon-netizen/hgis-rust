@@ -44,9 +44,10 @@ pub struct HomeMapTabState {
     pub(crate) splitting: Option<String>,
     /// The selection box being drawn in 「도형선택」.
     pub(crate) select_box: Option<crate::gui_tab_map::gui_tab_map_select_box::SelectBox>,
-    /// A handle that is held with the mouse, and the menu of a right click on a handle or a side.
+    /// A handle that is held with the mouse, and open flags for CM3 select menu / section split dialog.
     pub(crate) held_vertex: Option<crate::gui_tab_map::gui_tab_map_vertex::HeldVertex>,
-    pub(crate) vertex_menu: Option<crate::gui_tab_map::gui_tab_map_vertex::VertexMenu>,
+    pub(crate) select_menu_open: bool,
+    pub(crate) section_split_open: bool,
     /// A legend row was clicked after the map (Qt: the layer tree has the keyboard focus): Delete is the legend's.
     pub legend_focus: bool,
     /// The row of the legend that is held with the mouse (drag and drop of the layer list).
@@ -144,7 +145,8 @@ impl Default for HomeMapTabState {
             splitting: None,
             select_box: None,
             held_vertex: None,
-            vertex_menu: None,
+            select_menu_open: false,
+            section_split_open: false,
             legend_focus: false,
             legend_drag: None,
             last_drawn_shape: None,

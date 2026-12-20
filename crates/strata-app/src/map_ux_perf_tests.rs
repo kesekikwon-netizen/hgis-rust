@@ -214,10 +214,12 @@ fn vertex_menu_stays_inside_screen_bounds_at_bottom_right() {
     let fid = b.add_square(pos2(700.0, 500.0), pos2(760.0, 440.0));
     b.app.home_map.selected_shape = Some(("feature_poly".to_owned(), fid));
     let corner = b.points_of("feature_poly", fid)[0];
-    assert!(b.app.open_vertex_menu(pos2(SCREEN_W - 8.0, SCREEN_H - 8.0), corner));
+    let items = b.app.build_select_context_menu(corner);
+    assert!(!items.is_empty());
+    b.app.store_select_context_menu(&b.ctx, [SCREEN_W - 8.0, SCREEN_H - 8.0], items);
     b.frame(vec![]);
     b.frame(vec![]);
-    let menu_rect = b.ctx.memory(|m| m.area_rect(egui::Id::new("ka_vertex_menu"))).expect("vertex menu rect");
+    let menu_rect = b.ctx.memory(|m| m.area_rect(egui::Id::new("ka_select_context_menu"))).expect("select context menu rect");
     assert!(
         menu_rect.left() >= bounds.left() - 0.5
             && menu_rect.top() >= bounds.top() - 0.5

@@ -152,9 +152,11 @@ fn parcel_copy_keys_blocked_when_paused_or_vertex_menu_or_drag_active() {
     h.app.home_map.selected_shape = Some(("feature_poly".to_owned(), fid));
     let corner = [200_010.0, 450_000.0];
     let corner_px = w2s(h.canvas_rect, &h.app.home_map.viewport, corner);
-    assert!(h.app.open_vertex_menu(corner_px, corner));
-    assert!(!h.app.parcel_copy_keys_allowed(&h.ctx), "open vertex menu must block parcel keys");
-    h.app.home_map.vertex_menu = None;
+    let items = h.app.build_select_context_menu(corner);
+    assert!(!items.is_empty());
+    h.app.store_select_context_menu(&h.ctx, [corner_px.x, corner_px.y], items);
+    assert!(!h.app.parcel_copy_keys_allowed(&h.ctx), "open select menu must block parcel keys");
+    h.app.home_map.select_menu_open = false;
 
     // Active vertex drag (`held_vertex`)
     h.frame(vec![Event::PointerMoved(corner_px)], Modifiers::default());

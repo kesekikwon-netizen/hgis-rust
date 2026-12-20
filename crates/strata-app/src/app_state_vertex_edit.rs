@@ -79,6 +79,7 @@ impl StrataAppState {
     }
 
     /// The side under a place of the map, within `px` screen points: whether there is one (`segmentNear`).
+    #[cfg(test)]
     pub(crate) fn side_at(&self, work: [f64; 2], px: f64) -> bool {
         self.vertex_target().is_some_and(|target| {
             let Ok((place, reach)) = self.in_table(&target, work, px) else { return false };
@@ -136,10 +137,10 @@ impl StrataAppState {
         done
     }
 
-    /// 「점추가」: a vertex goes into the side under a place of the map (within 10 screen points).
-    pub(crate) fn insert_vertex_at(&mut self, work: [f64; 2]) -> bool {
+    /// 「점추가」: a vertex goes into the side under a place of the map (within `px` screen points).
+    pub(crate) fn insert_vertex_at_tol(&mut self, work: [f64; 2], px: f64) -> bool {
         let Some(target) = self.vertex_target() else { return false };
-        let Ok((place, reach)) = self.in_table(&target, work, 10.0) else { return false };
+        let Ok((place, reach)) = self.in_table(&target, work, px) else { return false };
         let Some(wider) = segment_near(&target.parts, place, reach).and_then(|(before, at)| with_vertex_inserted(&target.parts, before, at)) else { return false };
         let done = self.commit_vertex_edit(&target.table, &[(target.fid, parts_wkt(&wider))]);
         if done {
@@ -147,6 +148,12 @@ impl StrataAppState {
             self.show_status_message("점을 넣었습니다.");
         }
         done
+    }
+
+    /// 「점추가」: a vertex goes into the side under a place of the map (within 10 screen points).
+    #[cfg(test)]
+    pub(crate) fn insert_vertex_at(&mut self, work: [f64; 2]) -> bool {
+        self.insert_vertex_at_tol(work, 10.0)
     }
 
     /// 「점삭제」: the vertex is taken out; a shape at its fewest points says so and stays.

@@ -5,10 +5,14 @@ use crate::app_state::{MainTab, StrataAppState};
 use eframe::egui;
 use strata_canvas2d::map_tools::MapToolKind;
 
+#[path = "easy_draw.rs"]
+mod easy_draw;
+
 impl StrataAppState {
     fn draw_row_active(&self) -> &'static str {
         match (self.active_tool, self.edit_layer_key.as_deref()) {
             (MapToolKind::Select, _) => "select",
+            (MapToolKind::DrawPolygon, _) if self.draw_sketch.easy_draw => "easy",
             (MapToolKind::DrawPolygon, Some(k)) if k == "survey_area" || k.starts_with("survey_area_") => "area",
             (MapToolKind::DrawPolygon, Some("feature_poly")) => "poly",
             (MapToolKind::DrawLine, Some("feature_line")) => "line",
@@ -40,10 +44,9 @@ impl StrataAppState {
             ("artifact", "artifact", "유물 점", "유물이 나온 자리를 점으로 찍어 표시합니다. 한 번 클릭에 한 점입니다."),
         ];
         for (id, icon, label, tip) in tools {
-            let enabled = id != "easy";
-            let tip = if enabled { tip } else { "아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)" };
-            if draw_text_button(ui, icon, label, active == id, enabled, tip).clicked() {
+            if draw_text_button(ui, icon, label, active == id, true, tip).clicked() {
                 match id {
+                    "easy" => self.start_easy_draw(),
                     "area" => self.start_edit_survey_area(),
                     "poly" => self.start_edit_feature_poly(),
                     "line" => self.start_edit_feature_line(),
@@ -99,16 +102,11 @@ impl StrataAppState {
             ("겹친 곳 지우기", "위에 그린 도형 모양대로 아래 도형에서 그 자리만 지웁니다(클립).\n쓰는 법: 같은 레이어의 도형 위에 겹쳐 그리고 우클릭으로 마치면 선택창에서 고를 수 있습니다.\n이미 그린 도형은 [도형선택](A)으로 고른 뒤 이 단추를 누릅니다.\n아래 도형에 구멍이 나고 위에 그린 도형은 없어집니다. Ctrl+Z로 되돌립니다."),
         ];
         for (label, tip) in edits {
-            let enabled = label != "구간 분리";
-            let tip = if enabled {
-                tip
-            } else {
-                "아직 Rust 판에서 연결하지 않았습니다 (지시 MENU17)"
-            };
-            let clicked = draw_text_button(ui, label, label, false, enabled, tip).clicked();
+            let clicked = draw_text_button(ui, label, label, false, true, tip).clicked();
             match label {
                 "폴리곤 묶기" if clicked => self.merge_selected_polygons(),
                 "폴리곤 나누기" if clicked => self.start_split_polygon_tool(),
+                "구간 분리" if clicked => self.open_section_split_dialog(ui.ctx()),
                 "겹친 곳 지우기" if clicked => self.erase_overlap_with_shape(),
                 _ => {}
             }
