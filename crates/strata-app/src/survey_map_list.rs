@@ -40,6 +40,9 @@ struct KeptRow {
     /// Table inside a user GeoPackage (`<stem>_aligned.gpkg`, etc.), when applicable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     table: Option<String>,
+    /// True when the user layer has no real georeferenced CRS (`NoCoordinates` DXF / `.shp` without `.prj`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    raw_local: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -82,6 +85,7 @@ impl StrataAppState {
                         opacity: s.original.opacity,
                         file: Some(from_folder(&s.original.spec.file)),
                         table: (!s.original.spec.table.is_empty()).then(|| s.original.spec.table.clone()),
+                        raw_local: self.ref_vectors.is_raw_local(&e.layer_key),
                     };
                 }
                 let spec = self.ref_vectors.spec_of(&e.layer_key);
@@ -94,6 +98,7 @@ impl StrataAppState {
                         .map(|s| from_folder(&s.file))
                         .or_else(|| self.pictures.layers.iter().find(|l| l.key == e.layer_key).map(|l| from_folder(&l.file))),
                     table: spec.and_then(|s| (!s.table.is_empty()).then(|| s.table.clone())),
+                    raw_local: self.ref_vectors.is_raw_local(&e.layer_key),
                 }
             })
             .collect();
@@ -148,23 +153,24 @@ impl StrataAppState {
         if row.key.starts_with(USER_PREFIX) {
             let Some(file) = file else { return false };
             let (spec, raw_local) = if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gpkg")) {
-                let (table, epsg, kind) = if let Some(t) = row.table.as_deref().filter(|t| !t.is_empty()) {
+                let (table, facts) = if let Some(t) = row.table.as_deref().filter(|t| !t.is_empty()) {
                     let Ok(facts) = strata_engine::table_facts(&file, t) else { return false };
-                    let Some(epsg) = facts.epsg else { return false };
-                    (t.to_owned(), epsg, facts.kind)
+                    (t.to_owned(), facts)
                 } else {
                     let Ok(layers) = strata_engine::list_gpkg_layers(&file) else { return false };
                     let Some(info) = layers.into_iter().next() else { return false };
-                    let Some(epsg) = info.epsg else { return false };
-                    (info.name, epsg, info.kind)
+                    let Ok(facts) = strata_engine::table_facts(&file, &info.name) else { return false };
+                    (info.name, facts)
                 };
+                let Some(epsg) = facts.epsg else { return false };
                 if strata_engine::Transformer::new(epsg, work_epsg).is_err() {
                     return false;
                 }
-                (LoadSpec { file, table, work_epsg, look: user_look(kind), label: None }, false)
+                let label = dxf_point_has_text(&file, &table, &facts).then_some(crate::ref_vector::pdf::DXF_TEXT_LABEL);
+                (LoadSpec { file, table, work_epsg, look: user_look(facts.kind), label }, row.raw_local)
             } else {
                 let Ok((spec, _, _, has_epsg)) = user_shapefile(&file, work_epsg) else { return false };
-                let raw = !has_epsg && !strata_engine::shapefile_has_valid_srs(&file);
+                let raw = row.raw_local || (!has_epsg && !strata_engine::shapefile_has_valid_srs(&file));
                 (spec, raw)
             };
             self.show_user_vector_layer(&row.key, &row.title, spec);
@@ -221,6 +227,25 @@ impl StrataAppState {
             }
         }
     }
+}
+
+fn dxf_point_has_text(file: &Path, table: &str, facts: &strata_engine::TableFacts) -> bool {
+    if facts.kind != strata_engine::ShapeKind::Points
+        || !facts.columns.iter().any(|(name, kind)| name == "text" && *kind == strata_engine::ColumnKind::Text)
+    {
+        return false;
+    }
+    let mut found = false;
+    let _ = strata_engine::read_table(file, table, &["text"], &mut |row| {
+        if let Some(strata_engine::Cell::Text(s)) = row.cells.first() {
+            if !s.trim().is_empty() {
+                found = true;
+                return false;
+            }
+        }
+        true
+    });
+    found
 }
 
 #[cfg(test)]

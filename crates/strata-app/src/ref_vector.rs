@@ -20,7 +20,6 @@ use crate::ref_vector::labels::Runner;
 
 #[path = "ref_vector_cache.rs"]
 pub(crate) mod cache;
-
 #[path = "ref_vector_clip.rs"]
 pub(crate) mod clip;
 #[path = "ref_vector_data.rs"]
@@ -31,18 +30,16 @@ pub(crate) mod snap;
 pub(crate) mod elevation;
 #[path = "ref_vector_labels.rs"]
 pub(crate) mod labels;
-/// The pictures of a sheet's PDF.
+#[path = "ref_vector_pdf.rs"]
+pub(crate) mod pdf;
 #[path = "ref_vector_print.rs"]
 pub(crate) mod print;
-/// The ribbon buttons that fetch such layers.
 #[path = "ref_map.rs"]
 pub(crate) mod map;
-/// The 지적 button: its run and its row.
 #[path = "cadastral_run.rs"]
 pub(crate) mod cadastral;
 #[path = "ref_vector_raster.rs"]
 pub(crate) mod raster;
-/// The app's side: legend rows, and the painting of every frame.
 #[path = "ref_vector_show.rs"]
 mod show;
 #[path = "ref_vector_text.rs"]
@@ -59,9 +56,11 @@ mod tests;
 /// 실패」 default text; docs/senior/research/post/geology.md rule 41).
 pub(crate) const OPEN_FAILED: &str = "받은 지도를 열지 못했습니다. 기존 지도는 유지됩니다. 다시 내려받으세요.";
 
+type PointLabels = (&'static str, Vec<([f64; 2], String)>);
+
 enum Shapes {
     Wanted,
-    Loading(Receiver<(Result<Drawn, String>, f32)>),
+    Loading(Receiver<(Result<Drawn, String>, Option<PointLabels>, f32)>),
     Ready(Drawn),
     Failed,
 }
@@ -70,24 +69,18 @@ struct Layer {
     key: String,
     spec: LoadSpec,
     /// True when imported without a real georeferenced CRS (e.g. `NoCoordinates` DXF or `.shp` without valid `.prj`).
-    /// Lives on `Layer` so Delete + `release()` + Ctrl+Z undo preserves it, while replacing/removing the layer resets it.
     raw_local: bool,
     shapes: Shapes,
     slots: [SlotCache; 2],
     /// Name-column text and the provider encoding it was read with (`setProviderEncoding`, LayerOps.cpp:480).
     label_names: Option<(String, Vec<String>)>,
+    /// Loaded `(work_xy, text)` pairs for labelled `Look::Points` layers (Map, Drawing, Vector PDF).
+    point_labels: Option<PointLabels>,
 }
 
 impl Layer {
     fn new(key: String, spec: LoadSpec) -> Self {
-        Self {
-            key,
-            spec,
-            raw_local: false,
-            shapes: Shapes::Wanted,
-            slots: [SlotCache::default(), SlotCache::default()],
-            label_names: None,
-        }
+        Self { key, spec, raw_local: false, shapes: Shapes::Wanted, slots: [SlotCache::default(), SlotCache::default()], label_names: None, point_labels: None }
     }
 }
 
@@ -196,10 +189,16 @@ impl RefVectorLayers {
         }
     }
 
-    /// Other letters for a layer, or none; shapes stay loaded so style edits do not blank or reload the layer.
+    /// Other letters for a layer, or none; style-only edits keep shapes loaded without reload.
     pub(crate) fn set_label(&mut self, key: &str, label: Option<data::LabelLook>) {
         if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key && l.spec.label != label) {
+            let need_reload = matches!(layer.spec.look, Look::Points { .. })
+                && label.map(|l| l.column) != layer.point_labels.as_ref().map(|(c, _)| *c);
             layer.spec.label = label;
+            if need_reload {
+                layer.point_labels = None;
+                layer.shapes = Shapes::Wanted;
+            }
         }
     }
 
@@ -228,6 +227,7 @@ impl RefVectorLayers {
         for layer in &mut self.layers {
             if !rows.contains(&layer.key.as_str()) {
                 layer.shapes = Shapes::Wanted;
+                layer.point_labels = None;
                 for slot in &mut layer.slots { slot.clear_all(); }
             } else if !shown.contains(&layer.key.as_str()) {
                 if matches!(layer.shapes, Shapes::Loading(_)) { layer.shapes = Shapes::Wanted; }
@@ -243,47 +243,48 @@ impl RefVectorLayers {
         let mut painted = Painted::default();
         let slot_idx = slot_kind.index();
         let rest_decision = self.policy.observe_rest(slot_kind, ctx, rect, vp);
-        let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) else {
-            return painted;
-        };
+        let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) else { return painted };
         if matches!(layer.shapes, Shapes::Wanted) {
             let (send, receive) = channel();
             let (spec, wake) = (layer.spec.clone(), ctx.clone());
             (self.runner)(Box::new(move || {
                 let started = Instant::now();
                 let read = load(&spec);
-                let _ = send.send((read, started.elapsed().as_secs_f32()));
+                let pt_labels = if read.is_ok() { pdf::load_point_labels(&spec) } else { None };
+                let _ = send.send((read, pt_labels, started.elapsed().as_secs_f32()));
                 wake.request_repaint();
             }));
             layer.shapes = Shapes::Loading(receive);
         }
         if let Shapes::Loading(receive) = &layer.shapes {
             match receive.try_recv() {
-                Ok((Ok(data), secs)) => {
+                Ok((Ok(data), pt_labels, secs)) => {
                     (painted.rows, painted.read_secs) = (data.rows(), Some(secs));
+                    layer.point_labels = pt_labels;
                     layer.shapes = Shapes::Ready(data);
                 }
-                Ok((Err(_), _)) | Err(TryRecvError::Disconnected) => {
-                    painted.failed_now = true;
-                    layer.shapes = Shapes::Failed;
-                }
+                Ok((Err(_), _, _)) | Err(TryRecvError::Disconnected) => { painted.failed_now = true; layer.shapes = Shapes::Failed; }
                 Err(TryRecvError::Empty) => {}
             }
         }
-        let Shapes::Ready(data) = &layer.shapes else {
-            return painted;
-        };
+        let Shapes::Ready(data) = &layer.shapes else { return painted };
         let touch = self.policy.next_tick();
         let (drawn, made, painted_any) = paint_slot(
             &mut layer.slots[slot_idx], key, slot_kind, data, &layer.spec.look,
             &self.runner, rest_decision, touch, ctx, p, rect, vp, opacity, paper_zoom,
         );
         painted.drawn = drawn;
-        if made {
-            self.pictures_made += 1;
-        }
+        if made { self.pictures_made += 1; }
         if painted_any {
-            painted.labelled = layer.spec.label.as_ref().map(|look| labels::source(key, &layer.spec, look));
+            if matches!(layer.spec.look, Look::Points { .. }) {
+                if let (Some(look), Some((_, items))) = (&layer.spec.label, &layer.point_labels) {
+                    if !(slot_kind == RefSlot::Drawing && key.starts_with(crate::heritage_run::KEY_PREFIX)) {
+                        pdf::paint_point_labels(ctx, p, rect, vp, look, items, (opacity, paper_zoom));
+                    }
+                }
+            } else {
+                painted.labelled = layer.spec.label.as_ref().map(|look| labels::source(key, &layer.spec, look));
+            }
         }
         painted
     }
