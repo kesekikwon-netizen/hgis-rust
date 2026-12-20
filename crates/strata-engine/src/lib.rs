@@ -16,6 +16,8 @@ mod contour_dxf;
 #[cfg(feature = "gdal")]
 mod contour_files;
 #[cfg(feature = "gdal")]
+pub mod dem_raster;
+#[cfg(feature = "gdal")]
 mod dxf_lines;
 #[cfg(feature = "gdal")]
 mod dxf_shapes;
@@ -48,6 +50,8 @@ pub use crs::{area_of_use, Transformer};
 pub use contour_dxf::read_dxf_survey_points;
 #[cfg(feature = "gdal")]
 pub use contour_files::{write_contour_package, ContourOutput};
+#[cfg(feature = "gdal")]
+pub use dem_raster::{read_float_band, read_float_window, slope_degrees, DemGrid, DemRasterInfo};
 #[cfg(feature = "gdal")]
 pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent, DxfLine, DxfShape};
 #[cfg(feature = "gdal")]
