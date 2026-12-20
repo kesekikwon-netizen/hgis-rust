@@ -25,6 +25,7 @@ impl StrataAppState {
         if self.explorer.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
+        self.reconcile_active_tab_transition();
         self.sync_sheet_status();
         self.drop_sketch_when_tool_changed();
         self.resync_card_on_tool_change();
@@ -48,6 +49,8 @@ impl StrataAppState {
                 self.render_cpp_top_bars(ctx, ui);
             });
         }
+        self.reconcile_active_tab_transition();
+        self.sync_layer_panel_visibility();
 
         let now = ctx.input(|i| i.time);
         self.download_jobs.tick(now);

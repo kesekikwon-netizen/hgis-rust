@@ -67,6 +67,12 @@ pub struct DrawingTabState {
     /// Preserves an existing unreadable or future-version `.strata-sheets.json` on save until
     /// the user explicitly edits the drawing in this session.
     pub(crate) preserve_unreadable_sidecar: bool,
+    /// Whether Drawing-tab `layout_labels` mode is active for `ref_heritage:*` layers
+    /// (`target/cpp-ref/src/core/LayerLabelControls.cpp:98-102`, `HeritageLayoutNumbers.cpp:744`).
+    pub(crate) layout_labels_active: bool,
+    /// Last sheet heritage badges painted for the legend so `sheet_legend_pdf_names()`
+    /// stays consistent with the painted legend (`HeritageLayoutNumbers.cpp:1237-1316`).
+    pub(crate) legend_badges: std::sync::Arc<[crate::sheet_numbers::Badge]>,
 }
 
 /// An item of a sheet that the user can take with the mouse and put somewhere else on the paper.
@@ -139,6 +145,8 @@ impl Default for DrawingTabState {
             rail_brightness: std::collections::BTreeMap::new(),
             user_composed: false,
             preserve_unreadable_sidecar: false,
+            layout_labels_active: false,
+            legend_badges: std::sync::Arc::from([]),
         }
     }
 }

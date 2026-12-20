@@ -14,6 +14,8 @@ mod escape;
 mod chords;
 #[path = "shell_focus.rs"]
 mod shell_focus;
+#[path = "gui_shell_tabs.rs"]
+mod tabs;
 #[path = "native_menu_input.rs"]
 mod native_menu_input;
 pub(crate) use native_menu_input::consume_canvas_keys;
@@ -65,7 +67,7 @@ impl StrataAppState {
             // F11 is full screen. Ctrl+F11 calls toggle_map_focus (shell_focus.rs). Ctrl+F and F2 too.
             fullscreen = self.window_chords(i, wants_kb);
             if !wants_kb && i.modifiers.is_none() && i.key_pressed(egui::Key::A) {
-                self.active_tab = MainTab::Map;
+                self.switch_active_tab(MainTab::Map);
                 self.active_tool = MapToolKind::Select;
             }
             if i.modifiers.ctrl {
@@ -79,7 +81,7 @@ impl StrataAppState {
                     // 저장은 입력 잠금 밖에서 한다(다른 이름으로 저장은 파일 창을 연다).
                     save_requested = Some(i.modifiers.shift);
                 } else if i.key_pressed(egui::Key::Num1) {
-                    self.active_tab = MainTab::Map;
+                    self.switch_active_tab(MainTab::Map);
                     self.active_tool = MapToolKind::Select;
                 } else if i.key_pressed(egui::Key::D) {
                     // MainWindowRibbon.cpp:354-360 — 「그리기」 단추와 같다.

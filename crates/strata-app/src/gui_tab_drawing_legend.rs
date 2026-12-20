@@ -10,9 +10,9 @@ use eframe::egui::{self, text::LayoutJob, text::TextFormat, Color32, FontFamily,
 
 use crate::app_state::StrataAppState;
 use crate::gui_layer_panel::gui_layer_panel_paint::SwatchKind;
-use crate::gui_layer_panel::gui_layer_panel_row_spec::layer_rows;
+use crate::gui_layer_panel::gui_layer_panel_row_spec::layer_rows_for_context;
 use crate::gui_tab_map::LABEL_FONT_FAMILY;
-use crate::sheet_numbers::{badge_look, legend_kinds, legend_site_rows, names_shown};
+use crate::sheet_numbers::{badge_look, legend_kinds, legend_site_rows, names_shown, Badge};
 
 use super::gui_tab_drawing_frame::SheetFrame;
 use super::gui_tab_drawing_legend_flow::{legend_cell, legend_column_rows, legend_columns};
@@ -47,20 +47,67 @@ pub(crate) struct LegendCard {
 #[path = "gui_tab_drawing_legend_tests.rs"]
 mod tests;
 
+/// C++ `LayoutService::sheetLegendOmitsLayerName` (`LayoutService.cpp:1369-1379`),
+/// `GeologyMapService::omitFromSheetLegend` (`GeologyMapService.cpp:358-362`),
+/// `BasemapOps.cpp:2087` (`지형 음영`), and `KaDrawingStudio.cpp:2662` (`layout_blank`).
+/// Callers check OC4 (`key == "vworld_cadastral_wms"`) before invoking this name filter.
+#[must_use]
+pub(crate) fn sheet_legend_omits_layer_name(name: &str) -> bool {
+    const OMIT_CONTAINS: [&str; 8] = ["흙토람 그림", "VWorld 위성", "지적 본번", "지적 부번", "부정합", "주향경사", "지질경계", "단층추정"];
+    const OMIT_PREFIXES: [&str; 3] = ["Google 위성", "위성지도", "지적"];
+    let n = name.trim();
+    n.is_empty()
+        || matches!(n, "layout_blank" | "도면번호" | "지질 음영" | "지형 음영" | "위성")
+        || OMIT_PREFIXES.iter().any(|p| n.starts_with(p))
+        || OMIT_CONTAINS.iter().any(|t| n.contains(t))
+}
+
 impl StrataAppState {
-    /// Layer, kind and site names the sheet legend paints, for the vector PDF.
+    /// Layer, kind and numbered-site names the sheet legend paints, for the vector PDF
+    /// (`HeritageLayoutNumbers.cpp:1237-1316`).
     pub(crate) fn sheet_legend_pdf_names(&self) -> Vec<String> {
-        self.sheet_legend_survey_rows().into_iter().map(|row| match row {
-            LegendRow::Layer(_, name) => name,
-            LegendRow::Kind(_, name) => name.to_owned(),
-            LegendRow::Site(_) => String::new(),
-        }).collect()
+        self.sheet_legend_pdf_names_for(&self.drawing.legend_badges)
+    }
+
+    /// Pure PDF legend row builder matching `paint_sheet_legend`: emits `"<number> <site>"` in
+    /// numbered mode or heritage kind names when `<1:5,000` site names are active.
+    pub(crate) fn sheet_legend_pdf_names_for(&self, badges: &[Badge]) -> Vec<String> {
+        let mut out: Vec<String> = self.sheet_legend_survey_rows().into_iter().filter_map(|row| match row {
+            LegendRow::Layer(_, name) => Some(name),
+            LegendRow::Kind(_, name) => Some(name.to_owned()),
+            LegendRow::Site(_) => None,
+        }).collect();
+        let active: Vec<Badge> = badges.iter().filter(|b| self.is_active_heritage_badge_row(&b.layer_key)).cloned().collect();
+        if !active.is_empty() {
+            if names_shown(f64::from(self.drawing.sheet.scale_denominator), self.drawing.sheet.show_site_names_under_5000) {
+                out.extend(legend_kinds(&active).into_iter().map(|(kind, _)| kind.to_owned()));
+            } else {
+                out.extend(active.into_iter().map(|b| format!("{} {}", b.number, b.name)));
+            }
+        }
+        out
+    }
+
+    fn is_active_heritage_badge_row(&self, layer_key: &str) -> bool {
+        self.left_layers.entries.iter().any(|e| {
+            e.layer_key == layer_key && e.visible && self.home_map.real_survey.is_layer_visible(&e.label_ko) && self.sheet_numbers_on(&e.label_ko)
+        })
     }
 
     /// The names of the layer rows of the legend.
     #[cfg(test)]
     pub(crate) fn sheet_legend_layer_names(&self) -> Vec<String> {
         self.sheet_legend_survey_rows().into_iter().filter_map(|row| if let LegendRow::Layer(_, name) = row { Some(name) } else { None }).collect()
+    }
+
+    /// Extra legend exclusions beyond `off_context`: `ref_heritage:*` rows (listed as numbered sites
+    /// or kinds) and backed survey tables holding zero features (`LayoutService.cpp:1384-1395`).
+    fn sheet_legend_omits_row(&self, key: &str, name: &str) -> bool {
+        if key == "vworld_cadastral_wms" { return false; }
+        if key.starts_with(crate::heritage_run::KEY_PREFIX) || key.starts_with("user:buffer_label_") || sheet_legend_omits_layer_name(name) {
+            return true;
+        }
+        self.survey_tables.iter().find(|t| t.table == key).is_some_and(|t| t.layer.features.is_empty())
     }
 
     /// The title of the legend as the C++ sets it (`KaDrawingStudio.cpp:2368-2369, 2372`): bold while 「B」 is
@@ -72,16 +119,14 @@ impl StrataAppState {
         painter.layout_job(LayoutJob::single_section(self.drawing.sheet.legend_title.clone(), format))
     }
 
-    /// The rows of the layers that are checked in the legend panel, top to bottom, each by the name and the
-    /// symbol the panel shows (owner 2026-11-15: 「범례는 레이어가 선택일때 자동으로 배치되게하라」). A picture
-    /// (base map, tile map) has no row, and the rows of the 「유산」 button have none here: their sites are
-    /// listed one by one.
+    /// Checked layers included in the sheet legend, preserving OC4 (`vworld_cadastral_wms`) while
+    /// omitting hidden, raster-basemap, distance-label-only, unbacked, empty-table, and C++ excluded rows.
     fn sheet_legend_survey_rows(&self) -> Vec<LegendRow> {
-        let rows = layer_rows(&self.left_layers, Color32::BLACK, Color32::BLACK).into_iter();
-        // The distance letters of a ring are letters, not a layer with a symbol.
-        let own_rows = |key: &str| !key.starts_with(crate::heritage_run::KEY_PREFIX) && !key.starts_with("user:buffer_label_");
-        let listed = rows.filter(|row| self.home_map.real_survey.is_layer_visible(&row.name) && own_rows(&row.key));
-        listed.filter(|row| !matches!(row.swatch, SwatchKind::RasterChecker | SwatchKind::HeritageSub)).map(|row| LegendRow::Layer(row.swatch, row.name)).collect()
+        layer_rows_for_context(&self.left_layers, Color32::BLACK, Color32::BLACK, true)
+            .into_iter()
+            .filter(|row| !row.off_context && self.home_map.real_survey.is_layer_visible(&row.name) && !self.sheet_legend_omits_row(&row.key, &row.name))
+            .map(|row| LegendRow::Layer(row.swatch, row.name))
+            .collect()
     }
 
     /// The legend's frame for its survey rows and `site_rows` rows of numbered sites; `None` when the
@@ -125,6 +170,7 @@ impl StrataAppState {
         // The sites the map of this sheet numbers (shared Arc<[Badge]> from async worker).
         let (north_west, south_east) = (f.m2w(map_rect.left_top()), f.m2w(map_rect.right_bottom()));
         let badges = self.sheet_heritage_badges_async(sheet_p.ctx(), [north_west[0], south_east[1], south_east[0], north_west[1]]);
+        self.drawing.legend_badges = Arc::clone(&badges);
         // With the names on the map the legend lists the kinds only (`:1207, 1281-1293`).
         let names = names_shown(f.scale_denom, self.drawing.sheet.show_site_names_under_5000);
         let Some(LegendCard { rect: leg_r, moved, columns, s, leg_w, .. }) = self.sheet_legend_card(f, legend_site_rows(&badges, names)) else {

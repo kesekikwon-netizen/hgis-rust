@@ -153,3 +153,116 @@ fn the_scale_under_the_scale_bar_names_the_scale_once() {
     assert_eq!(super::gui_tab_drawing_decoration::scale_text(5000), "축척 1 : 5000");
     assert_eq!(super::gui_tab_drawing_decoration::scale_text(250), "축척 1 : 250");
 }
+
+/// Centralized tab-switch lifecycle (`MainWindow.cpp:1108-1113`, `KaDrawSketchTools.cpp:265-299`):
+/// parks unfinished `draw_sketch` across studio tabs, resumes on return to Map, toggles `layout_labels`
+/// on `ref_heritage:*`, and closes an empty draw row so capture never stays stuck in Drawing.
+#[test]
+fn tab_switch_parks_resumes_draw_sketch_and_toggles_heritage_layout_labels() {
+    use crate::app_state::{MainTab, StrataAppState};
+    use crate::ribbon::SubToolsMode;
+    use strata_canvas2d::map_tools::MapToolKind;
+
+    let mut app = StrataAppState::new_startup();
+    app.switch_active_tab(MainTab::Map);
+    app.ribbon.sub_toolbar_visible = true;
+    app.ribbon.sub_mode = SubToolsMode::Draw;
+    app.active_tool = MapToolKind::DrawPolygon;
+    app.draw_sketch.points = vec![[200_000.0, 400_000.0], [200_020.0, 400_000.0]];
+
+    let heritage_key = "ref_heritage:designated_heritage:국가지정유산";
+    assert!(!app.layout_labels_active_for(heritage_key));
+
+    // Leaving Map -> Drawing parks the unfinished sketch and enables layout_labels.
+    app.switch_active_tab(MainTab::Drawing);
+    assert_eq!(app.draw_sketch.points.len(), 2, "unfinished sketch preserved");
+    assert!(!app.ribbon.sub_toolbar_visible, "draw row hidden off Map tab");
+    assert_eq!(app.ribbon.sub_mode, SubToolsMode::Draw, "parked mode kept");
+    assert!(app.drawing.layout_labels_active && app.layout_labels_active_for(heritage_key));
+    assert!(!app.layout_labels_active_for("survey_area"));
+    assert_eq!(app.status_left_message(), "그리던 도형(점 2개)은 지도 탭에 그대로 있습니다.");
+
+    // Secondary switch Drawing -> Print keeps sketch parked, clears layout_labels and transient status.
+    app.switch_active_tab(MainTab::Print);
+    assert_eq!(app.draw_sketch.points.len(), 2);
+    assert!(!app.ribbon.sub_toolbar_visible && app.ribbon.sub_mode == SubToolsMode::Draw);
+    assert!(!app.drawing.layout_labels_active && !app.layout_labels_active_for(heritage_key));
+    assert_eq!(app.drawing.status, None);
+
+    // Returning Print -> Map resumes the parked drawing row with points intact.
+    app.switch_active_tab(MainTab::Map);
+    assert!(app.ribbon.sub_toolbar_visible, "parked draw row restored");
+    assert_eq!(app.draw_sketch.points.len(), 2);
+    assert_eq!(app.status_left_message(), "그리던 도형에 이어서 점을 찍으세요 (점 2개).");
+
+    // Without unfinished points, leaving Map closes the draw sub-toolbar and stops capture.
+    app.draw_sketch.points.clear();
+    app.switch_active_tab(MainTab::Drawing);
+    assert!(!app.ribbon.sub_toolbar_visible);
+    assert_eq!(app.ribbon.sub_mode, SubToolsMode::None);
+    assert_eq!(app.active_tool, MapToolKind::Pan);
+}
+
+/// Leaving Drawing clears transient `drawing.status` (`MainWindowExport.cpp:233-240`) without
+/// clobbering a fresh Map-bound ribbon message emitted before `reconcile_active_tab_transition`.
+#[test]
+fn leaving_drawing_tab_clears_transient_status_without_clobbering_new_map_status() {
+    use crate::app_state::{MainTab, StrataAppState};
+
+    let mut app = StrataAppState::new_startup();
+    app.open_studio_tab(MainTab::Drawing);
+    app.pick_sheet_scale(2_000);
+    app.sync_sheet_status();
+    assert_eq!(app.drawing.status.as_deref(), Some("축척을 1 : 2000 로 맞췄습니다."));
+
+    app.switch_active_tab(MainTab::Map);
+    assert_eq!(app.drawing.status, None);
+    assert_eq!(app.home_map.draw_guide_message, None);
+    assert!(!app.drawing.layout_labels_active);
+
+    app.switch_active_tab(MainTab::Drawing);
+    assert_eq!(app.status_left_message(), StrataAppState::DRAWING_STUDIO_WELCOME);
+
+    // Direct mutation (as untouched `gui_ribbon_tabs.rs` / ribbon click) keeps the new Map status.
+    app.pick_sheet_scale(5_000);
+    app.sync_sheet_status();
+    app.active_tab = MainTab::Map;
+    app.home_map.draw_guide_message = Some("그리기 안내".to_owned());
+    app.reconcile_active_tab_transition();
+    assert_eq!(app.drawing.status, None);
+    assert_eq!(app.home_map.draw_guide_message.as_deref(), Some("그리기 안내"));
+}
+
+/// Legacy `real_survey.heritage_polys` no longer paints duplicate overlapping badges or boxed labels
+/// on the Drawing sheet (`gui_tab_drawing_refs.rs` owns `ref_heritage:*` badges).
+#[test]
+fn legacy_heritage_polys_do_not_paint_duplicate_badges_on_sheet() {
+    use crate::app_state::StrataAppState;
+    use crate::real_survey::RealHeritagePoly;
+    use eframe::egui::{self, Pos2, RawInput, Rect};
+
+    let mut app = StrataAppState::new_startup();
+    let c = app.home_map.viewport.center_xy;
+    app.drawing.sheet_center = Some(c);
+    app.home_map.real_survey.heritage_polys.push(RealHeritagePoly {
+        layer_name: "국가지정유산".to_owned(),
+        site_name: "레거시중복유산".to_owned(),
+        is_green: true,
+        ring: vec![[c[0] - 20.0, c[1] - 20.0], [c[0] + 20.0, c[1] - 20.0], [c[0] + 20.0, c[1] + 20.0], [c[0] - 20.0, c[1] + 20.0]],
+        center: c,
+    });
+    let ctx = egui::Context::default();
+    for (scale, show_names) in [(2_500, true), (25_000, false)] {
+        app.drawing.sheet.scale_denominator = scale;
+        app.drawing.sheet.show_site_names_under_5000 = show_names;
+        let out = ctx.run(
+            RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 900.0))), ..Default::default() },
+            |ctx| { egui::CentralPanel::default().show(ctx, |ui| app.paint_drawing_sheet(ui)); },
+        );
+        let texts: Vec<String> = out.shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        }).collect();
+        assert!(!texts.iter().any(|t| t == "레거시중복유산"), "legacy boxed label leaked: {texts:?}");
+    }
+}
