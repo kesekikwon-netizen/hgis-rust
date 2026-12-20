@@ -1,6 +1,14 @@
 //! Tests for `dem_raster` (`read_float_band`, `read_float_window`, `slope_degrees`),
 //! referencing `target/cpp-ref/src/core/DemAnalyzer.cpp:18-45,56-204,243-263` and
 //! `target/cpp-ref/tests/test_dem_hillshade.cpp:163-172`.
+//!
+//! Error-bound derivations (`AGENTS.md` "Numbers"):
+//! - Flat plane (`z = 123.5`, exact in `f32`): Horn numerator is identically `0.0`, bound `< 1e-6 deg`.
+//! - Linear ramps (`z` in `[100, 1000)` stored in `f32`, 1 ULP <= `2^-14 m`): Horn gradient divides
+//!   a sum of 4 positive minus 4 negative samples by `8 * res`, bounding `|delta g| <= 6.1e-5 / res`.
+//!   With `d(atan g)/dg <= 1` and `res >= 1 m`, angular error is `<= 3.5e-3` (and for `z < 256 m`,
+//!   1 ULP `<= 2^-16 m`, angular error `<= 8.8e-4 deg < 1e-3 deg`).
+//! - Window geotransform corner alignment over ~5e5 m: rounding `<= 4 * f64::EPSILON * 5e5 < 1e-6 m`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

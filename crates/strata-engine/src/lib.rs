@@ -16,7 +16,7 @@ mod contour_dxf;
 #[cfg(feature = "gdal")]
 mod contour_files;
 #[cfg(feature = "gdal")]
-pub mod dem_raster;
+mod dem_raster;
 #[cfg(feature = "gdal")]
 mod dxf_lines;
 #[cfg(feature = "gdal")]

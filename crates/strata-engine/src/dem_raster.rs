@@ -1,23 +1,24 @@
-//! GDAL float32 DEM band/window reader and Horn 3x3 slope calculation
-//! (`target/cpp-ref/src/core/DemAnalyzer.h`, `DemAnalyzer.cpp:18-45,56-204,243-263`).
+//! GDAL float32 DEM band/window reader (`target/cpp-ref/src/core/DemAnalyzer.h`,
+//! `DemAnalyzer.cpp:59-190`).
 //!
-//! Window extents are `f64` in the raster's own CRS (projected metres or geographic degrees).
-//! For geographic rasters (`is_geographic`), `slope_degrees` scales row cell spacing using
-//! `111_320.0 * cos(lat)` horizontally and `111_320.0` vertically (`hillshade_file.rs:101-109`).
+//! Window extents are `f64` in the raster's own CRS (projected linear units or geographic
+//! degrees). Horn 3x3 slope lives in `dem_raster_slope.rs`.
 
 use std::path::Path;
 
-use gdal::raster::RasterBand;
-use gdal::{Dataset, GeoTransformEx};
+use gdal::raster::{GdalDataType, RasterBand};
+use gdal::spatial_ref::SpatialRef;
+use gdal::{Dataset, DatasetOptions, GdalOpenFlags, GeoTransformEx};
 
 use crate::EngineError;
 
-/// Mean metres per degree of latitude (WGS84 / GDAL `gdaldem` convention; `hillshade_file.rs:24`).
-const METRES_PER_DEGREE: f64 = 111_320.0;
-/// Pixel cap for whole-band or windowed float32 reads (~256 MB at 4 bytes/pixel).
-const MAX_RASTER_PIXELS: usize = 64_000_000;
-/// Default north-up unit geotransform when a raster omits one (`DemAnalyzer.h:22`).
-const DEFAULT_GEOTRANSFORM: [f64; 6] = [0.0, 1.0, 0.0, 0.0, 0.0, -1.0];
+#[path = "dem_raster_slope.rs"]
+mod slope;
+
+pub use slope::slope_degrees;
+
+/// Pixel cap for whole-band, windowed, and slope float32 grids (~256 MB at 4 bytes/pixel).
+pub(crate) const MAX_RASTER_PIXELS: usize = 64_000_000;
 
 /// Raster metadata read from band 1 of a DEM dataset (`target/cpp-ref/src/core/DemAnalyzer.h:19-26`).
 #[derive(Debug, Clone, PartialEq)]
@@ -37,8 +38,13 @@ pub struct DemGrid {
     pub info: DemRasterInfo,
 }
 
-fn open_band1(path: &Path) -> Result<(Dataset, usize, usize), EngineError> {
-    let ds = Dataset::open(path).map_err(|_| EngineError("DEM을 열 수 없습니다.".to_owned()))?;
+fn open_raster_band1(path: &Path) -> Result<(Dataset, usize, usize), EngineError> {
+    let opts = DatasetOptions {
+        open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+        ..DatasetOptions::default()
+    };
+    let ds = Dataset::open_ex(path, opts)
+        .map_err(|_| EngineError("DEM을 열 수 없습니다.".to_owned()))?;
     if ds.raster_count() == 0 {
         return Err(EngineError("밴드가 없습니다.".to_owned()));
     }
@@ -50,7 +56,19 @@ fn band1(ds: &Dataset) -> Result<RasterBand<'_>, EngineError> {
     ds.rasterband(1).map_err(|_| EngineError("밴드가 없습니다.".to_owned()))
 }
 
-fn checked_pixel_count(width: usize, height: usize) -> Result<usize, EngineError> {
+fn read_invertible_geotransform(ds: &Dataset) -> Result<([f64; 6], [f64; 6]), EngineError> {
+    let gt = ds.geo_transform().map_err(|_| EngineError("좌표 변환이 안됩니다.".to_owned()))?;
+    if gt.iter().any(|v| !v.is_finite()) {
+        return Err(EngineError("좌표 변환이 안됩니다.".to_owned()));
+    }
+    let inv = gt.invert().map_err(|_| EngineError("좌표 변환이 안됩니다.".to_owned()))?;
+    if inv.iter().any(|v| !v.is_finite()) {
+        return Err(EngineError("좌표 변환이 안됩니다.".to_owned()));
+    }
+    Ok((gt, inv))
+}
+
+pub(crate) fn checked_pixel_count(width: usize, height: usize) -> Result<usize, EngineError> {
     if width == 0 || height == 0 {
         return Err(EngineError("DEM 크기가 비어 있습니다.".to_owned()));
     }
@@ -71,15 +89,40 @@ fn compute_window_output_size(win_w: usize, win_h: usize, max_edge: usize) -> (u
     if long_edge <= max_edge {
         return (win_w, win_h);
     }
-    let min_dim = max_edge.min(2) as f64;
     let cap_f = max_edge as f64;
     let scale = cap_f / (long_edge as f64);
-    let out_w = ((win_w as f64) * scale).round().clamp(min_dim, cap_f) as usize;
-    let out_h = ((win_h as f64) * scale).round().clamp(min_dim, cap_f) as usize;
+    let out_w = ((win_w as f64) * scale).round().clamp(2.0, cap_f) as usize;
+    let out_h = ((win_h as f64) * scale).round().clamp(2.0, cap_f) as usize;
     (out_w, out_h)
 }
 
-fn is_nodata(v: f32, no_data: Option<f32>) -> bool {
+/// Detects geographic 2D CRSs and compound geographic+vertical CRSs (e.g. `EPSG:4326+3855`,
+/// `EPSG:4326+5773`, WKT `COMPD_CS[GEOGCS[...], VERT_CS[...]]`), while excluding projected,
+/// compound projected+vertical, geocentric, and local CRSs.
+fn is_geographic_crs(srs: &SpatialRef) -> bool {
+    if srs.is_geographic() {
+        return true;
+    }
+    if srs.is_projected() || srs.is_geocentric() || srs.is_local() {
+        return false;
+    }
+    let has_projcs = matches!(srs.get_attr_value("PROJCS", 0), Ok(Some(_)));
+    !has_projcs && srs.geog_cs().is_ok()
+}
+
+/// Converts GDAL's `f64` NoData sentinel to `f32` for bands whose native type converts to
+/// `Float32` without precision/range loss (`UInt8`, `Int8`, `UInt16`, `Int16`, `Float32`).
+fn lossless_band_no_data_f32(band: &RasterBand<'_>) -> Option<f32> {
+    band.no_data_value().and_then(|nd| {
+        if nd.is_finite() && (f64::from(f32::MIN)..=f64::from(f32::MAX)).contains(&nd) {
+            Some(nd as f32)
+        } else {
+            None
+        }
+    })
+}
+
+fn is_nodata_f64(v: f64, no_data: Option<f64>) -> bool {
     if !v.is_finite() {
         return true;
     }
@@ -91,56 +134,88 @@ fn is_nodata(v: f32, no_data: Option<f32>) -> bool {
     }
 }
 
+/// Reads a raster window as `f32`. When the band's storage type is lossy to `Float32`
+/// (`Float64`, `Int32`, `UInt32`, `Int64`, `UInt64`), reads in `f64` first so NoData sentinels
+/// such as `-f64::MAX` or `i32::MAX` are matched exactly and canonicalized to `f32::NAN` without
+/// overflow or rounding collisions.
+fn read_window_values(
+    band: &RasterBand<'_>,
+    window: (isize, isize),
+    win_size: (usize, usize),
+    out_size: (usize, usize),
+    pixels: usize,
+    err_msg: &str,
+) -> Result<(Vec<f32>, Option<f32>), EngineError> {
+    if band.band_type().is_conversion_lossy(GdalDataType::Float32) {
+        let raw_nd = band.no_data_value();
+        let raw = band
+            .read_as::<f64>(window, win_size, out_size, None)
+            .map_err(|_| EngineError(err_msg.to_owned()))?
+            .into_shape_and_vec()
+            .1;
+        if raw.len() != pixels {
+            return Err(EngineError(err_msg.to_owned()));
+        }
+        let mut values = Vec::new();
+        values.try_reserve_exact(pixels).map_err(|_| EngineError(err_msg.to_owned()))?;
+        values.extend(raw.into_iter().map(|v| if is_nodata_f64(v, raw_nd) { f32::NAN } else { v as f32 }));
+        Ok((values, None))
+    } else {
+        let values = band
+            .read_as::<f32>(window, win_size, out_size, None)
+            .map_err(|_| EngineError(err_msg.to_owned()))?
+            .into_shape_and_vec()
+            .1;
+        if values.len() != pixels {
+            return Err(EngineError(err_msg.to_owned()));
+        }
+        Ok((values, lossless_band_no_data_f32(band)))
+    }
+}
+
 fn build_grid(
     ds: &Dataset,
-    band: &RasterBand<'_>,
     width: usize,
     height: usize,
     geotransform: [f64; 6],
     values: Vec<f32>,
+    no_data: Option<f32>,
 ) -> DemGrid {
     let info = DemRasterInfo {
         width,
         height,
         geotransform,
         projection_wkt: ds.projection(),
-        no_data: band.no_data_value().map(|v| v as f32),
-        is_geographic: ds.spatial_ref().ok().is_some_and(|srs| srs.is_geographic()),
+        no_data,
+        is_geographic: ds.spatial_ref().ok().is_some_and(|srs| is_geographic_crs(&srs)),
     };
     DemGrid { values, info }
 }
 
 /// Reads band 1 of a DEM raster as `f32` (`target/cpp-ref/src/core/DemAnalyzer.cpp:59-102`).
 ///
+/// Fails closed if the dataset has no valid invertible geotransform (matching `read_float_window`
+/// and `hillshade_file`, rather than fabricating an identity geotransform).
+///
 /// # Errors
-/// Returns `EngineError` if the dataset cannot be opened, has no band 1, is empty or exceeds the
-/// safe pixel cap, has a non-finite geotransform, or fails GDAL I/O.
+/// Returns `EngineError` if the dataset cannot be opened as a raster, has no band 1, is empty or
+/// exceeds `MAX_RASTER_PIXELS`, lacks a finite invertible geotransform, or fails GDAL I/O.
 pub fn read_float_band(path: &Path) -> Result<DemGrid, EngineError> {
-    let (ds, width, height) = open_band1(path)?;
+    let (ds, width, height) = open_raster_band1(path)?;
     let band = band1(&ds)?;
     let pixels = checked_pixel_count(width, height)?;
-    let geotransform = match ds.geo_transform() {
-        Ok(gt) if gt.iter().all(|v| v.is_finite()) => gt,
-        Ok(_) => return Err(EngineError("좌표 변환이 안됩니다.".to_owned())),
-        Err(_) => DEFAULT_GEOTRANSFORM,
-    };
-    let values = band
-        .read_as::<f32>((0, 0), (width, height), (width, height), None)
-        .map_err(|_| EngineError("DEM 읽기 실패".to_owned()))?
-        .into_shape_and_vec()
-        .1;
-    if values.len() != pixels {
-        return Err(EngineError("DEM 읽기 실패".to_owned()));
-    }
-    Ok(build_grid(&ds, &band, width, height, geotransform, values))
+    let (geotransform, _) = read_invertible_geotransform(&ds)?;
+    let (values, no_data) =
+        read_window_values(&band, (0, 0), (width, height), (width, height), pixels, "DEM 읽기 실패")?;
+    Ok(build_grid(&ds, width, height, geotransform, values, no_data))
 }
 
 /// Reads a world-coordinate window `[x_min, y_min, x_max, y_max]` (in the raster's own CRS)
 /// from band 1 as `f32`, clipped to the raster bounds and downsampled so both output sides are
-/// `<= max_edge` (`target/cpp-ref/src/core/DemAnalyzer.cpp:104-190`).
+/// in `2..=max_edge` (`target/cpp-ref/src/core/DemAnalyzer.cpp:104-190`).
 ///
 /// # Errors
-/// Returns `EngineError` on invalid/non-finite/disjoint extent, `max_edge == 0`, missing or
+/// Returns `EngineError` on invalid/non-finite/disjoint extent, `max_edge < 2`, missing or
 /// singular geotransform, oversized output, or GDAL I/O failure.
 pub fn read_float_window(
     path: &Path,
@@ -151,16 +226,12 @@ pub fn read_float_window(
     if extent.iter().any(|v| !v.is_finite()) || !(x_max > x_min && y_max > y_min) {
         return Err(EngineError("자를 범위가 없습니다.".to_owned()));
     }
-    if max_edge == 0 {
-        return Err(EngineError("최대 변 길이는 1 이상이어야 합니다.".to_owned()));
+    if max_edge < 2 {
+        return Err(EngineError("최대 변 길이는 2 이상이어야 합니다.".to_owned()));
     }
-    let (ds, rw, rh) = open_band1(path)?;
+    let (ds, rw, rh) = open_raster_band1(path)?;
     let band = band1(&ds)?;
-    let gt = ds.geo_transform().map_err(|_| EngineError("좌표 변환이 안됩니다.".to_owned()))?;
-    let inv = gt.invert().map_err(|_| EngineError("좌표 변환이 안됩니다.".to_owned()))?;
-    if gt.iter().any(|v| !v.is_finite()) || inv.iter().any(|v| !v.is_finite()) {
-        return Err(EngineError("좌표 변환이 안됩니다.".to_owned()));
-    }
+    let (gt, inv) = read_invertible_geotransform(&ds)?;
     if rw < 2 || rh < 2 {
         return Err(EngineError("화면 범위에 DEM이 없습니다.".to_owned()));
     }
@@ -194,93 +265,25 @@ pub fn read_float_window(
     {
         return Err(EngineError("DEM 창 범위가 너무 큽니다.".to_owned()));
     }
-    let x0_i = isize::try_from(x0).map_err(|_| EngineError("DEM 창 범위가 너무 큽니다.".to_owned()))?;
-    let y0_i = isize::try_from(y0).map_err(|_| EngineError("DEM 창 범위가 너무 큽니다.".to_owned()))?;
+    let (x0_i, y0_i) = match (isize::try_from(x0), isize::try_from(y0)) {
+        (Ok(xi), Ok(yi)) => (xi, yi),
+        _ => return Err(EngineError("DEM 창 범위가 너무 큽니다.".to_owned())),
+    };
     let (ox, oy) = gt.apply(x0 as f64, y0 as f64);
     let (sx, sy) = ((win_w as f64) / (out_w as f64), (win_h as f64) / (out_h as f64));
     let out_gt = [ox, gt[1] * sx, gt[2] * sy, oy, gt[4] * sx, gt[5] * sy];
-    let values = band
-        .read_as::<f32>((x0_i, y0_i), (win_w, win_h), (out_w, out_h), None)
-        .map_err(|_| EngineError("DEM 창 읽기 실패".to_owned()))?
-        .into_shape_and_vec()
-        .1;
-    if values.len() != pixels {
-        return Err(EngineError("DEM 창 읽기 실패".to_owned()));
+    if out_gt.iter().any(|v| !v.is_finite()) {
+        return Err(EngineError("좌표 변환이 안됩니다.".to_owned()));
     }
-    Ok(build_grid(&ds, &band, out_w, out_h, out_gt, values))
-}
-
-/// Computes Horn 3x3 slope in degrees `[0.0, 90.0]`
-/// (`target/cpp-ref/src/core/DemAnalyzer.cpp:18-45,243-263`).
-///
-/// Border pixels and cells whose 3x3 neighbourhood contains NoData or non-finite values are
-/// returned as `f32::NAN`. Geographic rasters scale cell spacing by row latitude
-/// (`111_320.0 * cos(lat)` horizontally, `111_320.0` vertically; `hillshade_file.rs:101-109`).
-///
-/// # Errors
-/// Returns `EngineError` if `z_factor` is non-finite or `<= 0.0`, if `grid.values.len()` does not
-/// match `width * height`, or if `geotransform` is non-finite, rotated, or has zero pixel spacing.
-pub fn slope_degrees(grid: &DemGrid, z_factor: f64) -> Result<Vec<f32>, EngineError> {
-    if !z_factor.is_finite() || z_factor <= 0.0 {
-        return Err(EngineError("경사 Z 계수는 0보다 큰 유한 값이어야 합니다.".to_owned()));
-    }
-    let (w, h) = (grid.info.width, grid.info.height);
-    let expected = w
-        .checked_mul(h)
-        .ok_or_else(|| EngineError("DEM 격자 크기가 너무 큽니다.".to_owned()))?;
-    if grid.values.len() != expected {
-        return Err(EngineError("DEM 격자 크기와 값 개수가 일치하지 않습니다.".to_owned()));
-    }
-    let gt = grid.info.geotransform;
-    if gt.iter().any(|v| !v.is_finite())
-        || gt[2] != 0.0
-        || gt[4] != 0.0
-        || gt[1] == 0.0
-        || gt[5] == 0.0
-    {
-        return Err(EngineError("DEM 좌표 변환(GeoTransform)이 올바르지 않습니다.".to_owned()));
-    }
-    let mut out = vec![f32::NAN; expected];
-    if w < 3 || h < 3 {
-        return Ok(out);
-    }
-    let (base_xres, base_yres) = (gt[1].abs(), gt[5].abs());
-    let (no_data, z) = (grid.info.no_data, &grid.values);
-    for y in 1..(h - 1) {
-        let (xres, yres) = if grid.info.is_geographic {
-            let lat_rad = (gt[3] + gt[5] * (y as f64 + 0.5)).to_radians();
-            (
-                base_xres * METRES_PER_DEGREE * lat_rad.cos().abs().max(1e-6),
-                base_yres * METRES_PER_DEGREE,
-            )
-        } else {
-            (base_xres, base_yres)
-        };
-        let (row_above, row_mid, row_below) = ((y - 1) * w, y * w, (y + 1) * w);
-        for x in 1..(w - 1) {
-            let cells = [
-                z[row_above + x - 1],
-                z[row_above + x],
-                z[row_above + x + 1],
-                z[row_mid + x - 1],
-                z[row_mid + x],
-                z[row_mid + x + 1],
-                z[row_below + x - 1],
-                z[row_below + x],
-                z[row_below + x + 1],
-            ];
-            if cells.iter().any(|&c| is_nodata(c, no_data)) {
-                continue;
-            }
-            let [a, b, c, d, _, f, g, hh, i] = cells.map(f64::from);
-            let dzdx = ((c + 2.0 * f + i) - (a + 2.0 * d + g)) / (8.0 * xres) * z_factor;
-            let dzdy = ((g + 2.0 * hh + i) - (a + 2.0 * b + c)) / (8.0 * yres) * z_factor;
-            out[row_mid + x] = dzdx.hypot(dzdy).atan().to_degrees() as f32;
-        }
-    }
-    Ok(out)
+    let (values, no_data) =
+        read_window_values(&band, (x0_i, y0_i), (win_w, win_h), (out_w, out_h), pixels, "DEM 창 읽기 실패")?;
+    Ok(build_grid(&ds, out_w, out_h, out_gt, values, no_data))
 }
 
 #[cfg(test)]
 #[path = "dem_raster_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dem_raster_tests_b.rs"]
+mod tests_b;
