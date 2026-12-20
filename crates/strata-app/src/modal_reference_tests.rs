@@ -15,10 +15,10 @@ fn painted_text(app: &mut StrataAppState) -> String {
             )),
             ..Default::default()
         };
-        let output = ctx.run_pass(input, |ctx| {
+        let mut output = ctx.run_pass(input, |ctx| {
             let mut open = true;
             crate::modal_reference::render_reference_status(app, ctx, &mut open);
-        });
+        }); output.textures_delta.clear();
         text = output
             .shapes
             .iter()
@@ -179,23 +179,23 @@ fn click_reference_download(app: &mut StrataAppState, kind_label: &str) {
     };
     let mut shapes = Vec::new();
     for _ in 0..3 {
-        let out = ctx.run_pass(frame(vec![]), |ctx| {
+        let mut out = ctx.run_pass(frame(vec![]), |ctx| {
             crate::dialogs_modal::render_active_modal_dialogs(app, ctx);
-        });
+        }); out.textures_delta.clear();
         shapes = out.shapes;
     }
     let pos = find_row_download_btn(&shapes, kind_label);
-    let _ = ctx.run_pass(frame(vec![Event::PointerMoved(pos)]), |ctx| {
+    ctx.run_pass(frame(vec![Event::PointerMoved(pos)]), |ctx| {
         crate::dialogs_modal::render_active_modal_dialogs(app, ctx);
-    });
-    let _ = ctx.run_pass(
+    }).textures_delta.clear();
+    ctx.run_pass(
         frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]),
         |ctx| crate::dialogs_modal::render_active_modal_dialogs(app, ctx),
-    );
-    let _ = ctx.run_pass(
+    ).textures_delta.clear();
+    ctx.run_pass(
         frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]),
         |ctx| crate::dialogs_modal::render_active_modal_dialogs(app, ctx),
-    );
+    ).textures_delta.clear();
 }
 
 #[test]

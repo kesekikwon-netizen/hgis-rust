@@ -59,9 +59,9 @@ fn the_survey_area_is_drawn_in_the_map_frame_at_the_size_of_the_paper() {
     let (px_per_mm, scale) = (4.0_f32, 5000.0_f64);
     let (view, zoom) = sheet_reference_view(rect, CENTRE, f64::from(px_per_mm) * 1000.0 / scale, px_per_mm);
     let ctx = egui::Context::default();
-    let out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0))), ..RawInput::default() }, |ctx| {
+    let mut out = ctx.run_pass(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0))), ..RawInput::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &view, zoom)));
-    });
+    }); out.textures_delta.clear();
     assert!(
         !out.shapes.iter().any(|c| matches!(&c.shape, Shape::Path(p) if p.closed)),
         "survey area outline must not emit epaint closed_line"

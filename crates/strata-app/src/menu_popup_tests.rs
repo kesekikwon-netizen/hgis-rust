@@ -30,14 +30,14 @@ impl Harness {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run_pass(input, |ctx| {
+        let mut output = self.ctx.run_pass(input, |ctx| {
             let (pick, rects) = show_menu(ctx, egui::Id::unique("context_menu_bounds_test"), &self.entries, self.position, &mut self.path, 0);
             self.rects = rects;
             if pick.is_some() {
                 self.selected = pick;
             }
         });
-        self.textures.apply(&output.textures_delta);
+        self.textures.apply(&mut output.textures_delta);
         output
     }
     fn settle(&mut self) {

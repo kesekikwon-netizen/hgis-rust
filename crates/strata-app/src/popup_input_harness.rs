@@ -60,10 +60,10 @@ impl Harness {
         self.time += 0.05;
         input.time = Some(self.time);
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(self.size[0] as f32, self.size[1] as f32)));
-        let output = self.ctx.run_pass(input, |ctx| {
+        let mut output = self.ctx.run_pass(input, |ctx| {
             ctx.root_ui(|ui| self.app.render_workspace_egui(ui));
         });
-        self.textures.apply(&output.textures_delta);
+        self.textures.apply(&mut output.textures_delta);
         output
     }
     pub(super) fn press(&mut self, at: Pos2, button: PointerButton) {

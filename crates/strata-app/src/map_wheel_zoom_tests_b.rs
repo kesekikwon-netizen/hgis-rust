@@ -59,7 +59,7 @@ where
 {
     let mut make_job = Some(make_job);
     let raw = RawInput { screen_rect: Some(rect), predicted_dt: 1.0 / 60.0, events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().frame(egui::Frame::NONE).show(root_ui, |ui| {
             let (r, response) = ui.allocate_exact_size(rect.size(), Sense::click_and_drag());
             app.home_map.viewport.screen_size_px = [f64::from(r.width()), f64::from(r.height())];
@@ -70,7 +70,7 @@ where
                 app.paint_basemap_layer_with(ctx, &ui.painter_at(r), r, mj);
             }
         }));
-    });
+    }).textures_delta.clear();
 }
 
 /// First notch inside the map zooms by `1.2`; after the pointer leaves the map (onto a side panel

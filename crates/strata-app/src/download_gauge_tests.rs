@@ -34,9 +34,9 @@ impl BarHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run_pass(raw, |ctx| {
+        { let mut out = self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn click_at(&mut self, pos: Pos2) -> egui::FullOutput {

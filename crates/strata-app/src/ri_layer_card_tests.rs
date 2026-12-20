@@ -36,9 +36,9 @@ impl Harness {
 
     fn run(&mut self, events: Vec<Event>) -> Vec<egui::epaint::ClippedShape> {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0))), events, ..RawInput::default() };
-        self.ctx.run_pass(raw, |ctx| {
+        { let mut out = self.ctx.run_pass(raw, |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| self.app.render_cpp_right_inspector(ui)));
-        }).shapes
+        }); out.textures_delta.clear(); out }.shapes
     }
 
     fn settle(&mut self) -> Vec<egui::epaint::ClippedShape> {
@@ -248,7 +248,8 @@ fn checkbox_and_point_colour_invariants_match_cpp() {
     let look = h.style_of("feature_poly");
     assert_eq!(look.stroke[3], 0);
     assert_eq!(look.fill, [0x25, 0x63, 0xEB, 50], "not a grey hairline");
-    assert!(h.texts().contains("1.8 mm"));
+    // egui 0.37.0 `DragValue::atoms` (`drag_value.rs:398-403`) paints value and `" mm"` as separate shapes.
+    assert!(h.texts().contains("1.8") && h.texts().contains(" mm"));
 
     // polygonColourKeepsNoOutline (:136-145)
     h.app.right_inspector.selected_layer_key = Some("조사구역".to_owned());
@@ -288,7 +289,8 @@ fn boxes_follow_external_change_and_most_recent_layer_choice() {
     let ext = DomainStyle { fill: [0, 0, 0, 0], stroke: [0xDC, 0x26, 0x26, 255], stroke_width_mm: 1.0, marker_size_mm: 3.5, casing: None, mode: Default::default(), dashed: false };
     h.app.home_map.real_survey.layer_styles.insert("trial_trench".to_owned(), ext);
     let shapes = h.settle();
-    assert!(all_texts(&shapes).iter().any(|t| t == "1.0 mm"));
+    let texts = all_texts(&shapes);
+    assert!(texts.windows(2).any(|w| w[0] == "1.0" && w[1] == " mm"));
     assert!(swatch_rects(&shapes)[0].1 >= 2.5, "red swatch follows external change");
     h.click_text("채우기 없음 (선만)");
     assert!(h.style_of("trial_trench").fill[3] > 0);

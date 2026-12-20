@@ -44,9 +44,9 @@ fn step_frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>)
         events,
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         app.render_layer_context_menu(ctx);
-    });
+    }).textures_delta.clear();
 }
 
 fn pick(id: &'static str) -> MenuPick {

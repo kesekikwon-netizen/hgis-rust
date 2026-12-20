@@ -77,7 +77,7 @@ fn ctrl_s_runs_the_same_save() {
         ],
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| app.handle_cpp_keyboard_shortcuts(ctx).apply(&mut app, ctx));
+    ctx.run_pass(raw, |ctx| app.handle_cpp_keyboard_shortcuts(ctx).apply(&mut app, ctx)).textures_delta.clear();
     assert_eq!(poly_count(&path), 3);
     assert!(!app.is_dirty);
 }

@@ -54,6 +54,7 @@ pub(crate) fn render_cad_import_notice(
                         }
                         if ui.button(&line.label).clicked() {
                             picked = Some(line.kind.clone());
+                            ui.close();
                         }
                     }
                 });

@@ -32,11 +32,21 @@ fn rectangles(h: &mut Harness) -> (Rect, Rect) {
     let output = h.frame(vec![]);
     let surf = ui_colors::surface();
     let card_fill = Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246);
+    let opacity_lbl = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == "투명도" || t.galley.text().starts_with("투명도·밝기") => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .expect("actual opacity rail label");
     let card = output
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == card_fill => Some(r.rect),
+            Shape::Rect(r) if r.fill == card_fill && r.rect.contains(opacity_lbl) => Some(r.rect),
             _ => None,
         })
         .expect("actual painted opacity rail");

@@ -45,11 +45,11 @@ fn export5179_fix2_raw_local_survives_delete_paint_release_and_ctrl_z_undo() {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))),
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_reference_vector_layers(ctx, ui.painter(), ui.max_rect());
         }));
-    });
+    }).textures_delta.clear();
 
     app.undo_map_action();
     assert!(app.left_layers.entries.iter().any(|e| e.layer_key == key), "layer restored by Ctrl+Z");

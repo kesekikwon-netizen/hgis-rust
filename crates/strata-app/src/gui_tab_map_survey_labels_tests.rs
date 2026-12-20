@@ -58,7 +58,7 @@ fn paint_placed_labels_uses_lightweight_halo_and_culls_offscreen_labels() {
 
     let ctx = egui::Context::default();
     let view = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
-    let out = ctx.run_pass(RawInput { screen_rect: Some(view), ..Default::default() }, |ctx| {
+    let mut out = ctx.run_pass(RawInput { screen_rect: Some(view), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             let p = ui.painter_at(view);
             let galley = p.layout_no_wrap("1호 주거지".to_owned(), FontId::proportional(12.0), Color32::BLACK);
@@ -68,7 +68,7 @@ fn paint_placed_labels_uses_lightweight_halo_and_culls_offscreen_labels() {
             ];
             paint_placed_labels(&p, &draws, &[Some(0), Some(0)], 2.0, Color32::WHITE);
         }));
-    });
+    }); out.textures_delta.clear();
     let text_shapes: Vec<_> = out.shapes.iter().filter(|s| matches!(&s.shape, Shape::Text(_))).collect();
     // 1 visible label with 8-direction halo + 1 text = 9 shapes (off-screen label culled -> 0 shapes).
     assert_eq!(text_shapes.len(), 9, "expected 8 halo + 1 text for visible label only, got {}", text_shapes.len());

@@ -51,9 +51,9 @@ impl UxBench {
             ..Default::default()
         };
         let app = &mut self.app;
-        let _ = self.ctx.run_pass(raw, |ctx| {
+        self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
     }
 
     fn ground(&mut self, at: Pos2) -> [f64; 2] {

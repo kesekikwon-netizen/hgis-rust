@@ -182,9 +182,9 @@ fn survey_switch_discards_stale_strata3d_result_and_global_poll_clears_busy_off_
     assert!(app.modals.strata3d.busy);
     let ctx = eframe::egui::Context::default();
     for _ in 0..80 {
-        let _ = ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
+        ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
             render_active_modal_dialogs(&mut app, ctx);
-        });
+        }).textures_delta.clear();
         if !app.modals.strata3d.busy {
             break;
         }

@@ -60,9 +60,9 @@ impl LineHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run_ui(raw, |ui| {
+        { let mut out = self.ctx.run_ui(raw, |ui| {
             let _ = app.render_workspace_egui(ui);
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn press(&mut self, at: Pos2, which: PointerButton) {
@@ -198,10 +198,10 @@ fn draw_row_buttons_work_and_line_sketch_paints_open_polyline_without_fill() {
     // Paint sketch directly into a layer painter to inspect shapes: open polyline + cursor, no fill.
     let rect = Rect::from_min_size(Pos2::new(300.0, 200.0), egui::vec2(800.0, 500.0));
     let cursor = Pos2::new(920.0, 520.0);
-    let out = h.ctx.run_pass(RawInput::default(), |ctx| {
+    let mut out = h.ctx.run_pass(RawInput::default(), |ctx| {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("test_sketch")));
         h.app.paint_polygon_sketch(&p, rect, Some(cursor));
-    });
+    }); out.textures_delta.clear();
     let shapes: Vec<&Shape> = out.shapes.iter().map(|c| &c.shape).collect();
     assert!(!shapes.iter().any(|s| matches!(s, Shape::Mesh(_))), "line sketch must have no fill mesh");
     let paths: Vec<_> = shapes

@@ -69,13 +69,13 @@ pub(super) fn run_frame(
 ) -> egui::FullOutput {
     let mut f = Some(f);
     let raw = RawInput { screen_rect: Some(rect), ..RawInput::default() };
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if let Some(cb) = f.take() {
                 cb(ctx, &ui.painter_at(rect));
             }
         }));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 pub(super) fn settle_view_at(app: &mut StrataAppState, ctx: &egui::Context, rect: Rect, now: &Mutex<Instant>) {

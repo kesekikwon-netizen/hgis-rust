@@ -61,10 +61,10 @@ fn run_dialog(app: &mut StrataAppState) -> FrameScan {
             time: Some(f64::from(step)),
             ..RawInput::default()
         };
-        let out = ctx.run_pass(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             super::render_new_survey(app, ctx, &mut open);
-        });
+        }); out.textures_delta.clear();
         texts.clear();
         clay_lines = 0;
         clay_polygons = 0;

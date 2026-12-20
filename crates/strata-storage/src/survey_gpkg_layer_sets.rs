@@ -137,6 +137,7 @@ mod tests {
         assert_eq!(raw, vec![0xDE, 0xAD, 0xBE, 0xEF]);
         let reg: i64 = conn.query_row("SELECT count(*) FROM gpkg_contents WHERE table_name='ka_hgis_layer_sets'", [], |r| r.get(0)).expect("contents");
         assert_eq!(reg, 0);
+        drop(conn);
 
         save_survey_full(&path, SaveSource::InPlace, &tables, None, Some(&empty)).expect("clear sets");
         assert_eq!(read_layer_sets(&path).expect("read cleared"), Some(LayerSetCatalog::new()));

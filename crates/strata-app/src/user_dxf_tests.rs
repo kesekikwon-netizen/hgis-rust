@@ -233,9 +233,9 @@ fn survey_folder_dxf_cache_survives_save_reopen_and_exports_vector_pdf_marks() {
     opened.ref_vectors.run_at_once();
     let ctx = eframe::egui::Context::default();
     let rect = eframe::egui::Rect::from_min_size(eframe::egui::Pos2::ZERO, eframe::egui::vec2(800.0, 600.0));
-    let _ = ctx.run_pass(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+    ctx.run_pass(eframe::egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| eframe::egui::CentralPanel::default().show(root_ui, |ui| opened.paint_reference_vector_layers(ctx, &ui.painter_at(rect), rect)));
-    });
+    }).textures_delta.clear();
     let (rings, labels) = opened.ref_vectors.collect_vector_pdf_marks(&|k| k.starts_with("user:발굴도면_5187"), &|_| true);
     assert!(!rings.is_empty(), "expected vector PDF rings for DXF layers");
     assert!(labels.iter().any(|l| l.text == "주거지"), "expected decoded Korean PDF label: {labels:?}");

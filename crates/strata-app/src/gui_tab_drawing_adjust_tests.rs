@@ -24,9 +24,9 @@ fn sheet() -> (StrataAppState, egui::Context) {
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, mut events: Vec<Event>, modifiers: Modifiers) {
     events.insert(0, Event::ModifiersChanged(modifiers));
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), events, ..Default::default() };
-    let _ = ctx.run_ui(raw, |ui| {
+    ctx.run_ui(raw, |ui| {
         egui::CentralPanel::default().show(ui, |ui| app.adjust_sheet_map(ui, map_frame(), PX_PER_MM));
-    });
+    }).textures_delta.clear();
 }
 
 fn wheel(app: &mut StrataAppState, ctx: &egui::Context, notches: f32, modifiers: Modifiers) {

@@ -58,7 +58,7 @@ fn render_texts(app: &mut StrataAppState) -> String {
             time: Some(f64::from(step) * 0.1),
             ..RawInput::default()
         };
-        out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx));
+        out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx)); out.textures_delta.clear();
     }
     let mut texts = Vec::new();
     for cs in &out.shapes {

@@ -13,7 +13,7 @@ fn dispatch(
     render: impl FnOnce(&mut StrataAppState, &egui::Context),
 ) {
     let mut render = Some(render);
-    let _ = ctx.run_pass(
+    ctx.run_pass(
         egui::RawInput {
             events: vec![Event::ModifiersChanged(modifiers), key_event(key, modifiers, true)],
             ..Default::default()
@@ -23,7 +23,7 @@ fn dispatch(
             render.take().expect("single dispatch")(&mut h.app, ctx);
             pending.apply(&mut h.app, ctx);
         },
-    );
+    ).textures_delta.clear();
 }
 
 fn background(h: &Harness) -> (String, (String, Vec<u8>)) {

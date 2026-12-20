@@ -12,9 +12,9 @@ const ALL: [SheetItem; 6] = [SheetItem::Legend, SheetItem::TitleBlock, SheetItem
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
-    });
+    }).textures_delta.clear();
 }
 
 /// A sheet that was painted once, so that its items are known.
@@ -73,9 +73,9 @@ fn a_moved_item_is_painted_at_its_new_place() {
     let at = place(&app, SheetItem::Legend);
     drag(&mut app, &ctx, at.center(), vec2(-60.0, 45.0));
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), ..Default::default() };
-    let out = ctx.run_pass(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
-    });
+    }); out.textures_delta.clear();
     let wanted = at.translate(vec2(-60.0, 45.0));
     let frames: Vec<Rect> = out.shapes.iter().filter_map(|clipped| if let egui::Shape::Rect(rect) = &clipped.shape { Some(rect.rect) } else { None }).collect();
     assert!(frames.iter().any(|rect| near(rect.min, wanted.min) && near(rect.max, wanted.max)), "no frame at {wanted:?}");

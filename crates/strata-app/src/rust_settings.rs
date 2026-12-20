@@ -125,12 +125,12 @@ mod tests {
 
     fn run_tabbar_pass(ctx: &egui::Context, app: &mut StrataAppState, events: Vec<Event>) -> egui::FullOutput {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0));
-        ctx.run_ui(RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
+        { let mut out = ctx.run_ui(RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| {
             let ctx = &ui.ctx().clone();
             egui::Panel::top("tabbar_rust_settings_test").show(ui, |ui| {
                 app.paint_ribbon_tab_bar(ctx, ui);
             });
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn find_popup_label_pos(out: &egui::FullOutput, label: &str) -> Pos2 {

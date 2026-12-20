@@ -35,9 +35,9 @@ impl Dl1bHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        self.ctx.run_pass(raw, |ctx| {
+        { let mut out = self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        })
+        }); out.textures_delta.clear(); out }
     }
 
     fn click_at(&mut self, pos: Pos2) -> egui::FullOutput {
@@ -244,8 +244,8 @@ fn snap_apply_action_has_no_duplicate_gauge_route_while_snap_tick_runs_presets()
         ..Default::default()
     };
     let app = &mut h.app;
-    let _ = h.ctx.run_pass(raw, |ctx| {
+    h.ctx.run_pass(raw, |ctx| {
         app.snap_tick(ctx);
-    });
+    }).textures_delta.clear();
     assert_eq!(h.app.download_jobs.len(), 1);
 }

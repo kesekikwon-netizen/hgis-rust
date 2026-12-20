@@ -43,9 +43,9 @@ fn workspace_frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Ev
         events,
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
 }
 
 /// P1-1: layer menu modals (`clear_ask`, `attr_picker`, `offline_ask`) set `modal_window_open()`

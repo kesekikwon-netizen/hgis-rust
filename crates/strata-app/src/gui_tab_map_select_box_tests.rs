@@ -25,9 +25,9 @@ impl Bench {
         events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(self.time), events, ..Default::default() };
         let app = &mut self.app;
-        let _ = self.ctx.run_ui(raw, |ui| {
+        self.ctx.run_ui(raw, |ui| {
             let _ = app.render_workspace_egui(ui);
-        });
+        }).textures_delta.clear();
     }
 
     fn ground(&mut self, at: Pos2) -> [f64; 2] {

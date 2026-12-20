@@ -104,9 +104,9 @@ fn press_key(app: &mut StrataAppState, ctx: &egui::Context, key: egui::Key) {
         events: vec![event],
         ..Default::default()
     };
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }).textures_delta.clear();
 }
 
 /// Delete on the map (`MainWindow.cpp:256-268`, `MainWindowUndo.cpp:505-511`, `:538-575`): the selected shape
@@ -218,9 +218,9 @@ fn a_clicked_row_takes_the_delete_key_and_a_press_on_the_map_takes_it_back() {
                 events: vec![event],
                 ..Default::default()
             };
-            let _ = ctx.run_pass(raw, |ctx| {
+            ctx.run_pass(raw, |ctx| {
                 let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-            });
+            }).textures_delta.clear();
         }
     };
     press(&mut app, egui::pos2(900.0, 500.0));

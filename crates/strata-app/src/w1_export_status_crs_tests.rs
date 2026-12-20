@@ -56,10 +56,10 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
         ..Default::default()
     };
     for _ in 0..4 {
-        let _ = ctx.run_pass(raw.clone(), |ctx| {
+        ctx.run_pass(raw.clone(), |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-        });
+        }).textures_delta.clear();
     }
     assert_eq!(
         app.home_map.draw_guide_message.as_deref(),
@@ -79,10 +79,10 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
             f.attributes.insert("note".to_owned(), "cache-bust".to_owned());
         }
     }
-    let _ = ctx.run_pass(raw.clone(), |ctx| {
+    ctx.run_pass(raw.clone(), |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-    });
+    }).textures_delta.clear();
     assert_eq!(app.modals.checklist_eval_count(), 2);
 }
 
@@ -98,10 +98,10 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
         ..Default::default()
     };
     for _ in 0..2 {
-        let _ = ctx.run_pass(raw.clone(), |ctx| {
+        ctx.run_pass(raw.clone(), |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-        });
+        }).textures_delta.clear();
     }
     assert_eq!(app.modals.checklist_eval_count(), 1);
 
@@ -111,10 +111,10 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
         .find(|t| t.table == "feature_poly")
         .expect("feature_poly table");
     table.columns.push(("custom_meta".to_owned(), "TEXT".to_owned()));
-    let _ = ctx.run_pass(raw.clone(), |ctx| {
+    ctx.run_pass(raw.clone(), |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-    });
+    }).textures_delta.clear();
     assert_eq!(
         app.modals.checklist_eval_count(),
         2,
@@ -126,10 +126,10 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
             last.1 = "INTEGER".to_owned();
         }
     }
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
-    });
+    }).textures_delta.clear();
     assert_eq!(
         app.modals.checklist_eval_count(),
         3,
@@ -148,9 +148,9 @@ fn home_tab_status_bar_prefers_draw_guide_message_over_static_prompt() {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))),
         ..Default::default()
     };
-    let out_default = ctx.run_pass(raw.clone(), |ctx| {
+    let mut out_default = ctx.run_pass(raw.clone(), |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out_default.textures_delta.clear();
     let texts_default = collect_texts(&out_default.shapes);
     assert!(
         texts_default.iter().any(|(t, _)| t.contains("먼저 「새 조사」로 오늘 현장을 만드세요.")),
@@ -158,9 +158,9 @@ fn home_tab_status_bar_prefers_draw_guide_message_over_static_prompt() {
     );
 
     app.home_map.draw_guide_message = Some("홈 상태줄 알림 테스트".to_owned());
-    let out_custom = ctx.run_pass(raw, |ctx| {
+    let mut out_custom = ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out_custom.textures_delta.clear();
     let texts_custom = collect_texts(&out_custom.shapes);
     assert!(
         texts_custom.iter().any(|(t, _)| t.contains("홈 상태줄 알림 테스트")),
@@ -194,7 +194,7 @@ fn status_bar_crs_switch_reprojects_viewport_and_distance_rings_via_proj() {
     let mut time = 0.0;
     let mut run = |events: Vec<Event>| {
         time += 0.05;
-        ctx.run_pass(
+        { let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))),
                 time: Some(time),
@@ -204,7 +204,7 @@ fn status_bar_crs_switch_reprojects_viewport_and_distance_rings_via_proj() {
             |ctx| {
                 let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
             },
-        )
+        ); out.textures_delta.clear(); out }
     };
     let out = run(vec![]);
     let texts = collect_texts(&out.shapes);

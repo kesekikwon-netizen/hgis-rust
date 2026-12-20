@@ -36,7 +36,7 @@ fn frame(
         events,
         ..RawInput::default()
     };
-    let out = ctx.run_pass(raw, |ctx| {
+    let mut out = ctx.run_pass(raw, |ctx| {
         let mut open = app.modals.active == Some(ActiveModalDialog::SurveyContour);
         if open {
             super::render_survey_contour(app, ctx, &mut open);
@@ -44,7 +44,7 @@ fn frame(
                 app.modals.active = None;
             }
         }
-    });
+    }); out.textures_delta.clear();
     let mut texts = Vec::new();
     for clipped in &out.shapes {
         collect_texts(&clipped.shape, &mut texts);
@@ -152,6 +152,7 @@ fn open_contour(path: &str) -> (StrataAppState, egui::Context, Vec<String>) {
 /// add an empty section line (`dlg_survey_contour.rs` used to do both).
 #[test]
 fn arbitrary_path_never_shows_fixed_counts_or_writes_section_line() {
+    let _guard = PRESS.lock().unwrap_or_else(|poison| poison.into_inner());
     let (mut app, ctx, texts) = open_contour("not-a-survey-248.csv");
     assert!(
         fixed_count_phrases(&texts).is_empty(),

@@ -67,7 +67,7 @@ fn render_trench_frame(app: &mut StrataAppState, ctx: &egui::Context, time: f64)
         time: Some(time),
         ..RawInput::default()
     };
-    let out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx));
+    let mut out = ctx.run_pass(raw, |ctx| render_active_modal_dialogs(app, ctx)); out.textures_delta.clear();
     let mut texts = Vec::new();
     for cs in &out.shapes {
         collect_texts(&cs.shape, &mut texts);
@@ -221,10 +221,10 @@ fn trench_replace_ask_consumes_escape() {
         ..RawInput::default()
     };
     let mut esc_still_unconsumed = true;
-    let _ = ctx.run_pass(raw, |ctx| {
+    ctx.run_pass(raw, |ctx| {
         guard::render_trench_replace_ask(&mut app, ctx);
         esc_still_unconsumed = ctx.input(|i| i.key_pressed(Key::Escape));
-    });
+    }).textures_delta.clear();
     assert!(app.home_map.real_survey.trench_replace_ask.is_none(), "Escape must dismiss replace confirm");
     assert!(!esc_still_unconsumed, "Escape must be consumed so parent modal does not close on same frame");
 }

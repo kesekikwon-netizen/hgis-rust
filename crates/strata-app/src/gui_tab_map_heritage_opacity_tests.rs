@@ -9,11 +9,11 @@ use crate::app_state::StrataAppState;
 fn paint(app: &mut StrataAppState) -> Vec<egui::epaint::ClippedShape> {
     let ctx = egui::Context::default();
     let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
-    ctx.run_pass(egui::RawInput { screen_rect: Some(rect), ..egui::RawInput::default() }, |ctx| {
+    { let mut out = ctx.run_pass(egui::RawInput { screen_rect: Some(rect), ..egui::RawInput::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             app.paint_gyeongju_heritage_canvas(ctx, &ui.painter_at(rect), rect, false);
         }));
-    })
+    }); out.textures_delta.clear(); out }
     .shapes
 }
 

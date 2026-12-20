@@ -30,9 +30,9 @@ pub(super) fn run_frame(app: &mut StrataAppState, ctx: &egui::Context, events: V
         events,
         ..Default::default()
     };
-    ctx.run_pass(raw, |ctx| {
+    { let mut out = ctx.run_pass(raw, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    }).shapes
+    }); out.textures_delta.clear(); out }.shapes
 }
 
 /// Windows mouse wheel notch as delivered by `winit 0.30.13` (`src/platform_impl/windows/event_loop.rs:1727-1742`,

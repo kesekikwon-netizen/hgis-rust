@@ -87,7 +87,7 @@ fn menu_labels(app: &mut StrataAppState) -> Vec<(String, bool)> {
     let mut labels = Vec::new();
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), ..Default::default() };
-        let out = ctx.run_pass(raw, |ctx| app.render_sheet_set_menu(ctx, Pos2::new(800.0, 700.0)));
+        let mut out = ctx.run_pass(raw, |ctx| app.render_sheet_set_menu(ctx, Pos2::new(800.0, 700.0))); out.textures_delta.clear();
         labels = out.platform_output.accesskit_update.map_or_else(Vec::new, |update| {
             update.nodes.iter().filter_map(|(_, node)| node.label().map(|label| (label.to_owned(), node.is_disabled()))).collect()
         });
@@ -117,7 +117,7 @@ fn the_name_window_keeps_the_sheet_under_the_typed_name() {
     use eframe::egui::{Event, Key, Modifiers};
     let run = |app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>| {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
-        let _ = ctx.run_pass(raw, |ctx| app.render_sheet_ask(ctx));
+        ctx.run_pass(raw, |ctx| app.render_sheet_ask(ctx)).textures_delta.clear();
     };
     let key = |key: Key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() };
     let (mut app, ctx) = (StrataAppState::new_startup(), egui::Context::default());

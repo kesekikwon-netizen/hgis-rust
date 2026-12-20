@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use super::survey_contour_make::{apply_contour, build_contour, request_from, ContourMade};
 use crate::app_state::StrataAppState;
@@ -19,8 +19,8 @@ struct Slot {
     done: Option<Result<ContourMade, String>>,
 }
 
-static JOB: LazyLock<Mutex<Slot>> = LazyLock::new(|| {
-    Mutex::new(Slot {
+fn empty_slot() -> Slot {
+    Slot {
         active_id: 0,
         running: false,
         survey_path: None,
@@ -28,8 +28,23 @@ static JOB: LazyLock<Mutex<Slot>> = LazyLock::new(|| {
         path: String::new(),
         cancel: Arc::new(AtomicBool::new(false)),
         done: None,
-    })
-});
+    }
+}
+
+#[cfg(not(test))]
+fn job_slot() -> Arc<Mutex<Slot>> {
+    static JOB: std::sync::LazyLock<Arc<Mutex<Slot>>> =
+        std::sync::LazyLock::new(|| Arc::new(Mutex::new(empty_slot())));
+    Arc::clone(&JOB)
+}
+
+#[cfg(test)]
+fn job_slot() -> Arc<Mutex<Slot>> {
+    thread_local! {
+        static JOB: Arc<Mutex<Slot>> = Arc::new(Mutex::new(empty_slot()));
+    }
+    JOB.with(Arc::clone)
+}
 
 fn norm_survey(path: Option<&Path>) -> Option<PathBuf> {
     path.map(|p| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
@@ -44,26 +59,31 @@ fn reset_slot(slot: &mut Slot) {
 
 #[cfg(test)]
 pub(crate) fn running() -> bool {
-    JOB.lock().unwrap_or_else(|poison| poison.into_inner()).running
+    let slot = job_slot();
+    let guard = slot.lock().unwrap_or_else(|poison| poison.into_inner());
+    guard.running
 }
 
 pub(crate) fn running_for(app: &StrataAppState, path: &str) -> bool {
     let cur_survey = norm_survey(app.survey_path.as_deref());
     let cur_work = app.work_crs.epsg_code();
-    let job = JOB.lock().unwrap_or_else(|poison| poison.into_inner());
+    let slot = job_slot();
+    let job = slot.lock().unwrap_or_else(|poison| poison.into_inner());
     job.running && job.path == path && job.survey_path == cur_survey && job.work_epsg == cur_work
 }
 
 pub(crate) fn cancel() {
-    let mut job = JOB.lock().unwrap_or_else(|poison| poison.into_inner());
+    let slot = job_slot();
+    let mut job = slot.lock().unwrap_or_else(|poison| poison.into_inner());
     reset_slot(&mut job);
 }
 
 pub(crate) fn start(app: &StrataAppState) -> Result<(), String> {
     let req = request_from(app)?;
     let survey = norm_survey(req.survey.as_deref());
+    let slot = job_slot();
     let (id, cancel_flag) = {
-        let mut job = JOB.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut job = slot.lock().unwrap_or_else(|poison| poison.into_inner());
         if job.running && job.path == req.path && job.survey_path == survey && job.work_epsg == req.work {
             return Ok(());
         }
@@ -82,7 +102,7 @@ pub(crate) fn start(app: &StrataAppState) -> Result<(), String> {
         if cancel_flag.load(Ordering::Acquire) {
             return;
         }
-        let mut job = JOB.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut job = slot.lock().unwrap_or_else(|poison| poison.into_inner());
         if job.active_id == id && !cancel_flag.load(Ordering::Acquire) {
             job.done = Some(result);
             job.running = false;
@@ -96,8 +116,9 @@ pub(crate) fn poll(app: &mut StrataAppState) {
     let cur_survey = norm_survey(app.survey_path.as_deref());
     let cur_work = app.work_crs.epsg_code();
     let cur_path = app.modals.contour_file_path.trim();
+    let slot = job_slot();
     let finished = {
-        let mut job = JOB.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut job = slot.lock().unwrap_or_else(|poison| poison.into_inner());
         if (job.running || job.done.is_some()) && (job.survey_path != cur_survey || job.work_epsg != cur_work) {
             reset_slot(&mut job);
             None

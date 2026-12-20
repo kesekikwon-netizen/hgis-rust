@@ -141,12 +141,12 @@ fn test_f1_reference_tile_row_is_a_picture_in_the_legend_menu() {
 fn test_f1_trimming_one_kind_keeps_the_textures_of_the_other_kinds() {
     let ctx = egui::Context::default();
     let mut cache = crate::basemap_paint::TileTextureCache::default();
-    let _ = ctx.run_pass(RawInput::default(), |ctx| {
+    ctx.run_pass(RawInput::default(), |ctx| {
         for (kind, x) in [(TileKind::Satellite, 1), (TileKind::Satellite, 2), (TileKind::Daedongyeojido, 1), (TileKind::Daedongyeojido, 2)] {
             let tex = ctx.load_texture(format!("{kind:?}{x}"), ColorImage::filled([1, 1], Color32::RED), egui::TextureOptions::LINEAR);
             cache.insert((kind, 10, x, 0), tex);
         }
-    });
+    }).textures_delta.clear();
     let used: std::collections::HashSet<TexKey> = [(TileKind::Satellite, 10, 2, 0)].into_iter().collect();
     cache.retain_kinds(&[TileKind::Satellite, TileKind::Base], &used);
     assert!(cache.get(&(TileKind::Satellite, 10, 1, 0)).is_none());

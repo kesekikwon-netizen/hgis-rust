@@ -35,7 +35,7 @@ pub(super) fn assert_hatch_hole_and_opacity(app: &mut StrataAppState) {
     for (zoom, opacity) in [(1.0, 1.0), (2.0, 0.4), (1.0, 0.0)] {
         app.left_layers.entries[0].opacity = opacity;
         let ctx = egui::Context::default();
-        let out = ctx.run_pass(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))),
                 ..Default::default()
@@ -51,7 +51,7 @@ pub(super) fn assert_hatch_hole_and_opacity(app: &mut StrataAppState) {
             },
         );
         let mut textures = crate::gui_tab_drawing::sheet_raster::Textures::default();
-        textures.apply(&out.textures_delta);
+        textures.apply(&mut out.textures_delta);
         let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
         let picture =
             crate::gui_tab_drawing::sheet_raster::paint(&primitives, &textures, 1.0, [100, 100]);
@@ -122,19 +122,19 @@ impl Harness {
     }
 
     pub(super) fn frame(&mut self, events: Vec<Event>) -> Vec<egui::epaint::ClippedShape> {
-        self.ctx
-            .run_pass(
-                RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 850.0))),
-                    events,
-                    ..Default::default()
-                },
-                |ctx| {
-                    let _ = self.app.handle_cpp_keyboard_shortcuts(ctx);
-                    crate::dialogs_modal::render_active_modal_dialogs(&mut self.app, ctx);
-                },
-            )
-            .shapes
+        let mut out = self.ctx.run_pass(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 850.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                let _ = self.app.handle_cpp_keyboard_shortcuts(ctx);
+                crate::dialogs_modal::render_active_modal_dialogs(&mut self.app, ctx);
+            },
+        );
+        out.textures_delta.clear();
+        out.shapes
     }
 
     pub(super) fn click(&mut self, label: &str) {

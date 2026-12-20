@@ -51,7 +51,16 @@ impl StrataAppState {
                             // MainWindowAlign.cpp:716-797 showSubToolsAlign — C++ 항목은
                             // 이동(:724) · 점 지우기(:726) · 되돌리기(:730) ·
                             // 맞추기 저장(:745) · 닫기(:793) 다섯 개뿐이다.
-                            ui.add(egui::Label::new(egui::RichText::new(ALIGN_SUBTOOLBAR_CAPTION).size(12.5).strong().color(ui_colors::gold_bright())).selectable(false));
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(ALIGN_SUBTOOLBAR_CAPTION)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(ui_colors::gold_bright()),
+                                )
+                                .wrap_mode(egui::TextWrapMode::Extend)
+                                .selectable(false),
+                            );
                             if ui.add(tool_button(ALIGN_SUBTOOLBAR_ITEMS[0])).clicked() {
                                 // MainWindowAlign.cpp:627-703 applyAlignMove
                                 match self.apply_align_move() {

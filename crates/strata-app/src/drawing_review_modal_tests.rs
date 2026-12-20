@@ -46,11 +46,11 @@ fn review_every_app_modal_owns_history_in_open_and_closing_frames() {
                 events: vec![Event::ModifiersChanged(Modifiers::CTRL), key_event(Key::Z, Modifiers::CTRL, true)],
                 ..Default::default()
             };
-            let _ = dispatch_ctx.run_pass(input, |ctx| {
+            dispatch_ctx.run_pass(input, |ctx| {
                 let pending = h.app.handle_cpp_keyboard_shortcuts(ctx);
                 h.app.modals.active = after_open.then_some(modal);
                 pending.apply(&mut h.app, ctx);
-            });
+            }).textures_delta.clear();
             assert_eq!(
                 h.app.drawing.item_offsets_mm, moved,
                 "{modal:?}, {before_open}->{after_open}"

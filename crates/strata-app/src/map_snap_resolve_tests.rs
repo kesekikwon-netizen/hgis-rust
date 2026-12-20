@@ -55,9 +55,9 @@ impl ResolveSnapHarness {
             ..Default::default()
         };
         let app = &mut self.app;
-        let _ = self.ctx.run_pass(raw, |ctx| {
+        self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
     }
 
     fn calibrate_canvas(&mut self) {
@@ -218,12 +218,12 @@ fn capture_input_blocked_when_modal_window_open() {
             ..Default::default()
         };
         let app = &mut h.app;
-        let _ = ctx.run_pass(raw, |c| {
+        ctx.run_pass(raw, |c| {
             c.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(800.0, 600.0), egui::Sense::click_and_drag());
                 handled |= app.handle_polygon_capture_input(ui, &resp, rect);
             }));
-        });
+        }).textures_delta.clear();
     }
     assert!(!handled, "handle_polygon_capture_input must return false while modal_window_open() is true");
     assert!(

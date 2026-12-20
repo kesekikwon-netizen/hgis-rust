@@ -29,28 +29,28 @@ fn viewport_title_command_is_emitted_only_when_title_changes() {
         ..Default::default()
     };
 
-    let out1 = ctx.run_pass(input.clone(), |ctx| {
+    let mut out1 = ctx.run_pass(input.clone(), |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out1.textures_delta.clear();
     assert_eq!(title_commands(&out1), vec!["Strata".to_owned()]);
 
-    let out2 = ctx.run_pass(input.clone(), |ctx| {
+    let mut out2 = ctx.run_pass(input.clone(), |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out2.textures_delta.clear();
     assert!(
         title_commands(&out2).is_empty(),
         "unchanged frame must not emit SetWindowTextW title command"
     );
 
     app.is_dirty = true;
-    let out3 = ctx.run_pass(input.clone(), |ctx| {
+    let mut out3 = ctx.run_pass(input.clone(), |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out3.textures_delta.clear();
     assert_eq!(title_commands(&out3), vec!["Strata *".to_owned()]);
 
-    let out4 = ctx.run_pass(input, |ctx| {
+    let mut out4 = ctx.run_pass(input, |ctx| {
         let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-    });
+    }); out4.textures_delta.clear();
     assert!(
         title_commands(&out4).is_empty(),
         "subsequent dirty frame with same title must not resend title command"

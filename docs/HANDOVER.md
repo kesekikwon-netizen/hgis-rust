@@ -1,6 +1,6 @@
-# Strata Rust 판 인수인계 (2026-11-18 메뉴·용지 흐름 갱신)
+# Strata Rust 판 인수인계 (2026-12-20 S3 · Ash-Gold · WAVE4 · FINAL-FIX 갱신)
 
-> **2026-11-18 종료 인수인계:** [CURSOR_HANDOVER.md](CURSOR_HANDOVER.md)를 먼저 읽는다. 소유자는 MENU22까지만 마치고 이 세션을 멈추라고 지시했다. 전체 개발은 미완료이며 다음 기능을 자동 시작하지 않는다.
+> **2026-12-20 최신 상태:** Ash-Gold 단일 테마(`THEME-1..6`), S3 기능 묶음(입체지형 실렌더·종이스캔/도면 그림·벡터/CAD 정합·23-CRS 범용 CAD/DXF·우클릭 5179 SHP·라벨 카드·도면 탭 수명주기·성능/시작/종료 최적화·`GEO1b` PROJ 이행), WAVE4(Rust `1.100.1`, Edition 2024, `rfd 0.18.0`, 단일 `rusqlite 0.41.1`, `egui/eframe 0.37.0`) 및 `FINAL-FIX` E2E 안정화가 모두 완료되었다. 릴리스 `--verify-all` **14/14 PASS** (`p95 = 0.75 ms`, WCAG `16.59:1`), `strata-storage` **117/117 PASS** (1 ignored), `strata-app --bin ka-hgis` **1,566/1,566 PASS** (1 ignored).
 
 이 문서 하나로, 다른 컴퓨터에서 어떤 AI(Claude, Codex, Gemini 등)가 와도 이어서 개발할 수 있게 정리했다.
 처음 오는 에이전트는 이 문서 → `AGENTS.md` → `docs/RUST_PLAN.md` → `docs/RESULTS.md` 의 마지막 절 순서로 읽는다.
@@ -19,7 +19,7 @@
 |---|---|
 | 이 저장소 | `https://github.com/kesekikwon-netizen/hgis-rust` (공개), 브랜치 `main` 하나로 개발 |
 | C++ 원본(기준) | `https://github.com/kesekikwon-netizen/gogohak1`. 문서의 `target/cpp-ref/src/...` 인용은 이 저장소를 `target/cpp-ref` 에 clone 한 자리다(이 PC 의 참조 판: 커밋 `b036c09`). 다른 PC 에서는 `git clone https://github.com/kesekikwon-netizen/gogohak1 target/cpp-ref` 후 `git -C target/cpp-ref checkout b036c09` |
-| OS·도구 | Windows 11, Visual Studio 2022 Build Tools(MSVC), CMake, Git. Rust 는 `rust-toolchain.toml` 이 `1.99.1` 로 고정 |
+| OS·도구 | Windows 11, Visual Studio 2022 Build Tools(MSVC), CMake, Git. Rust `1.100.1` + Edition 2024, `egui/eframe/epaint 0.37.0`, `rfd 0.18.0`, 단일 `rusqlite 0.41.1` |
 | GDAL·PROJ | 외부 설치 없음. `gdal-src 0.3.0`(GDAL 3.12) 과 `proj-sys`(PROJ 9.6.2)를 소스에서 함께 빌드해 실행 파일 안에 넣는다. 켠 GDAL 드라이버: shape, gpkg, dxf, hfa, gtiff, jpeg, png (`crates/strata-engine/Cargo.toml`). 첫 빌드는 오래 걸린다(수십 분) |
 | C++ 앱 실행 | Rust 개발에는 필요 없다. C++ 동작을 화면으로 볼 때만 OSGeo4W `qgis-dev` 가 필요하다(`docs/other-pc-setup.md`, C++ 시절 문서) |
 
@@ -187,3 +187,11 @@ target/release/ka-hgis.exe --smoke-quit           # 켜졌다 바로 꺼짐, 종
 지도 투명도 창의 포커스와 물리 입력을 바로잡았다. C++ KaLayerOpacityRail.cpp:22의 프레임은 NoFocus지만47/69의 슬라이더는 ClickFocus다. MENU21에서 슬라이더까지 검색 포커스를 보존한다던 해석은 잘못됐다. 빈 바탕 포커스 보존은 유지하고 활성 슬라이더의 클릭 포커스·키·표시를 복구했다. Enter/Space의 가짜 클릭과 뒤쪽 초안 확정, 움직이지 않은 클릭의 위치 고정, 같은 프레임 끌기 누출도 수정했다.
 
 생산 egui 입력15개와 전체 로컬2050개·앱1133개·엄격 전체 대상 Clippy가 통과했다. 전체 제외2개·앱 제외1개다. exact HEAD·native 종료 코드·백업 교체·main 푸시·CI는 최종 REPORT와 현재 HEAD를 대조한다. 도면의 활성 카드·지도/도면 별도 디스크 위치 복원·모든 레이어 표시·전체 UI는 미완료다. 상세 범위, 재현 명령, 읽은 C++/Drive 근거와 다음 우선순위는 CURSOR_HANDOVER.md에 있다.
+
+## 2026-12-20 완료 파동 (S3 · THEME · GEO1b · WAVE4 · FINAL-FIX)
+
+- **단일 테마·정리**: Ash-Gold 단일 다크 테마(`THEME-1..6`, `INT-COMPILE-FIX`, WCAG `16.59:1`), 고지형(Paleo) 분석 및 구형 NGII 대화상자 제거(`S3-1`, `S3-2`), 닫힌 폴리곤 베벨 마이터 수정(`S3-MITER`), 시작 모션 스플래시 제거(`S3-0`).
+- **핵심 GIS 기능**: 입체지형 실제 CPU 원근 메쉬·드레이프 렌더러 및 탭/PNG·PDF 출력(`S3-3`, `S3-4a`, `S3-4b`), 종이 스캔 먹선·`GRIORA_Average` 오버뷰·도면 용지 그림(`S3-6`), 벡터/CAD GCP 정합(`S3-7`), 우클릭 단일 레이어 EPSG:5179 SHP 내보내기(`S3-EXP5179`), 23개 좌표계 범용 업체 CAD/DXF 파이프라인(`S3-CAD`), 레이어 라벨 카드(`S3-10`), 도면 탭 수명주기·범례 규칙·유산 배지 정리(`S3-12`), 원자적 레이어 세트·사이드카·등고선 경화(`S3-15a..c+S3-9`).
+- **성능·좌표·플랫폼**: 성능 병목 제거(`S3-14`), 시작/종료 최적화 및 `ShutdownHub`(`S3-OPT`), 잔여 좌표 변환 PROJ `Transformer` 통일(`GEO1b`), WAVE4(Rust `1.100.1`, Edition 2024, `rfd 0.18.0`, 단일 `rusqlite 0.41.1`, `egui/eframe/epaint 0.37.0`, `wgpu` 제거).
+- **FINAL-FIX 안정화**: 탭 전환 시 모든 임시 우클릭 메뉴 자동 닫기, 입체지형/홈 상태줄 지도 안내 누수 차단, `survey_gpkg_layer_sets.rs` Windows SQLite 잠금 해제(`drop(conn)`), 모든 헤드리스 `FullOutput`의 `epaint 0.37.0` `TexturesDelta::clear()` 처리, 및 `egui 0.37.0` 실회귀 5건(`native_menu_input`/`gui_ribbon_compact` `CloseOnClickOutside`+메뉴별 키 소비, `download_gauge_popup` 헤더 행 제약, `gui_tab_map_opacity_placement` `SurrenderFocusOn::Clicks` 해제 포커스 유지, `gui_ribbon_subtoolbar` 1줄 캡션, `survey_contour_job` 테스트 스레드 격리) 수정.
+- **검증 영수증**: 릴리스 `--verify-all` **14/14 PASS** (`p95 = 0.75 ms`, WCAG `16.59:1`), `cargo test -j 3 -p strata-storage` **117 passed / 0 failed / 1 ignored**, `cargo test -j 3 -p strata-app --bin ka-hgis -- --test-threads=4` **1,566 passed / 0 failed / 1 ignored**, `cargo check -j 3 --workspace --all-targets` 0 errors / 0 workspace warnings.

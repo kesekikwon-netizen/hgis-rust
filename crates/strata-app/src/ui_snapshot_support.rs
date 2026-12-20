@@ -21,7 +21,7 @@ pub(crate) fn render_at_dpi(size: [u32; 2], dpi: f32, mut paint: impl FnMut(&Con
         let mut input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(size[0] as f32, size[1] as f32))), ..Default::default() };
         input.viewports.get_mut(&eframe::egui::ViewportId::ROOT).expect("main test viewport").native_pixels_per_point = Some(dpi);
         output = ctx.run_pass(input, |ctx| paint(ctx));
-        textures.apply(&output.textures_delta);
+        textures.apply(&mut output.textures_delta);
     }
     assert!((output.pixels_per_point - dpi).abs() < 0.001, "native DPI input was not adopted");
     Rendered { ctx, output, textures, size: size.map(|n| (n as f32 * dpi).round() as u32) }

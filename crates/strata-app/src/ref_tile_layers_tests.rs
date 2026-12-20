@@ -81,13 +81,13 @@ pub(super) fn install_clock(app: &mut StrataAppState) -> Arc<Mutex<Instant>> {
 
 pub(super) fn run_frame(ctx: &egui::Context, rect: Rect, f: impl FnOnce(&egui::Context, &egui::Painter)) -> egui::FullOutput {
     let mut f = Some(f);
-    ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
+    { let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), ..RawInput::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| {
             if let Some(cb) = f.take() {
                 cb(ctx, &ui.painter_at(rect));
             }
         }));
-    })
+    }); out.textures_delta.clear(); out }
 }
 
 /// Paints the reference tile layers for a view that has been still long enough, with a job that records the

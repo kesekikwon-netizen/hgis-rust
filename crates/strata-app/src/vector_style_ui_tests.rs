@@ -26,7 +26,7 @@ fn survey_polygon_style_opens_vector_controls() {
     let ctx = egui::Context::default();
     let mut text = String::new();
     for _ in 0..3 {
-        let out = ctx.run_pass(
+        let mut out = ctx.run_pass(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 850.0))),
                 ..Default::default()
@@ -34,7 +34,7 @@ fn survey_polygon_style_opens_vector_controls() {
             |ctx| {
                 crate::dialogs_modal::render_active_modal_dialogs(&mut app, ctx);
             },
-        );
+        ); out.textures_delta.clear();
         for shape in &out.shapes {
             collect_text(&shape.shape, &mut text);
         }
@@ -191,11 +191,11 @@ fn period_look_reaches_real_map_and_reclassifies_changed_attributes() {
     .save_if_requested("wu15-preset-dialog");
     h.click("적용");
     let colours = |h: &Harness| {
-        let output = h.ctx.run_pass(RawInput::default(), |ctx| {
+        let mut output = h.ctx.run_pass(RawInput::default(), |ctx| {
             let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 500.0));
             h.app
                 .paint_survey_tables(ctx, &ctx.layer_painter(egui::LayerId::background()), rect);
-        });
+        }); output.textures_delta.clear();
         output
             .shapes
             .iter()

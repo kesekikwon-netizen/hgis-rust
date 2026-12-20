@@ -17,10 +17,10 @@ fn buttons(app: &mut StrataAppState) -> Vec<(String, bool)> {
     let mut last = Vec::new();
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..RawInput::default() };
-        let out = ctx.run_pass(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
-        });
+        }); out.textures_delta.clear();
         if let Some(update) = out.platform_output.accesskit_update {
             last = update.nodes.iter().filter_map(|(_, n)| n.label().map(|l| (l.to_owned(), n.is_disabled()))).collect();
         }
@@ -33,10 +33,10 @@ fn button_center(app: &mut StrataAppState, ctx: &egui::Context, target_label: &s
     let mut found = None;
     for _ in 0..3 {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..RawInput::default() };
-        let out = ctx.run_pass(raw, |ctx| {
+        let mut out = ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
-        });
+        }); out.textures_delta.clear();
         if let Some(update) = out.platform_output.accesskit_update {
             for (_, node) in update.nodes {
                 if node.label() == Some(target_label) {
@@ -67,10 +67,10 @@ fn click_button(app: &mut StrataAppState, target_label: &str) {
             ],
             ..RawInput::default()
         };
-        let _ = ctx.run_pass(raw, |ctx| {
+        ctx.run_pass(raw, |ctx| {
             let mut open = true;
             crate::modal_export::render_export_submit_package(app, ctx, &mut open);
-        });
+        }).textures_delta.clear();
     }
 }
 

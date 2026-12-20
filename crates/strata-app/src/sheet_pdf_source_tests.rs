@@ -121,7 +121,7 @@ fn map_frame_and_standard_chrome_have_zero_vertical_shift() {
         eframe::egui::vec2(paper_mm[0] as f32, paper_mm[1] as f32) * px_per_mm,
     );
     let ctx = eframe::egui::Context::default();
-    let out = ctx.run_pass(
+    let mut out = ctx.run_pass(
         eframe::egui::RawInput { screen_rect: Some(paper), ..Default::default() },
         |ctx| {
             let f = app.sheet_frame_for(
@@ -137,7 +137,7 @@ fn map_frame_and_standard_chrome_have_zero_vertical_shift() {
             assert!((f.map_rect.height() - expected_h).abs() < 1e-4, "{:?}", f.map_rect);
             app.paint_sheet_backdrop_for_pdf(ctx, paper, px_per_mm);
         },
-    );
+    ); out.textures_delta.clear();
     let has_legend_text = out.shapes.iter().any(|c| match &c.shape {
         eframe::egui::epaint::Shape::Text(t) => t.galley.text().contains("범례"),
         _ => false,

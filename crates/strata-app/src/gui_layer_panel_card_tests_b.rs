@@ -73,19 +73,23 @@ fn add_ref_geology(app: &mut StrataAppState) {
 
 fn run_card(ctx: &egui::Context, app: &mut StrataAppState, events: Vec<Event>) -> egui::FullOutput {
     let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 320.0));
-    ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
+    { let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
         ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_layer_display_settings(ui)));
-    })
+    }); out.textures_delta.clear(); out }
+}
+
+fn pt_values(out: &egui::FullOutput) -> Vec<(String, Pos2)> {
+    // egui 0.37.0 `DragValue::atoms` (`drag_value.rs:398-403`) paints value and `" pt"` as adjacent shapes.
+    out.shapes.windows(2).filter_map(|w| match (&w[0].shape, &w[1].shape) {
+        (Shape::Text(val), Shape::Text(suf)) if suf.galley.text() == " pt" => {
+            Some((format!("{}{}", val.galley.text(), suf.galley.text()), val.pos + val.galley.size() * 0.5))
+        }
+        _ => None,
+    }).collect()
 }
 
 fn find_pt_pos(out: &egui::FullOutput, want: &str) -> Pos2 {
-    out.shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.text() == want => Some(t.pos + t.galley.size() * 0.5),
-            _ => None,
-        })
-        .expect("DragValue pt text")
+    pt_values(out).into_iter().find_map(|(t, pos)| (t == want).then_some(pos)).expect("DragValue pt text")
 }
 
 #[test]
@@ -110,10 +114,7 @@ fn drag_value_push_id_isolates_uncommitted_text_edit_across_layer_switch() {
     let switched = run_card(&ctx, &mut app, vec![
         Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE },
     ]);
-    let pt_texts: Vec<String> = switched.shapes.iter().filter_map(|s| match &s.shape {
-        Shape::Text(t) if t.galley.text().ends_with(" pt") => Some(t.galley.text().to_owned()),
-        _ => None,
-    }).collect();
+    let pt_texts: Vec<String> = pt_values(&switched).into_iter().map(|(t, _)| t).collect();
     assert_eq!(pt_texts, vec!["8.0 pt"], "uncommitted edit from feature_poly must not leak to survey_area");
     assert!(!app.home_map.real_survey.label_views.contains_key("survey_area"));
 }
@@ -139,7 +140,7 @@ fn interrupted_ref_vector_drag_and_hidden_layer_clear_stale_draft_without_commit
     app.home_map.real_survey.layer_visible.insert("지질도(KIGAM 1:5만)".to_owned(), false);
     let hidden_out = run_card(&ctx, &mut app, vec![]);
     assert!(ctx.data(|d| d.get_temp::<(String, f64)>(draft_id)).is_none(), "hidden layer must clear stale draft immediately");
-    assert!(hidden_out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == "8.0 pt")));
+    assert!(pt_values(&hidden_out).iter().any(|(t, _)| t == "8.0 pt"));
     assert!((app.ref_vectors.spec_of("ref_geology").unwrap().label.unwrap().size_pt - 8.0).abs() < 1e-5);
 }
 

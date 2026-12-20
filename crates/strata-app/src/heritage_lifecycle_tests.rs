@@ -109,9 +109,9 @@ fn heritage_legacy_setup_has_no_progress_card_or_unsupported_selection() {
         }
     }
     for _ in 0..3 {
-        let out = ctx.run_pass(Default::default(), |ctx| {
+        let mut out = ctx.run_pass(Default::default(), |ctx| {
             crate::dlg_heritage_browser::render_heritage_browser(&mut app, ctx, &mut true);
-        });
+        }); out.textures_delta.clear();
         texts.clear();
         for shape in out.shapes {
             collect(&shape.shape, &mut texts);

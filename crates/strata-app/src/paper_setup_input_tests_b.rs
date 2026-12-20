@@ -98,7 +98,7 @@ fn paper_setup_native_double_dpi_has_visible_actions_in_short_client() {
         output = h.ctx.run_pass(input, |ctx| {
             ctx.root_ui(|ui| h.app.render_workspace_egui(ui));
         });
-        textures.apply(&output.textures_delta);
+        textures.apply(&mut output.textures_delta);
     }
     assert_eq!(output.pixels_per_point, 2.0);
     for label in ["A4", "A3", "직접 입력", "용지 만들기", "취소"] {

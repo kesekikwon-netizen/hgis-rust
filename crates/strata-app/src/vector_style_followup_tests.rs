@@ -129,13 +129,13 @@ fn opening_another_survey_discards_the_old_style_session() {
         fn path(&self) -> &std::path::Path { &self.0 }
         fn bytes(&self) -> Result<Vec<u8>, String> { std::fs::read(&self.0).map_err(|e| e.to_string()) }
     }
-    let _ = h.ctx.run_pass(
+    h.ctx.run_pass(
         eframe::egui::RawInput {
             dropped_files: vec![std::sync::Arc::new(TestDrop(next.clone()))],
             ..Default::default()
         },
         |ctx| h.app.handle_dropped_files(ctx),
-    );
+    ).textures_delta.clear();
     assert_eq!(h.app.survey_path.as_ref(), Some(&next));
     assert!(
         h.app.modals.vector_style.is_none(),

@@ -12,10 +12,10 @@ use crate::app_state::{MainTab, StrataAppState};
 
 fn frame(app: &mut StrataAppState, ctx: &egui::Context, events: Vec<Event>) -> Vec<ClippedShape> {
     let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
-    let shapes = ctx
+    let shapes = { let mut out = ctx
         .run_ui(raw, |ui| {
             egui::CentralPanel::default().show(ui, |ui| app.paint_drawing_sheet(ui));
-        })
+        }); out.textures_delta.clear(); out }
         .shapes;
     // As the window does once a frame: the 도면 tab's status line takes the sheet's words.
     app.sync_sheet_status();
@@ -150,9 +150,9 @@ fn ctrl_z_while_points_are_placed_takes_the_last_point() {
         RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), events, ..Default::default() }
     };
     let undo = Event::Key { key: egui::Key::Z, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL };
-    let _ = ctx.run_ui(raw(vec![undo]), |ui| {
+    ctx.run_ui(raw(vec![undo]), |ui| {
         let _ = app.render_workspace_egui(ui);
-    });
+    }).textures_delta.clear();
     assert!(app.drawing.coord_callouts.is_empty());
     assert_eq!(app.status_left_message(), "좌표점을 모두 지웠습니다.");
 }

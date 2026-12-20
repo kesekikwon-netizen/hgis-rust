@@ -25,9 +25,9 @@ impl Bench {
         self.time += 0.3;
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1680.0, 960.0))), time: Some(self.time), events, ..Default::default() };
         let app = &mut self.app;
-        let _ = self.ctx.run_pass(raw, |ctx| {
+        self.ctx.run_pass(raw, |ctx| {
             let _ = ctx.root_ui(|ui| app.render_workspace_egui(ui));
-        });
+        }).textures_delta.clear();
     }
 
     /// The ground under a screen point of the map.
