@@ -1,8 +1,9 @@
-//! CSV/TXT preview for the survey-contour dialog.
+//! CSV/TXT, DXF, and Excel `.xlsx` preview/reader for the survey-contour dialog.
 //!
 //! The sentence is `target/cpp-ref/src/app/KaSurveyContourDialog.cpp:211-232`.
-//! DXF and Excel stay unread until order W-29, which is the GDAL reader
-//! (`SurveyPointReader::read`) plus the TIN and `contours.gpkg` write.
+//! CSV/TXT go through `survey_contour_parse`, DXF points through `strata_engine::read_dxf_survey_points`,
+//! and `.xlsx` first worksheet through `survey_contour_xlsx`. Legacy binary `.xls` is refused with
+//! guidance to re-save as `.xlsx` or `.csv`.
 
 use std::path::Path;
 

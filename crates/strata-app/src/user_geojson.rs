@@ -175,6 +175,87 @@ fn extend_bbox(bbox: &mut Option<[f64; 4]>, pt: [f64; 2]) {
     });
 }
 
+fn cleanup_files(files: &[PathBuf]) {
+    for f in files {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
+struct BuiltTables {
+    layers: Vec<(String, LoadSpec)>,
+    total_rows: u64,
+    zoom_box: Option<[f64; 4]>,
+}
+
+fn build_tables(
+    collected: Collected,
+    src_epsg: u32,
+    work_epsg: u32,
+    carry: &Transformer,
+    stem: &str,
+) -> Result<BuiltTables, Refused> {
+    let multi = collected.kind_count() > 1;
+    let columns: &[(&str, ColumnKind)] = &[];
+    let mut built: Vec<(String, LoadSpec)> = Vec::new();
+    let mut written: Vec<PathBuf> = Vec::new();
+    let mut zoom_box: Option<[f64; 4]> = None;
+    let mut total_rows = 0_u64;
+
+    let mut push = |tag: &str, table: &str, kind: ShapeKind, suffix: &str, rows: Vec<Row>| -> Result<(), Refused> {
+        let file = temp_gpkg_path(tag)?;
+        let layout = TableLayout { table, epsg: work_epsg, kind, columns };
+        let n = write_new_table(&file, &layout, &mut rows.into_iter()).map_err(|_| Refused::Unreadable)?;
+        written.push(file.clone());
+        let title = if multi { format!("{stem} {suffix}") } else { stem.to_owned() };
+        built.push((title, LoadSpec { file, table: table.to_owned(), work_epsg, look: user_look(kind), label: None }));
+        total_rows += n;
+        Ok(())
+    };
+
+    let build_res = (|| -> Result<(), Refused> {
+        if !collected.points.is_empty() {
+            let pts = if src_epsg == work_epsg { collected.points } else { carry.transform_all(&collected.points).map_err(|_| Refused::Unreadable)? };
+            let rows = pts
+                .into_iter()
+                .map(|p| {
+                    extend_bbox(&mut zoom_box, p);
+                    Row { shapes: Shapes::Points(vec![p]), cells: Vec::<Cell>::new() }
+                })
+                .collect();
+            push("geojson_pt", "points", ShapeKind::Points, "(점)", rows)?;
+        }
+        if !collected.lines.is_empty() {
+            let mut rows = Vec::with_capacity(collected.lines.len());
+            for line in collected.lines {
+                let pts = if src_epsg == work_epsg { line } else { carry.transform_all(&line).map_err(|_| Refused::Unreadable)? };
+                pts.iter().for_each(|p| extend_bbox(&mut zoom_box, *p));
+                rows.push(Row { shapes: Shapes::Lines(vec![pts]), cells: Vec::new() });
+            }
+            push("geojson_ln", "lines", ShapeKind::Lines, "(선)", rows)?;
+        }
+        if !collected.polygons.is_empty() {
+            let mut rows = Vec::with_capacity(collected.polygons.len());
+            for poly in collected.polygons {
+                let mut rings = Vec::with_capacity(poly.len());
+                for ring in poly {
+                    let pts = if src_epsg == work_epsg { ring } else { carry.transform_all(&ring).map_err(|_| Refused::Unreadable)? };
+                    pts.iter().for_each(|p| extend_bbox(&mut zoom_box, *p));
+                    rings.push(pts);
+                }
+                rows.push(Row { shapes: Shapes::Polygons(vec![rings]), cells: Vec::new() });
+            }
+            push("geojson_pg", "polygons", ShapeKind::Polygons, "(면)", rows)?;
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = build_res {
+        cleanup_files(&written);
+        return Err(err);
+    }
+    Ok(BuiltTables { layers: built, total_rows, zoom_box })
+}
+
 impl StrataAppState {
     pub(super) fn add_user_geojson(&mut self, path: &Path) -> Result<Added, Refused> {
         let bytes = std::fs::read(path).map_err(|_| Refused::Unreadable)?;
@@ -187,81 +268,16 @@ impl StrataAppState {
         let work_epsg = CrsCode::from(self.work_crs).epsg_number();
         let carry = Transformer::new(src_epsg, work_epsg).map_err(|_| Refused::Unreadable)?;
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let multi = collected.kind_count() > 1;
-        let mut total_rows = 0_u64;
-        let mut added_layers = 0_usize;
-        let mut zoom_box: Option<[f64; 4]> = None;
-        let mut first_title = String::new();
-        let columns: &[(&str, ColumnKind)] = &[];
+        let BuiltTables { layers: built, total_rows, zoom_box } = build_tables(collected, src_epsg, work_epsg, &carry, &stem)?;
 
-        if !collected.points.is_empty() {
-            let pts = if src_epsg == work_epsg { collected.points } else { carry.transform_all(&collected.points).map_err(|_| Refused::Unreadable)? };
-            let mut bbox = None;
-            let rows: Vec<Row> = pts
-                .into_iter()
-                .map(|p| {
-                    extend_bbox(&mut bbox, p);
-                    Row { shapes: Shapes::Points(vec![p]), cells: Vec::<Cell>::new() }
-                })
-                .collect();
-            let file = temp_gpkg_path("geojson_pt")?;
-            let layout = TableLayout { table: "points", epsg: work_epsg, kind: ShapeKind::Points, columns };
-            let n = write_new_table(&file, &layout, &mut rows.into_iter()).map_err(|_| Refused::Unreadable)?;
-            let base = if multi { format!("{stem} (점)") } else { stem.clone() };
+        let added_layers = built.len();
+        let mut first_title = String::new();
+        for (base, spec) in built {
             let title = self.free_layer_title(&base, USER_PREFIX);
-            self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, LoadSpec { file, table: "points".to_owned(), work_epsg, look: user_look(ShapeKind::Points), label: None });
+            self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, spec);
             if first_title.is_empty() {
                 first_title = title;
             }
-            zoom_box = zoom_box.or(bbox);
-            total_rows += n;
-            added_layers += 1;
-        }
-        if !collected.lines.is_empty() {
-            let mut bbox = None;
-            let mut rows = Vec::with_capacity(collected.lines.len());
-            for line in collected.lines {
-                let pts = if src_epsg == work_epsg { line } else { carry.transform_all(&line).map_err(|_| Refused::Unreadable)? };
-                pts.iter().for_each(|p| extend_bbox(&mut bbox, *p));
-                rows.push(Row { shapes: Shapes::Lines(vec![pts]), cells: Vec::new() });
-            }
-            let file = temp_gpkg_path("geojson_ln")?;
-            let layout = TableLayout { table: "lines", epsg: work_epsg, kind: ShapeKind::Lines, columns };
-            let n = write_new_table(&file, &layout, &mut rows.into_iter()).map_err(|_| Refused::Unreadable)?;
-            let base = if multi { format!("{stem} (선)") } else { stem.clone() };
-            let title = self.free_layer_title(&base, USER_PREFIX);
-            self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, LoadSpec { file, table: "lines".to_owned(), work_epsg, look: user_look(ShapeKind::Lines), label: None });
-            if first_title.is_empty() {
-                first_title = title;
-            }
-            zoom_box = zoom_box.or(bbox);
-            total_rows += n;
-            added_layers += 1;
-        }
-        if !collected.polygons.is_empty() {
-            let mut bbox = None;
-            let mut rows = Vec::with_capacity(collected.polygons.len());
-            for poly in collected.polygons {
-                let mut rings = Vec::with_capacity(poly.len());
-                for ring in poly {
-                    let pts = if src_epsg == work_epsg { ring } else { carry.transform_all(&ring).map_err(|_| Refused::Unreadable)? };
-                    pts.iter().for_each(|p| extend_bbox(&mut bbox, *p));
-                    rings.push(pts);
-                }
-                rows.push(Row { shapes: Shapes::Polygons(vec![rings]), cells: Vec::new() });
-            }
-            let file = temp_gpkg_path("geojson_pg")?;
-            let layout = TableLayout { table: "polygons", epsg: work_epsg, kind: ShapeKind::Polygons, columns };
-            let n = write_new_table(&file, &layout, &mut rows.into_iter()).map_err(|_| Refused::Unreadable)?;
-            let base = if multi { format!("{stem} (면)") } else { stem.clone() };
-            let title = self.free_layer_title(&base, USER_PREFIX);
-            self.show_user_vector_layer(&format!("{USER_PREFIX}{title}"), &title, LoadSpec { file, table: "polygons".to_owned(), work_epsg, look: user_look(ShapeKind::Polygons), label: None });
-            if first_title.is_empty() {
-                first_title = title;
-            }
-            zoom_box = zoom_box.or(bbox);
-            total_rows += n;
-            added_layers += 1;
         }
         if let Some(b) = zoom_box.filter(|b| self.sits_on_work_map(*b)) {
             self.home_map.set_view_extent(b);

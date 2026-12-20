@@ -132,3 +132,25 @@ fn dwg_is_cleanly_refused_without_adding_layers() {
     assert_eq!(app.left_layers.entries.len(), rows);
     assert!(app.status_left_message().contains("DWG") && app.status_left_message().contains("DXF"));
 }
+
+#[test]
+fn reimport_only_replaces_layers_from_same_dxf_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = survey(dir.path());
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let dxf_a = a.join("same.dxf");
+    let dxf_b = b.join("same.dxf");
+    std::fs::write(&dxf_a, sample_dxf_5186()).unwrap();
+    std::fs::write(&dxf_b, sample_dxf_5186()).unwrap();
+
+    app.open_cad_crs_notice(&dxf_a);
+    app.apply_cad_notice(&CadNoticeKind::OtherCrs { auth_id: "EPSG:5186".to_owned() });
+    app.open_cad_crs_notice(&dxf_b);
+    app.apply_cad_notice(&CadNoticeKind::OtherCrs { auth_id: "EPSG:5186".to_owned() });
+
+    let line_rows: Vec<_> = app.left_layers.entries.iter().filter(|e| e.layer_key.contains("same (선)")).collect();
+    assert_eq!(line_rows.len(), 2, "two distinct same.dxf files must keep both line layers: {:?}", app.left_layers.entries);
+}

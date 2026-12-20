@@ -1,10 +1,10 @@
 //! Files of the user put on the map: dropped on the window (C++ `tryAddDroppedPaths`, MainWindowFiles.cpp:
 //! 260-289), opened in 파일함 (`fileActivated`, MainWindow.cpp:902-914) or picked with 「벡터·도면 불러오기」
-//! (`openVectorLayer`, :2592-2636). A shapefile of lines or polygons becomes a row of 조사 데이터 named after
-//! the file (`addVectorFromPath`, :2939-3033: key `user:<name>`, black 0.2 mm, no fill), read where it lies:
-//! nothing is written beside it. A picture becomes a row of 주변·참조 (picture_layers.rs). Points, the tables of
-//! other GeoPackages, GeoJSON and CAD drawings are not carried over yet and are refused in words
-//! (docs/RUST_PLAN.md 「F-파일 불러오기-1」).
+//! (`openVectorLayer`, :2592-2636). Shapefiles (points, lines, polygons), non-survey GeoPackage vector tables
+//! (`user_gpkg.rs`), RFC 7946 GeoJSON (`user_geojson.rs`), and DXF CAD drawings (`user_dxf.rs`) become rows of
+//! 조사 데이터 named after the file (`addVectorFromPath`, :2939-3033: key `user:<name>`, black 0.2 mm, no fill).
+//! User files are never modified; derived GPKGs for GeoJSON/DXF live in a temp directory. Pictures become rows
+//! of 주변·참조 (`picture_layers.rs`). Proprietary `.dwg` remains cleanly refused (no LibreDWG).
 
 use std::path::{Path, PathBuf};
 

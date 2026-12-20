@@ -127,3 +127,61 @@ fn rejects_corrupt_xlsx_and_guides_legacy_xls_users() {
     assert!(xls_text.contains(".xlsx") && xls_text.contains(".csv"), "{xls_text}");
     assert!(!xls_text.contains("W-29"), "must not show DEFERRED_BINARY: {xls_text}");
 }
+
+#[test]
+fn rejects_oversized_column_ref_without_oom_or_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bomb_col.xlsx");
+    let sheet = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1"><c r="ZZZZZZZ1"><v>1</v></c></row>
+  </sheetData>
+</worksheet>"#;
+    std::fs::write(&path, make_xlsx(&[("xl/worksheets/sheet1.xml", sheet)], CompressionMethod::Deflated)).unwrap();
+    let text = contour_preview(&path.display().to_string(), 0.5, true);
+    assert!(text.contains("읽지 못했습니다"), "expected clean error for ZZZZZZZ1: {text}");
+}
+
+#[test]
+fn skips_phonetic_rph_and_normalizes_dot_slash_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rph.xlsx");
+    let wb = r#"<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+          xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="s" sheetId="1" r:id="rId1"/></sheets>
+</workbook>"#;
+    let rels = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="./worksheets/sheet1.xml"/>
+</Relationships>"#;
+    let shared = r#"<?xml version="1.0" encoding="UTF-8"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <si><t>X</t><rPh sb="0" eb="1"><t>엑스</t></rPh></si>
+  <si><t>Y</t><rPh sb="0" eb="1"><t>와이</t></rPh></si>
+  <si><t>표고</t><rPh sb="0" eb="2"><t>표고읽기</t></rPh></si>
+</sst>"#;
+    let sheet = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>
+    <row r="2"><c r="A2"><v>0</v></c><c r="B2"><v>0</v></c><c r="C2"><v>10</v></c></row>
+    <row r="3"><c r="A3"><v>10</v></c><c r="B3"><v>0</v></c><c r="C3"><v>12</v></c></row>
+  </sheetData>
+</worksheet>"#;
+    std::fs::write(
+        &path,
+        make_xlsx(
+            &[
+                ("xl/workbook.xml", wb),
+                ("xl/_rels/workbook.xml.rels", rels),
+                ("xl/sharedStrings.xml", shared),
+                ("xl/worksheets/sheet1.xml", sheet),
+            ],
+            CompressionMethod::Deflated,
+        ),
+    )
+    .unwrap();
+    assert_eq!(contour_preview(&path.display().to_string(), 1.0, false), "점 2개, 표고 10.0–12.0 m. 등고선 약 2줄.");
+}

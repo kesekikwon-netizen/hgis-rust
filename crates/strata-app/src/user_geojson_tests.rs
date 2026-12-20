@@ -60,4 +60,37 @@ fn rejects_invalid_geojson_and_unknown_crs_without_panicking() {
     std::fs::write(&unknown, r#"{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:999999"}},"coordinates":[129.0,35.0]}"#).unwrap();
     app.open_vector_file(&unknown);
     assert_eq!(app.left_layers.entries.len(), rows);
+
+    // Valid Point followed by unclosed Polygon must leave zero partial layers.
+    let partial = dir.path().join("partial.geojson");
+    std::fs::write(
+        &partial,
+        r#"{"type":"FeatureCollection","features":[
+            {"type":"Feature","geometry":{"type":"Point","coordinates":[129.21,35.84]}},
+            {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[129.21,35.84],[129.22,35.84],[129.22,35.85],[129.23,35.86]]]}}
+        ]}"#,
+    )
+    .unwrap();
+    app.open_vector_file(&partial);
+    assert_eq!(app.left_layers.entries.len(), rows);
+}
+
+#[test]
+fn zoom_box_unions_all_geometry_kinds() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = survey(dir.path());
+    let gj = dir.path().join("union.geojson");
+    // Point at west (129.20, 35.84), Line extending east (129.24, 35.84)
+    let body = r#"{"type":"FeatureCollection","features":[
+        {"type":"Feature","geometry":{"type":"Point","coordinates":[129.20,35.84]}},
+        {"type":"Feature","geometry":{"type":"LineString","coordinates":[[129.23,35.84],[129.24,35.84]]}}
+    ]}"#;
+    std::fs::write(&gj, body).unwrap();
+    app.drop_paths(&[gj]);
+    let t = Transformer::new(4326, 5187).unwrap();
+    let w = t.transform([129.20, 35.84]).unwrap();
+    let e = t.transform([129.24, 35.84]).unwrap();
+    let cx = app.home_map.viewport.center_xy[0];
+    let mid = (w[0] + e[0]) * 0.5;
+    assert!((cx - mid).abs() < 200.0, "center {cx} should lie near union midpoint {mid} (west={}, east={})", w[0], e[0]);
 }

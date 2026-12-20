@@ -85,7 +85,9 @@ pub fn read_dxf_features(path: &Path) -> Result<DxfFeatures, EngineError> {
     let _enc = DxfEncodingGuard::utf8();
     let mut out = DxfFeatures::default();
     read_dxf_lines(path, &mut |line| {
-        out.lines.push(line);
+        if line.points.iter().all(|p| p[0].is_finite() && p[1].is_finite()) {
+            out.lines.push(line);
+        }
         true
     })?;
 
@@ -132,14 +134,14 @@ pub fn read_dxf_features(path: &Path) -> Result<DxfFeatures, EngineError> {
             }
             OGRwkbGeometryType::wkbPolygon => {
                 let rings = rings_of(geometry);
-                if rings.first().is_some_and(|r| r.len() >= 4) {
+                if rings.first().is_some_and(|r| r.len() >= 4) && rings.iter().all(|r| r.iter().all(|p| p[0].is_finite() && p[1].is_finite())) {
                     out.polygons.push(DxfPolygon { layer: cad_layer, rings });
                 }
             }
             OGRwkbGeometryType::wkbMultiPolygon => {
                 for i in 0..geometry.geometry_count() {
                     let rings = rings_of(&geometry.get_geometry(i));
-                    if rings.first().is_some_and(|r| r.len() >= 4) {
+                    if rings.first().is_some_and(|r| r.len() >= 4) && rings.iter().all(|r| r.iter().all(|p| p[0].is_finite() && p[1].is_finite())) {
                         out.polygons.push(DxfPolygon { layer: cad_layer.clone(), rings });
                     }
                 }

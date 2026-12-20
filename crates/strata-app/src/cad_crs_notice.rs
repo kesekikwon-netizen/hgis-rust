@@ -104,11 +104,15 @@ impl StrataAppState {
 }
 
 fn header_text(path: &Path) -> Vec<String> {
-    let Ok(bytes) = std::fs::read(path) else {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
         return Vec::new();
     };
-    let end = bytes.len().min(65_536);
-    vec![strata_storage::csv_control_points::decode_korean_text(&bytes[..end])]
+    let mut bytes = Vec::new();
+    if file.take(65_536).read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    vec![strata_storage::csv_control_points::decode_korean_text(&bytes)]
 }
 
 fn crs_rank(id: &str, stated: &[String], recent: &[String]) -> i32 {

@@ -98,6 +98,9 @@ impl Huff {
             first_code[len] = code;
             first_sym[len] = sym_off;
             code = code.checked_add(u32::from(counts[len])).ok_or("huffman overflow")?;
+            if code > (1_u32 << len) {
+                return Err("oversubscribed huffman tree");
+            }
             sym_off += usize::from(counts[len]);
         }
         let mut offsets = first_sym;
@@ -155,15 +158,24 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Huff, Huff), &'static str> {
             16 => {
                 let prev = *lens.last().ok_or("bad rle code 16")?;
                 let repeat = bits.read(2)? as usize + 3;
-                lens.resize((lens.len() + repeat).min(total), prev);
+                if lens.len() + repeat > total {
+                    return Err("huffman rle overflow");
+                }
+                lens.resize(lens.len() + repeat, prev);
             }
             17 => {
                 let repeat = bits.read(3)? as usize + 3;
-                lens.resize((lens.len() + repeat).min(total), 0);
+                if lens.len() + repeat > total {
+                    return Err("huffman rle overflow");
+                }
+                lens.resize(lens.len() + repeat, 0);
             }
             18 => {
                 let repeat = bits.read(7)? as usize + 11;
-                lens.resize((lens.len() + repeat).min(total), 0);
+                if lens.len() + repeat > total {
+                    return Err("huffman rle overflow");
+                }
+                lens.resize(lens.len() + repeat, 0);
             }
             _ => return Err("invalid cl symbol"),
         }
