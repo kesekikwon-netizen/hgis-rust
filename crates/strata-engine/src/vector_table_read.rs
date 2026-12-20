@@ -5,7 +5,7 @@ use std::path::Path;
 use gdal::vector::{FieldValue, Geometry, Layer, LayerAccess, OGRwkbGeometryType};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
-use super::{columns_of, named, open, Cell, ColumnKind, Row, ShapeKind, Shapes, TableFacts};
+use super::{named, open, Cell, ColumnKind, Row, ShapeKind, Shapes, TableFacts};
 use crate::EngineError;
 
 /// What kind of shapes the table of a file holds; single-part tables are read as well.
@@ -64,10 +64,10 @@ fn cell(value: Option<FieldValue>) -> Result<Cell, EngineError> {
 pub fn read_table(path: &Path, table: &str, columns: &[&str], each: &mut dyn FnMut(Row) -> bool) -> Result<TableFacts, EngineError> {
     let dataset = open(path, false)?;
     let mut layer = dataset.layer_by_name(table).map_err(|e| named(path, e))?;
-    let facts = facts_of(&layer)?;
+    let (facts, known) = (facts_of(&layer)?, known_columns(&layer));
     let mut wanted = Vec::new();
     for name in columns {
-        wanted.push(facts.columns.iter().position(|(n, _)| n == name).ok_or_else(|| named(path, format!("table {table} has no column {name}")))?);
+        wanted.push(known.iter().find(|(_, known, _)| known == name).map(|(place, _, _)| *place).ok_or_else(|| named(path, format!("table {table} has no column {name}")))?);
     }
     for feature in layer.features() {
         let cells = wanted.iter().map(|i| cell(feature.field(*i)?)).collect::<Result<Vec<_>, _>>()?;
@@ -80,7 +80,7 @@ pub fn read_table(path: &Path, table: &str, columns: &[&str], each: &mut dyn FnM
 
 fn facts_of(layer: &Layer<'_>) -> Result<TableFacts, EngineError> {
     let epsg = layer.spatial_ref().as_ref().and_then(crate::spatial_ref_epsg);
-    Ok(TableFacts { epsg, kind: kind_of(layer)?, columns: columns_of(layer)?, rows: layer.feature_count() })
+    Ok(TableFacts { epsg, kind: kind_of(layer)?, columns: known_columns(layer).into_iter().map(|(_, name, kind)| (name, kind)).collect(), rows: layer.feature_count() })
 }
 
 /// What a table is, without reading its rows (a reader needs the CRS before the first row).

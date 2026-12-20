@@ -18,9 +18,13 @@ mod contour_files;
 #[cfg(feature = "gdal")]
 mod dxf_lines;
 #[cfg(feature = "gdal")]
+mod dxf_shapes;
+#[cfg(feature = "gdal")]
 mod elevation;
 mod geom;
 mod geom_wkt;
+#[cfg(feature = "gdal")]
+mod gpkg_layers;
 #[cfg(feature = "gdal")]
 mod hillshade_file;
 #[cfg(feature = "gdal")]
@@ -47,7 +51,11 @@ pub use contour_files::{write_contour_package, ContourOutput};
 #[cfg(feature = "gdal")]
 pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent, DxfLine, DxfShape};
 #[cfg(feature = "gdal")]
+pub use dxf_shapes::{read_dxf_features, DxfFeatures, DxfPoint, DxfPolygon};
+#[cfg(feature = "gdal")]
 pub use elevation::{check_elevation_file, read_elevation_grid, ElevationGrid};
+#[cfg(feature = "gdal")]
+pub use gpkg_layers::{list_gpkg_layers, GpkgLayerInfo};
 #[cfg(feature = "gdal")]
 pub use hillshade_file::{
     hillshade_output_path, run_hillshade_file, try_hillshade_output_path, HillshadeMode,

@@ -7,7 +7,6 @@ use std::path::Path;
 use super::{notice_choice_status, notice_for, CadNoticeKind};
 use crate::app_state::StrataAppState;
 use crate::cad_crs_stated::{crs_label, stated_auth_ids};
-use crate::dialogs_modal::ActiveModalDialog;
 
 fn ids(path: &str, texts: &[&str]) -> Vec<String> {
     stated_auth_ids(
@@ -85,32 +84,20 @@ fn a_bessel_central_header_offers_5174_and_more_than_the_work_crs() {
 
     let mut app = StrataAppState::new_startup();
     app.drop_paths(std::slice::from_ref(&path));
-    assert_eq!(
-        app.status_left_message(),
-        "CAD 도면(DXF·DWG)은 아직 지도에 올리지 못합니다: 도면.dxf"
-    );
-    assert!(matches!(
-        app.modals.active,
-        Some(ActiveModalDialog::CadImportNotice)
-    ));
+    // Non-DXF content is not loaded and does not open the notice modal.
+    assert!(app.modals.active.is_none());
     let offered = CadNoticeKind::OtherCrs {
         auth_id: "EPSG:5174".to_owned(),
     };
-    let chosen = notice_choice_status("도면.dxf", &offered);
     let align = notice_choice_status("도면.dxf", &CadNoticeKind::Align);
-    assert_eq!(
-        chosen,
-        "CAD 도면(DXF·DWG)은 아직 지도에 올리지 못합니다: 도면.dxf"
-    );
     assert_eq!(
         align,
         "이 도면이 지도에 없습니다. 도면을 다시 불러와 주세요."
     );
-    assert!(!chosen.contains("올렸습니다") && !align.contains("올렸습니다"));
-    assert!(!chosen.contains("추가됨") && !align.contains("추가됨"));
+    app.open_cad_crs_notice(&path);
     app.apply_cad_notice(&offered);
     assert!(app.modals.active.is_none());
-    assert_eq!(app.status_left_message(), chosen);
+    assert_eq!(app.status_left_message(), "파일을 열지 못했습니다: 도면.dxf");
 }
 
 #[test]

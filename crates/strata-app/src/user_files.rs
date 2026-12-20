@@ -14,6 +14,13 @@ use strata_types::crs::CrsCode;
 use crate::app_state::{MainTab, StrataAppState};
 use crate::ref_vector::data::{LoadSpec, Look, PolygonFill};
 
+#[path = "user_dxf.rs"]
+pub(crate) mod dxf;
+#[path = "user_geojson.rs"]
+mod geojson;
+#[path = "user_gpkg.rs"]
+mod gpkg;
+
 /// The beginning of a user row's `layer_key` (`LayerOps::markSurveyLayer(layer, "user:%1")`, :2967).
 pub(crate) const USER_PREFIX: &str = "user:";
 /// The tables that make a GeoPackage a survey file (:2982-2993).
@@ -50,8 +57,8 @@ fn name_of(path: &Path) -> String {
 
 /// A layer put on the map: its title, and the words `addVectorFromPath` / `addRasterFromPath` leave on the status line.
 pub(crate) struct Added {
-    title: String,
-    words: String,
+    pub(super) title: String,
+    pub(crate) words: String,
 }
 
 /// Why a file did not go on the map.
@@ -63,7 +70,7 @@ pub(crate) enum Refused {
 }
 
 /// The look of a user layer: black outlines of 0.2 mm, no fill (`applySimpleVectorStyle`, :2969).
-fn user_look(kind: ShapeKind) -> Look {
+pub(super) fn user_look(kind: ShapeKind) -> Look {
     match kind {
         ShapeKind::Points => Look::Points { fill: [0, 0, 0, 255], stroke: [0, 0, 0, 255], size_mm: 2.0 },
         ShapeKind::Lines => Look::Lines { stroke: [0, 0, 0, 255], width_mm: 0.2 },
@@ -75,10 +82,6 @@ fn user_look(kind: ShapeKind) -> Look {
 /// has no box). A shapefile that names no CRS is taken to be in the work CRS (`openVectorLayer` :2618-2624).
 pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u64, Option<[f64; 4]>), Refused> {
     let encoding = strata_refmap::heritage::shapefile_encoding(path);
-    let title = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    if strata_engine::shapefile_holds_points(path, &encoding).map_err(|_| Refused::Unreadable)? {
-        return Err(Refused::NotYet(format!("「{title}」은(는) 점 레이어라 아직 지도에 올리지 못합니다.")));
-    }
     let facts = strata_engine::shapefile_facts(path, &encoding).map_err(|_| Refused::Unreadable)?;
     let epsg = facts.epsg.unwrap_or(work_epsg);
     // A CRS PROJ cannot carry into the work CRS would leave a row that draws nothing.
@@ -145,19 +148,21 @@ impl StrataAppState {
 
     /// `addVectorFromPath`: `Some` when a layer went on the map, `None` when the file is a survey and is opened.
     fn add_vector_from_path(&mut self, path: &Path) -> Result<Option<Added>, Refused> {
-        let name = name_of(path);
         match kind_of(path) {
             FileKind::Shapefile => self.add_user_shapefile(path).map(Some),
             FileKind::GeoPackage if is_survey_file(path) => {
                 self.request_open_survey(path.to_path_buf());
                 Ok(None)
             }
-            FileKind::GeoPackage => Err(Refused::NotYet(format!("GPKG 파일의 표는 아직 지도에 올리지 못합니다: {name}"))),
-            FileKind::GeoJson => Err(Refused::NotYet(format!("GeoJSON 파일은 아직 지도에 올리지 못합니다: {name}"))),
+            FileKind::GeoPackage => self.add_user_gpkg(path).map(Some),
+            FileKind::GeoJson => self.add_user_geojson(path).map(Some),
             FileKind::Cad => {
-                // `KaCadImportNotice.cpp:53-59`.
+                if dxf::is_dwg(path) {
+                    return Err(Refused::NotYet(dxf::DWG_REFUSED.to_owned()));
+                }
+                let added = self.add_user_dxf(path, dxf::DxfCrsChoice::Auto)?;
                 self.open_cad_crs_notice(path);
-                Err(Refused::NotYet(format!("CAD 도면(DXF·DWG)은 아직 지도에 올리지 못합니다: {name}")))
+                Ok(Some(added))
             }
             FileKind::Picture => match self.add_raster_from_path(path) {
                 Some((title, words)) => Ok(Some(Added { title, words })),

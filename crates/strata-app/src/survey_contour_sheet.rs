@@ -10,13 +10,15 @@ use std::path::Path;
 mod job;
 #[path = "survey_contour_parse.rs"]
 mod parse;
+#[path = "survey_contour_xlsx.rs"]
+mod xlsx;
 
 use parse::{read_table, Elev};
 
 /// `SurveyPointReader.cpp:114`.
 const OPEN_FAIL: &str = "파일을 열지 못했습니다. 다른 프로그램이 파일을 열고 있는지 확인하세요.";
-/// 이 앱의 말. C++ opens these with GDAL; that reader is order W-29.
-const DEFERRED_BINARY: &str = "엑셀은 아직 읽지 않습니다 (지시 W-29).";
+/// Legacy binary `.xls` cannot be read without a BIFF parser; guide the user clearly.
+const LEGACY_XLS: &str = "구형 엑셀(.xls) 파일은 직접 읽지 못합니다. 엑셀에서 .xlsx 또는 .csv로 다시 저장해 불러오세요.";
 
 #[derive(Debug, Clone)]
 struct Sheet {
@@ -91,12 +93,14 @@ fn read_sheet(path: &Path) -> Sheet {
     if ext.eq_ignore_ascii_case("dxf") {
         return dxf_sheet(path);
     }
-    // gdal-src 0.3.0 build.rs never turns on the XLSX driver (it needs expat and is not a cargo feature).
-    if ext.eq_ignore_ascii_case("xlsx") || ext.eq_ignore_ascii_case("xls") {
+    if ext.eq_ignore_ascii_case("xls") {
         return Sheet {
-            fatal: Some(DEFERRED_BINARY.to_owned()),
+            fatal: Some(LEGACY_XLS.to_owned()),
             points: Vec::new(),
         };
+    }
+    if ext.eq_ignore_ascii_case("xlsx") {
+        return xlsx::read_xlsx_sheet(&bytes);
     }
     match read_table(&bytes) {
         Ok(points) => Sheet {

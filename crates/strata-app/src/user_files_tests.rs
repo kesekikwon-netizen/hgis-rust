@@ -114,32 +114,34 @@ fn a_picked_shapefile_without_a_crs_is_read_in_the_work_crs() {
     assert_eq!(app.status_left_message(), "지도를 올렸습니다: 도면선");
 }
 
-/// What is not carried over yet is refused in words and adds nothing: a shapefile of points, the tables of a
-/// GeoPackage that is no survey, GeoJSON and CAD drawings; a picture GDAL cannot open adds nothing either. A
-/// broken shapefile picked with 「벡터·도면 불러오기」 says the C++ 「파일을 열지 못했습니다」 (`:2603`).
+/// A shapefile of points dropped on the window loads onto the map using `Look::Points`
+/// (`user_files.rs:68`).
+#[test]
+fn a_dropped_point_shapefile_goes_on_the_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = survey(dir.path());
+    let points = shapefile(dir.path(), "유물점", OGRwkbGeometryType::wkbPoint, Some(5187), IN_5187, 2);
+    app.drop_paths(&[points]);
+    let row = app.left_layers.entries.iter().find(|e| e.layer_key == "user:유물점").expect("point row");
+    assert_eq!((row.label_ko.as_str(), row.group, row.read_only), ("유물점", LegendGroup::SurveyData, true));
+    let spec = app.ref_vectors.spec_of("user:유물점").unwrap();
+    assert_eq!(spec.look, Look::Points { fill: [0, 0, 0, 255], stroke: [0, 0, 0, 255], size_mm: 2.0 });
+    let (items, bbox) = drawn(&app, "user:유물점");
+    assert_eq!(items, 2);
+    assert!(near(bbox[0], IN_5187[0], 0.01) && near(bbox[2], IN_5187[0] + 200.0, 0.01), "{bbox:?}");
+    assert_eq!(app.status_left_message(), "레이어 1개 추가됨 (파일→지도)");
+}
+
+/// Invalid files or unsupported `.dwg` are refused cleanly without adding rows.
 #[test]
 fn files_not_carried_over_yet_are_refused_in_words() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = survey(dir.path());
     let rows = app.left_layers.entries.len();
-    let points = shapefile(dir.path(), "유물점", OGRwkbGeometryType::wkbPoint, Some(5187), IN_5187, 2);
-    app.drop_paths(&[points]);
-    assert_eq!(app.status_left_message(), "「유물점」은(는) 점 레이어라 아직 지도에 올리지 못합니다.");
-    let other = dir.path().join("참고.gpkg");
-    let mut gpkg = DriverManager::get_driver_by_name("GPKG").unwrap().create_vector_only(&other).unwrap();
-    gpkg.create_layer(LayerOptions { name: "도로", srs: Some(&SpatialRef::from_epsg(5187).unwrap()), ty: OGRwkbGeometryType::wkbLineString, options: None }).unwrap();
-    drop(gpkg);
-    app.drop_paths(&[other]);
-    assert_eq!(app.status_left_message(), "GPKG 파일의 표는 아직 지도에 올리지 못합니다: 참고.gpkg");
-    for (name, words) in [
-        ("a.geojson", "GeoJSON 파일은 아직 지도에 올리지 못합니다: a.geojson"),
-        ("b.dxf", "CAD 도면(DXF·DWG)은 아직 지도에 올리지 못합니다: b.dxf"),
-    ] {
-        let path = dir.path().join(name);
-        std::fs::write(&path, b"x").unwrap();
-        app.drop_paths(&[path]);
-        assert_eq!(app.status_left_message(), words);
-    }
+    let dwg = dir.path().join("plan.dwg");
+    std::fs::write(&dwg, b"AC1027").unwrap();
+    app.drop_paths(&[dwg]);
+    assert!(app.status_left_message().contains("DWG") && app.status_left_message().contains("DXF"));
     let broken_picture = dir.path().join("c.tif");
     std::fs::write(&broken_picture, b"x").unwrap();
     app.drop_paths(&[broken_picture]);
