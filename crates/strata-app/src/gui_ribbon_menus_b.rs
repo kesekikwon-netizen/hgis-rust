@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
+use crate::gui_theme_fonts::ui_colors;
 
 #[path = "more_menu_basemaps.rs"]
 mod basemaps;
@@ -52,13 +53,19 @@ impl StrataAppState {
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
+                .frame(
+                    ui_colors::active_window_frame(&ctx.style())
+                        .fill(ui_colors::surface())
+                        .corner_radius(ui_colors::RADIUS_CTRL)
+                        .inner_margin(egui::Margin::symmetric(8, 8)),
+                )
                 .show(ctx, |ui| {
                     ui.set_min_width(236.0);
                     ui.label(
                         egui::RichText::new("불러오기·배경")
-                            .size(11.0)
+                            .size(ui_colors::TYPE_CAPTION)
                             .strong()
-                            .color(Color32::from_rgb(110, 108, 102)),
+                            .color(ui_colors::ink_muted()),
                     );
                     for row in [
                         more_row("벡터·도면 불러오기"),
@@ -77,9 +84,9 @@ impl StrataAppState {
                     ui.separator();
                     ui.label(
                         egui::RichText::new("화면")
-                            .size(11.0)
+                            .size(ui_colors::TYPE_CAPTION)
                             .strong()
-                            .color(Color32::from_rgb(110, 108, 102)),
+                            .color(ui_colors::ink_muted()),
                     );
                     for row in [
                         more_row("파일함 보이기/숨기기"),
@@ -91,7 +98,7 @@ impl StrataAppState {
                             label: "왼쪽 패널 접기/펴기",
                             tip: Some(TIP_LEFT_PANEL),
                         },
-                        more_row("화면 보기 (고대비·큰 글씨·테마)…"),
+                        more_row("화면·소리 설정 (큰 글씨·효과음)…"),
                     ] {
                         if paint_more_row(ui, &row) {
                             picked = Some(row.label);
@@ -100,9 +107,9 @@ impl StrataAppState {
                     ui.separator();
                     ui.label(
                         egui::RichText::new("계정과 키 · 상태와 정보")
-                            .size(11.0)
+                            .size(ui_colors::TYPE_CAPTION)
                             .strong()
-                            .color(Color32::from_rgb(110, 108, 102)),
+                            .color(ui_colors::ink_muted()),
                     );
                     for row in [
                         more_row("API 키 입력 · 계정 설정…"),
@@ -171,7 +178,7 @@ impl StrataAppState {
             }
             "지도 넓게 보기" => self.toggle_map_focus(),
             "왼쪽 패널 접기/펴기" => self.toggle_left_panel(),
-            "화면 보기 (고대비·큰 글씨·테마)…" => {
+            "화면·소리 설정 (큰 글씨·효과음)…" => {
                 self.theme_menu_open = !self.theme_menu_open;
             }
             "API 키 입력 · 계정 설정…" => {
@@ -194,11 +201,34 @@ impl StrataAppState {
 }
 
 fn paint_more_row(ui: &mut egui::Ui, row: &MoreRow) -> bool {
-    let button = egui::Button::new(egui::RichText::new(row.label).size(12.0))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
-        .min_size(Vec2::new(232.0, 22.0));
-    let response = ui.add(button);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(232.0, 22.0), egui::Sense::click());
+    let pressed = response.is_pointer_button_down_on();
+    let hovered = response.hovered();
+    let (fill, fg) = if pressed {
+        (ui_colors::gold_wash(), ui_colors::gold_bright())
+    } else if hovered {
+        (ui_colors::hover(), ui_colors::ink())
+    } else {
+        (Color32::TRANSPARENT, ui_colors::ink())
+    };
+    if fill != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, ui_colors::RADIUS_MARK, fill);
+    }
+    if pressed {
+        ui.painter().rect_stroke(
+            rect,
+            ui_colors::RADIUS_MARK,
+            Stroke::new(1.0, ui_colors::gold_bright()),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(
+        Pos2::new(rect.left() + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        row.label,
+        egui::FontId::proportional(ui_colors::TYPE_LABEL),
+        fg,
+    );
     let response = match row.tip {
         Some(tip) => response.on_hover_text(tip),
         None => response,

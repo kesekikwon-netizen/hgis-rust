@@ -5,6 +5,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon_icons::{cpp_icon_id, cpp_ribbon_tooltip, paint_ribbon_icon};
 
 /// C++ `BasemapDsm.h:21` `copernicusTitle()` = `지표모델(DSM) 30m · Copernicus`.
@@ -44,7 +45,7 @@ fn paint_floating_ribbon_icon(
     }
     let shadow_dy = if lifted { 2.0 } else { 1.2 };
     let lift_dy = if lifted { -1.2 } else { -0.3 };
-    let shadow = Color32::from_rgba_unmultiplied(32, 30, 26, if lifted { 42 } else { 28 });
+    let shadow = Color32::from_black_alpha(if lifted { 42 } else { 28 });
     paint_ribbon_icon(painter, rect.translate(Vec2::new(0.0, shadow_dy)), label, shadow);
     paint_ribbon_icon(painter, rect.translate(Vec2::new(0.0, lift_dy)), label, ink);
 }
@@ -73,112 +74,81 @@ impl StrataAppState {
         let is_hovered =
             resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_none_or(|pos| rect.contains(pos));
         let is_pressed = resp.is_pointer_button_down_on();
-        let lifted = (is_hovered || dark_active || warm_active || highlight_save) && !is_pressed;
+        let is_active = !muted && (highlight_save || dark_active || warm_active);
         let icon_rect = if is_pressed {
             icon_box.translate(Vec2::new(0.0, 0.8))
         } else {
             icon_box
         };
-        let paper = self.display_options.paper_look;
-        if highlight_save {
-            let strong_bg = if paper {
-                Color32::from_rgb(0xB5, 0x57, 0x3A)
+        // Ash-Gold ribbon chip state hierarchy (`Strata_잿빛_황금_단일테마_전환_계획서.md` §3, §4 THEME-2).
+        if muted {
+            paint_ribbon_icon(&p, icon_rect, label, ui_colors::ink_disabled());
+        } else if is_active {
+            let bg = if is_pressed {
+                ui_colors::gold_deep()
+            } else if is_hovered {
+                ui_colors::gold_hover()
             } else {
-                Color32::from_rgb(0x20, 0x6C, 0xB0)
+                ui_colors::gold_solid()
             };
-            p.rect_filled(icon_rect.translate(Vec2::new(0.0, 2.0)), corner, Color32::from_black_alpha(26));
-            p.rect_filled(icon_rect, corner, strong_bg);
-            paint_floating_ribbon_icon(&p, icon_rect, label, Color32::WHITE, lifted);
-            p.circle_filled(Pos2::new(icon_rect.right() - 5.5, icon_rect.top() + 5.5), 4.2, Color32::WHITE);
-            p.circle_filled(
-                Pos2::new(icon_rect.right() - 5.5, icon_rect.top() + 5.5),
-                2.8,
-                Color32::from_rgb(0xF2, 0xA3, 0x3A),
+            p.rect_filled(
+                icon_rect.translate(Vec2::new(0.0, if is_pressed { 0.8 } else { 2.0 })),
+                corner,
+                Color32::from_black_alpha(if is_pressed { 16 } else { 32 }),
             );
-        } else if dark_active {
-            let (on_bg, on_fg) = if paper {
-                (Color32::from_rgb(0x30, 0x30, 0x2E), Color32::from_rgb(0xFA, 0xF9, 0xF5))
-            } else {
-                (Color32::from_rgb(0xE0, 0xEC, 0xF8), Color32::from_rgb(0x10, 0x50, 0x88))
-            };
-            p.rect_filled(icon_rect.translate(Vec2::new(0.0, 2.0)), corner, Color32::from_black_alpha(28));
-            p.rect_filled(icon_rect, corner, on_bg);
-            if !paper {
-                p.rect_stroke(
-                    icon_rect,
-                    corner,
-                    Stroke::new(1.5, Color32::from_rgb(0x1A, 0x68, 0xB0)),
-                    egui::StrokeKind::Inside,
-                );
+            p.rect(
+                icon_rect,
+                corner,
+                bg,
+                Stroke::new(1.5, ui_colors::gold_bright()),
+                egui::StrokeKind::Inside,
+            );
+            // Flat dark ink (`gold_ink` #111114) on gold tile: WCAG AAA 8.44:1, never white.
+            paint_ribbon_icon(&p, icon_rect, label, ui_colors::gold_ink());
+            if highlight_save {
+                let dot_pos = Pos2::new(icon_rect.right() - 5.5, icon_rect.top() + 5.5);
+                p.circle_filled(dot_pos, 4.2, ui_colors::chrome());
+                p.circle_filled(dot_pos, 2.8, ui_colors::gold_bright());
             }
-            paint_floating_ribbon_icon(&p, icon_rect, label, on_fg, lifted);
+        } else if is_pressed {
+            p.rect_filled(
+                icon_rect.translate(Vec2::new(0.0, 0.8)),
+                corner,
+                Color32::from_black_alpha(16),
+            );
+            p.rect(
+                icon_rect,
+                corner,
+                ui_colors::gold_wash(),
+                Stroke::new(1.0, ui_colors::gold_bright()),
+                egui::StrokeKind::Inside,
+            );
+            paint_floating_ribbon_icon(&p, icon_rect, label, ui_colors::gold_bright(), false);
+        } else if is_hovered {
+            p.rect_filled(
+                icon_rect.translate(Vec2::new(0.0, 2.0)),
+                corner,
+                Color32::from_black_alpha(24),
+            );
+            p.rect(
+                icon_rect,
+                corner,
+                ui_colors::tile(),
+                Stroke::new(1.0, ui_colors::border_strong()),
+                egui::StrokeKind::Inside,
+            );
+            paint_floating_ribbon_icon(&p, icon_rect, label, ui_colors::ink(), true);
         } else {
-            // KaThemePaper.cpp:60-70 vs KaTheme.cpp:105-113
-            let stroke_col = if muted {
-                if paper {
-                    Color32::from_rgb(0x9E, 0x9D, 0x98)
-                } else {
-                    Color32::from_rgb(0x8F, 0x98, 0xA3)
-                }
-            } else if warm_active {
-                if paper {
-                    Color32::from_rgb(0x14, 0x14, 0x13)
-                } else {
-                    Color32::from_rgb(0x10, 0x50, 0x88)
-                }
-            } else if paper {
-                Color32::from_rgb(0x30, 0x30, 0x2E)
-            } else {
-                Color32::from_rgb(0x2B, 0x48, 0x58)
-            };
-            if warm_active || is_hovered || is_pressed {
-                let bg = if warm_active {
-                    if paper {
-                        Color32::from_rgb(0xE3, 0xDA, 0xCC)
-                    } else {
-                        Color32::from_rgb(0xE0, 0xEC, 0xF8)
-                    }
-                } else if is_pressed {
-                    if paper {
-                        Color32::from_rgb(0xE2, 0xDF, 0xD4)
-                    } else {
-                        Color32::from_rgb(0xCF, 0xDA, 0xE2)
-                    }
-                } else if paper {
-                    Color32::from_rgb(0xEE, 0xEC, 0xE3)
-                } else {
-                    Color32::from_rgb(0xDF, 0xE7, 0xEC)
-                };
-                let border_col = if warm_active {
-                    if paper {
-                        Color32::from_rgb(0xB0, 0xAE, 0xA5)
-                    } else {
-                        Color32::from_rgb(0x1A, 0x68, 0xB0)
-                    }
-                } else if paper {
-                    Color32::from_rgb(0xC8, 0xC5, 0xBA)
-                } else {
-                    Color32::from_rgb(0xA6, 0xB8, 0xC4)
-                };
-                let bw = if warm_active {
-                    (tile_side * 2.0 / 32.0).max(1.0)
-                } else {
-                    1.0
-                };
-                p.rect_filled(
-                    icon_rect.translate(Vec2::new(0.0, if is_pressed { 0.8 } else { 2.0 })),
-                    corner,
-                    Color32::from_black_alpha(if is_pressed { 12 } else { 20 }),
-                );
-                p.rect_filled(icon_rect, corner, bg);
-                p.rect_stroke(icon_rect, corner, Stroke::new(bw, border_col), egui::StrokeKind::Inside);
-            }
-            paint_floating_ribbon_icon(&p, icon_rect, label, stroke_col, lifted);
+            paint_floating_ribbon_icon(&p, icon_rect, label, ui_colors::glyph_idle(), false);
         }
         let txt_col = if muted {
-            Color32::from_rgb(0x9E, 0x9D, 0x98)
+            ui_colors::ink_disabled()
+        } else if is_active || is_pressed {
+            ui_colors::gold_bright()
+        } else if is_hovered {
+            ui_colors::ink()
         } else {
-            Color32::from_rgb(0x14, 0x14, 0x13)
+            ui_colors::glyph_idle()
         };
         p.text(
             Pos2::new(rect.center().x, rect.top() + tile_side + 15.0),

@@ -5,6 +5,11 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use super::ribbon_icons_map::cpp_icon_id;
 
+/// Paints a Lucide SVG glyph by its icon id (`ribbon_icon_svg_part1`/`part2`) inside `rect`.
+pub fn paint_lucide_icon(painter: &egui::Painter, rect: Rect, id: &str, ink: Color32) {
+    let _ = crate::svg_path_paint::paint_svg_icon(painter, rect, id, ink);
+}
+
 pub fn paint_ribbon_icon(painter: &egui::Painter, rect: Rect, label: &str, stroke_col: Color32) {
     // C++ KaIconsMockupEngine.cpp:68-69 — 타일(px) 안 글리프 상자는 px * (18.0 / 32.0) 정중앙 배치.
     if let Some(id) = cpp_icon_id(label) {

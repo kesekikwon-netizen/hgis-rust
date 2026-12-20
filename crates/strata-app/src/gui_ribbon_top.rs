@@ -3,11 +3,12 @@
 //! 원래 `render_cpp_top_bars` 한 함수(710줄)이던 것을 연속 구간으로 나눴다.
 //! 본문은 그대로이고, 구간끼리 넘기는 값은 `RibbonFrame` 하나로 모은다.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 
 use strata_canvas2d::map_tools::MapToolKind;
 
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ribbon::SubToolsMode;
 
 use super::gui_ribbon_consts::{
@@ -37,7 +38,7 @@ impl StrataAppState {
         // target/cpp-ref/src/app/KaBeginnerRibbon.cpp:255-282 measures captions before choosing a look.
         let captions_fit = UX_RIBBON_GROUPS.iter().enumerate().all(|(g, (_, items))| {
             items.iter().all(|label| {
-                let width = ui.painter().layout_no_wrap((*label).to_owned(), egui::FontId::proportional(12.5), Color32::BLACK).size().x;
+                let width = ui.painter().layout_no_wrap((*label).to_owned(), egui::FontId::proportional(12.5), ui_colors::ink()).size().x;
                 width <= ribbon_chip_base_width(g, label) * h_scale
             })
         });
@@ -50,7 +51,6 @@ impl StrataAppState {
         }
         let is_home = self.active_tab == MainTab::Home;
         let dirty_save = !is_home && self.is_dirty;
-        let [pr, pg, pb, _] = self.theme.chrome;
         ui.spacing_mut().item_spacing.y = 0.0;
 
         let scaled_tile = (39.0 * h_scale).clamp(28.0, 56.0);
@@ -60,10 +60,10 @@ impl StrataAppState {
         let (ribbon_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ribbon_h), egui::Sense::hover());
         {
             let rp = ui.painter_at(ribbon_rect);
-            rp.rect_filled(ribbon_rect, 0.0, Color32::from_rgb(pr, pg, pb));
+            rp.rect_filled(ribbon_rect, 0.0, ui_colors::chrome());
             rp.line_segment(
                 [Pos2::new(ribbon_rect.left(), ribbon_rect.bottom() - 1.0), Pos2::new(ribbon_rect.right(), ribbon_rect.bottom() - 1.0)],
-                Stroke::new(1.0, Color32::from_rgb(218, 215, 205)),
+                Stroke::new(1.0, ui_colors::border()),
             );
         }
 
@@ -119,14 +119,14 @@ impl StrataAppState {
             let g_rect = Rect::from_min_size(Pos2::new(gx, ribbon_rect.top() + 1.0), Vec2::new(gw, ribbon_h - 2.0));
             let gp = ui.painter_at(ribbon_rect);
             if g_idx > 0 {
-                gp.line_segment([Pos2::new(gx, g_rect.top() + 3.0), Pos2::new(gx, g_rect.bottom() - 3.0)], Stroke::new(1.0, Color32::from_rgb(218, 215, 205)));
+                gp.line_segment([Pos2::new(gx, g_rect.top() + 3.0), Pos2::new(gx, g_rect.bottom() - 3.0)], Stroke::new(1.0, ui_colors::border()));
             }
             gp.text(
                 Pos2::new(g_rect.left() + 6.0, g_rect.top() + 9.0),
                 egui::Align2::LEFT_CENTER,
                 *g_title,
                 egui::FontId::proportional(11.5),
-                Color32::from_rgb(94, 93, 89),
+                ui_colors::ink_muted(),
             );
             let mut bx = g_rect.left() + 2.0 * h_scale;
             for &label in items.iter() {
