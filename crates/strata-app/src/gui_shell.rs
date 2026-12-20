@@ -128,9 +128,6 @@ impl StrataAppState {
     }
 }
 
-#[path = "startup_notice.rs"]
-pub(crate) mod startup_notice;
-
 impl eframe::App for StrataAppState {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.drop_heritage_run();
@@ -142,9 +139,6 @@ impl eframe::App for StrataAppState {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.show_startup_notice(ctx) {
-            return;
-        }
         self.drive_topographic_download(frame, ctx.input(|i| i.time));
         self.drive_topographic_post(ctx);
         self.drive_reference_maps(ctx, ctx.input(|i| i.time));
@@ -282,3 +276,7 @@ mod more_menu_input_tests;
 #[cfg(test)]
 #[path = "drawing_context_input_tests.rs"]
 mod drawing_context_input_tests;
+
+#[cfg(test)]
+#[path = "startup_home_tests.rs"]
+mod startup_home_tests;
