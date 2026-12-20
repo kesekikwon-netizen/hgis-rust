@@ -39,11 +39,12 @@ fn rgba(c: [u8; 4]) -> Color32 {
     Color32::from_rgba_premultiplied(r, g, b, a)
 }
 
-/// Rebuilds paint layers only when CRS, label views, table metadata, or monotonic row revision changes (O(tables)).
+/// Rebuilds paint layers only when CRS, label rules, table metadata, or monotonic row revision changes (O(tables)).
 fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>) -> Cached {
     let mut h = DefaultHasher::new();
     work.auth_id().hash(&mut h);
-    views.hash(&mut h);
+    // Only `rule` affects baked label strings in `PaintLayer`; size/color/halo apply at paint time.
+    for (k, v) in views { if let Some(rule) = &v.rule { (k, rule).hash(&mut h); } }
     for t in tables {
         (&t.table, t.srs_id, &t.geometry_type, &t.columns, t.layer.features.revision()).hash(&mut h);
     }

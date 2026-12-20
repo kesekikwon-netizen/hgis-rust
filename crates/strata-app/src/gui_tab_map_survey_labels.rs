@@ -148,20 +148,29 @@ fn paint_labels_inner(
         Vec2::new(a.cos() * halo, a.sin() * halo)
     });
     let clip = p.clip_rect().expand(halo.max(0.0));
+    let mut visible: Vec<(usize, Pos2)> = Vec::new();
     for (idx, (d, c)) in draws.iter().zip(chosen).enumerate() {
         let Some(ci) = c else { continue };
         let Some(origin) = d.origins.get(*ci) else { continue };
-        let bounds = label_bounds(*origin, d.galley.rect.size(), d.angle);
-        if !clip.intersects(bounds) {
+        if !clip.intersects(label_bounds(*origin, d.galley.rect.size(), d.angle)) {
             continue;
         }
-        let pos = *origin - rotate(d.galley.rect.min.to_vec2(), d.angle);
-        let use_halo = draw_halos.and_then(|hs| hs.get(idx).copied()).unwrap_or(true);
-        if halo > 0.0 && use_halo {
+        visible.push((idx, *origin - rotate(d.galley.rect.min.to_vec2(), d.angle)));
+    }
+    // Two passes: paint every halo under every body ink shape so adjacent halos never clip ink.
+    if halo > 0.0 {
+        for &(idx, pos) in &visible {
+            if !draw_halos.and_then(|hs| hs.get(idx).copied()).unwrap_or(true) {
+                continue;
+            }
+            let d = &draws[idx];
             for off in offsets {
                 p.add(TextShape::new(pos + off, Arc::clone(&d.galley), halo_color).with_override_text_color(halo_color).with_angle(d.angle));
             }
         }
+    }
+    for &(idx, pos) in &visible {
+        let d = &draws[idx];
         p.add(TextShape::new(pos, Arc::clone(&d.galley), d.ink).with_override_text_color(d.ink).with_angle(d.angle));
     }
 }
