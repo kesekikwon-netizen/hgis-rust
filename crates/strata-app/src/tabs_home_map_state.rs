@@ -20,13 +20,6 @@ pub type PickCycle = (Vec<(String, i64)>, usize, [f32; 2]);
 #[derive(Debug, Clone)]
 pub struct HomeMapTabState {
     pub recent_filter: String,
-    // D8 KaLayerInformationPanel.cpp:25-190 '표시 설정' 상태
-    pub layer_display_settings_open: bool,
-    pub layer_label_field_idx: usize,
-    pub layer_label_with_area: bool,
-    pub layer_label_size_pt: i32,
-    pub layer_label_ink_idx: usize,
-    pub layer_label_buffer_halo: bool,
     /// 홈 「인터넷 확인」(KaHomeConnectionCard::checkInternet).
     pub(crate) internet: crate::home_connection_model::InternetCheck,
     pub files_open: bool,
@@ -128,12 +121,6 @@ impl Default for HomeMapTabState {
             .map_or([0.0, 0.0], |e| [(e[0] + e[2]) * 0.5, (e[1] + e[3]) * 0.5]);
         Self {
             recent_filter: String::new(),
-            layer_display_settings_open: false,
-            layer_label_field_idx: 0,
-            layer_label_with_area: false,
-            layer_label_size_pt: 9,
-            layer_label_ink_idx: 0,
-            layer_label_buffer_halo: true,
             internet: crate::home_connection_model::InternetCheck::NotChecked,
             files_open: true,
             layer_filter: String::new(),

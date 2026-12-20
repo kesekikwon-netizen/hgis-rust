@@ -27,7 +27,7 @@ use crate::survey_style::{
 };
 
 use super::gui_tab_map_geom::{s2w, w2s};
-use super::gui_tab_map_survey_labels::{label_bounds, paint_placed_labels, place_labels, rotate, LabelDraw, LabelReq};
+use super::gui_tab_map_survey_labels::{label_bounds, paint_placed_labels_with_halos, place_labels, rotate, LabelDraw, LabelReq};
 
 /// 지도 라벨 글꼴(맑은 고딕 굵게, `LabelOps.cpp:33-35`) — `gui_theme_fonts` 가 있으면 등록한다.
 pub(crate) const LABEL_FONT_FAMILY: &str = "map_label_bold";
@@ -140,14 +140,12 @@ fn longest_line(f: &PaintFeature) -> Option<&Vec<[f64; 2]>> {
 }
 
 /// 라벨 하나의 후보 자리와 그릴 글. 자리가 화면 밖이면 없다.
-fn label_for(ctx: &egui::Context, font: &FontId, rect: Rect, vp: &ViewportTransform, layer: &PaintLayer, f: &PaintFeature, zoom: f32) -> Option<(LabelReq, LabelDraw)> {
+fn label_for(ctx: &egui::Context, (font, ink): (&FontId, Color32), rect: Rect, vp: &ViewportTransform, layer: &PaintLayer, f: &PaintFeature, zoom: f32) -> Option<(LabelReq, LabelDraw)> {
     let (text, anchor) = (f.label.as_ref()?, f.anchor?);
     let a = w2s(rect, vp, anchor.xy);
     if !rect.contains(a) {
         return None;
     }
-    let [r, g, b] = label_ink(&layer.rule);
-    let ink = Color32::from_rgb(r, g, b);
     let galley = cached_label_galley(ctx, text, font, ink);
     let size = galley.rect.size();
     let (w, h) = (size.x, size.y);
@@ -232,7 +230,7 @@ impl StrataAppState {
         drop(perf_lbl_init);
         let (nw, se) = (s2w(rect, vp, rect.left_top()), s2w(rect, vp, rect.right_bottom()));
         let base_view_bbox = [nw[0].min(se[0]), nw[1].min(se[1]), nw[0].max(se[0]), nw[1].max(se[1])];
-        let (mut reqs, mut draws) = (Vec::new(), Vec::new());
+        let (mut reqs, mut draws, mut draw_halos) = (Vec::new(), Vec::new(), Vec::new());
         for i in order {
             let layer = &layers[i];
             let title = self.left_layers.entries.iter().find(|e| e.layer_key == layer.table).map_or(layer.title.as_str(), |e| e.label_ko.as_str());
@@ -262,27 +260,32 @@ impl StrataAppState {
                     paint_feature(p, rect, vp, &style, f, zoom, opacity);
                 }
             }
-            // 레이어마다 고른 글자 크기(setLabelFontSize), 없으면 8 pt.
+            // Per-layer size/color/halo from LabelView (`LabelOps.cpp:130-190`), defaulting to 8 pt, dark ink, white halo.
             if rs.is_label_visible(title) {
                 let _perf_lbl =
                     crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::Labels);
-                let size = rs.label_views.get(&layer.table).and_then(|v| v.size_tenths);
-                let font = size.map_or_else(|| font.clone(), |t| FontId::new(label_font_size_points(f32::from(t) / 10.0) * zoom, font.family.clone()));
+                let view = rs.label_views.get(&layer.table);
+                let size = view.and_then(|v| v.size_tenths);
+                let font = size.map_or_else(|| font.clone(), |t| FontId::new(label_font_size_points(f32::from(t.clamp(10, 720)) / 10.0) * zoom, font.family.clone()));
+                let [r, g, b] = view.and_then(|v| v.color_rgb).unwrap_or_else(|| label_ink(&layer.rule));
+                let ink = Color32::from_rgb(r, g, b);
+                let use_halo = view.and_then(|v| v.halo).unwrap_or(true);
                 for (req, draw) in layer
                     .features
                     .iter()
                     .filter(|f| f.anchor.is_some_and(|a| bbox_intersects([a.xy[0], a.xy[1], a.xy[0], a.xy[1]], base_view_bbox)))
-                    .filter_map(|f| label_for(ctx, &font, rect, vp, layer, f, zoom))
+                    .filter_map(|f| label_for(ctx, (&font, ink), rect, vp, layer, f, zoom))
                 {
                     reqs.push(req);
                     draws.push(draw);
+                    draw_halos.push(use_halo);
                 }
             }
         }
         let _perf_lbl_end =
             crate::perf_recorder::begin_part(crate::perf_recorder::PerfPart::Labels);
         let chosen = place_labels(&reqs);
-        paint_placed_labels(p, &draws, &chosen, mm_to_points(LABEL_HALO_MM) * zoom, rgba(LABEL_HALO_RGBA));
+        paint_placed_labels_with_halos(p, &draws, &chosen, &draw_halos, mm_to_points(LABEL_HALO_MM) * zoom, rgba(LABEL_HALO_RGBA));
     }
 }
 

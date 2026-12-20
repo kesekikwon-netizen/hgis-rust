@@ -100,10 +100,193 @@ pub fn ring_perimeter_m(ring: &[[f64; 2]]) -> f64 {
     p
 }
 
-/// 레이어 메뉴 「라벨·명칭 속성」이 바꾼 것(C++ 은 그 레이어의 라벨 설정·ka_hgis/label_font_size).
+/// `KaLayerInformationPanel.cpp:74` (`m_size->setRange(1., 72.); m_size->setDecimals(1);`).
+pub(crate) const MIN_LABEL_SIZE_PT: f64 = 1.0;
+pub(crate) const MAX_LABEL_SIZE_PT: f64 = 72.0;
+pub(crate) const MIN_LABEL_SIZE_TENTHS: u16 = 10;
+pub(crate) const MAX_LABEL_SIZE_TENTHS: u16 = 720;
+
+/// 레이어 메뉴 「라벨·명칭 속성」과 「표시 설정」이 바꾼 것
+/// (C++ `LabelOps.cpp` `ka_hgis/label_font_size`·`label_color`·`label_halo`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct LabelView {
     pub(crate) rule: Option<crate::survey_style::LabelRule>,
-    /// pt 의 10배(3–14 pt, 해시·비교가 되게).
+    /// Tenths of a point in `10..=720` (`1.0..=72.0` pt, exact for Eq/Hash).
     pub(crate) size_tenths: Option<u16>,
+    /// Optional per-layer label ink RGB (`LayerOps::setLabelColor`, `LabelOps.cpp:167-175`).
+    pub(crate) color_rgb: Option<[u8; 3]>,
+    /// Optional per-layer white halo toggle (`LayerOps::setLabelHalo`, `LabelOps.cpp:181-190`).
+    pub(crate) halo: Option<bool>,
+}
+
+impl LabelView {
+    /// Converts `pt` (`f64`) into clamped tenths `10..=720` (`1.0..=72.0` pt), rejecting non-finite or `<= 0`.
+    pub(crate) fn size_tenths_from_pt(pt: f64) -> Option<u16> {
+        if !pt.is_finite() || pt <= 0.0 {
+            return None;
+        }
+        let tenths = (pt.clamp(MIN_LABEL_SIZE_PT, MAX_LABEL_SIZE_PT) * 10.0).round() as u16;
+        Some(tenths.clamp(MIN_LABEL_SIZE_TENTHS, MAX_LABEL_SIZE_TENTHS))
+    }
+
+    /// Returns the stored label size in pt clamped to `1.0..=72.0`, or `default_pt` when unset.
+    pub(crate) fn size_pt(&self, default_pt: f64) -> f64 {
+        self.size_tenths.map_or(default_pt, |t| {
+            f64::from(t.clamp(MIN_LABEL_SIZE_TENTHS, MAX_LABEL_SIZE_TENTHS)) / 10.0
+        })
+    }
+
+    /// Updates `views[key].size_tenths` from `pt` (`1.0..=72.0`), returning `true` only when changed.
+    pub(crate) fn set_size_pt(views: &mut BTreeMap<String, Self>, key: &str, pt: f64, default_pt: f64) -> bool {
+        let Some(tenths) = Self::size_tenths_from_pt(pt) else { return false };
+        let cur = views.get(key).and_then(|v| v.size_tenths).or_else(|| Self::size_tenths_from_pt(default_pt));
+        if cur == Some(tenths) {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().size_tenths = Some(tenths);
+        true
+    }
+
+    /// Updates `views[key].color_rgb`, returning `true` only when changed from current or `default_rgb`.
+    pub(crate) fn set_color_rgb(views: &mut BTreeMap<String, Self>, key: &str, rgb: [u8; 3], default_rgb: [u8; 3]) -> bool {
+        if views.get(key).and_then(|v| v.color_rgb).unwrap_or(default_rgb) == rgb {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().color_rgb = Some(rgb);
+        true
+    }
+
+    /// Updates `views[key].halo`, returning `true` only when changed from current (default `true`).
+    pub(crate) fn set_halo(views: &mut BTreeMap<String, Self>, key: &str, on: bool) -> bool {
+        if views.get(key).and_then(|v| v.halo).unwrap_or(true) == on {
+            return false;
+        }
+        views.entry(key.to_owned()).or_default().halo = Some(on);
+        true
+    }
+}
+
+pub(crate) const UNSELECTED_LABEL_TITLE: &str = "도면을 선택하면 표시 설정이 나옵니다.";
+pub(crate) const HIDDEN_LABEL_REASON: &str = "도면 또는 상위 그룹이 꺼져 있습니다. 글자 설정은 기억합니다.";
+pub(crate) const REF_LABEL_TOGGLE_REASON: &str = "참조 지도의 글자 표시 여부는 도면에서 관리합니다.";
+pub(crate) const NO_LABEL_FIELD_REASON: &str = "표시할 이름이나 번호 항목이 없습니다.";
+
+/// Snapshot of the selected layer's `표시 설정` card (`KaLayerInformationPanel.cpp:133-190`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct LabelCardState {
+    pub(crate) key: Option<String>,
+    pub(crate) name: String,
+    pub(crate) title: String,
+    pub(crate) toggle_label: String,
+    pub(crate) toggle_checked: bool,
+    pub(crate) toggle_enabled: bool,
+    pub(crate) tristate: bool,
+    pub(crate) reason: String,
+    pub(crate) layer_visible: bool,
+    pub(crate) is_ref_vector: bool,
+    pub(crate) is_sheet_numbers: bool,
+    pub(crate) needs_field: bool,
+    pub(crate) field_editable: bool,
+    pub(crate) area_editable: bool,
+    pub(crate) show_area: bool,
+    pub(crate) styled: bool,
+    pub(crate) fields: Vec<String>,
+    pub(crate) active_field: String,
+    pub(crate) size_pt: f64,
+    pub(crate) color_rgb: [u8; 3],
+    pub(crate) halo: bool,
+}
+
+impl LabelCardState {
+    pub(crate) fn unselected(default_pt: f64) -> Self {
+        Self {
+            title: UNSELECTED_LABEL_TITLE.to_owned(),
+            toggle_label: "글자 표시".to_owned(),
+            size_pt: default_pt,
+            color_rgb: [31, 35, 40],
+            halo: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn for_sheet_numbers(key: String, name: String, vis: bool, checked: bool, default_pt: f64) -> Self {
+        Self {
+            key: Some(key),
+            title: format!("{name} · 표시 설정"),
+            name,
+            toggle_label: "번호 표시".to_owned(),
+            toggle_checked: checked,
+            toggle_enabled: vis,
+            reason: if vis { "번호만 켜고 끕니다. 도형은 유지됩니다." } else { HIDDEN_LABEL_REASON }.to_owned(),
+            layer_visible: vis,
+            is_sheet_numbers: true,
+            size_pt: default_pt,
+            color_rgb: [31, 35, 40],
+            halo: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn for_ref_label(
+        key: String,
+        name: String,
+        vis: bool,
+        caption: &str,
+        ll: &crate::ref_vector::data::LabelLook,
+    ) -> Self {
+        Self {
+            key: Some(key),
+            title: format!("{name} · 표시 설정"),
+            name,
+            toggle_label: format!("{caption} 표시"),
+            toggle_checked: true,
+            reason: if vis { REF_LABEL_TOGGLE_REASON } else { HIDDEN_LABEL_REASON }.to_owned(),
+            layer_visible: vis,
+            is_ref_vector: true,
+            styled: true,
+            fields: vec![ll.column.to_owned()],
+            active_field: ll.column.to_owned(),
+            size_pt: f64::from(ll.size_pt).clamp(MIN_LABEL_SIZE_PT, MAX_LABEL_SIZE_PT),
+            color_rgb: ll.ink,
+            halo: ll.halo_mm > 0.0 && ll.halo[3] > 0,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn from_menu_input(
+        key: String,
+        name: String,
+        vis: bool,
+        input: crate::layer_menu_model::LayerMenuInput,
+        view: Option<&LabelView>,
+        default_pt: f64,
+        default_rgb: [u8; 3],
+    ) -> Self {
+        let supported = input.label.supported;
+        let reason = if !vis {
+            HIDDEN_LABEL_REASON.to_owned()
+        } else if input.vector && input.label.needs_field && input.fields.is_empty() {
+            NO_LABEL_FIELD_REASON.to_owned()
+        } else if !input.label.reason.is_empty() {
+            input.label.reason
+        } else if supported {
+            format!("{}만 켜고 끕니다. 도형은 유지됩니다.", input.label.caption)
+        } else {
+            String::new()
+        };
+        Self {
+            key: Some(key), title: format!("{name} · 표시 설정"), name,
+            toggle_label: if supported { format!("{} 표시", input.label.caption) } else { "글자 표시".to_owned() },
+            toggle_checked: input.labels_visible, toggle_enabled: vis && supported, tristate: false,
+            reason, layer_visible: vis, is_ref_vector: false, is_sheet_numbers: false,
+            needs_field: input.label.needs_field,
+            field_editable: input.vector && input.label.field_editable && !input.fields.is_empty(),
+            area_editable: input.vector && input.label.area_editable,
+            show_area: input.show_area, styled: input.vector && input.has_labeling && supported,
+            fields: input.fields, active_field: input.label.field,
+            size_pt: view.map_or(input.label_size_pt, |v| v.size_pt(default_pt)).clamp(MIN_LABEL_SIZE_PT, MAX_LABEL_SIZE_PT),
+            color_rgb: view.and_then(|v| v.color_rgb).unwrap_or(default_rgb),
+            halo: view.and_then(|v| v.halo).unwrap_or(true),
+        }
+    }
 }
