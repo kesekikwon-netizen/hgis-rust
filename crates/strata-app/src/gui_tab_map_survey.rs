@@ -93,13 +93,13 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                 }
                 let stroke = Stroke::new(mm_to_points(s.stroke_width_mm), rgba(s.stroke));
                 for r in rings {
-                    let pts: Vec<Pos2> = r.iter().map(to).collect();
-                    let open = if pts.len() > 1 && pts.first() == pts.last() { &pts[..pts.len() - 1] } else { &pts[..] };
+                    let mut pts: Vec<Pos2> = r.iter().map(to).collect();
                     if s.dashed {
-                        let mut closed = open.to_vec();
-                        if let Some(first) = open.first() { closed.push(*first); }
-                        p.extend(Shape::dashed_line(&closed, stroke, stroke.width * 4.0, stroke.width * 2.0));
-                    } else { p.add(Shape::closed_line(open.to_vec(), stroke)); }
+                        if pts.len() > 1 && pts.first() != pts.last() {
+                            if let Some(&first) = pts.first() { pts.push(first); }
+                        }
+                        p.extend(Shape::dashed_line(&pts, stroke, stroke.width * 4.0, stroke.width * 2.0));
+                    } else { p.add(super::beveled_stroke::beveled_closed_line(&pts, stroke)); }
                 }
             }
             PaintPart::Line(l) => {

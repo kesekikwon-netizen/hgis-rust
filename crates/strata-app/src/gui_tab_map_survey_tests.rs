@@ -1,11 +1,13 @@
 //! PERF-04 tests: revision-based cache reuse/invalidation, viewport bbox culling, and shared local earcut.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use eframe::egui::{self, Pos2, RawInput, Rect, Shape, Vec2};
+use eframe::egui::{
+    self,
+    epaint::{Mesh, TessellationOptions, Tessellator},
+    Pos2, RawInput, Rect, Shape, Vec2,
+};
 use strata_canvas2d::viewport::ViewportTransform;
 use strata_storage::edit_buffer::LayerEditBuffer;
 use strata_storage::survey_gpkg_read::SurveyFileTable;
@@ -63,6 +65,21 @@ fn cached_layers_reuses_arc_until_revision_or_label_view_changes() {
     assert!(!Arc::ptr_eq(&after_undo, &after_view), "label_view change must invalidate cache");
 }
 
+fn is_beveled_closed_outline(shape: &Shape) -> bool {
+    match shape {
+        Shape::Path(path) => {
+            !path.closed && path.points.len() >= 5 && path.points.first() == path.points.last()
+        }
+        Shape::Vec(parts) => {
+            !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|part| matches!(part, Shape::Path(path) if !path.closed && path.points.len() >= 2))
+        }
+        _ => false,
+    }
+}
+
 #[test]
 fn viewport_bbox_culling_skips_offscreen_features_and_keeps_visible_ones() {
     let mut app = StrataAppState::new_startup();
@@ -83,12 +100,64 @@ fn viewport_bbox_culling_skips_offscreen_features_and_keeps_visible_ones() {
             app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0);
         });
     });
+    assert!(
+        !out.shapes.iter().any(|s| matches!(&s.shape, Shape::Path(path) if path.closed)),
+        "survey polygon outlines must not emit epaint closed_line shapes"
+    );
     let closed_paths = out
         .shapes
         .iter()
-        .filter(|s| matches!(&s.shape, Shape::Path(path) if path.closed))
+        .filter(|s| is_beveled_closed_outline(&s.shape))
         .count();
     assert_eq!(closed_paths, 1, "off-screen polygon must be culled before emitting shapes");
+}
+
+#[test]
+fn acute_survey_polygon_emits_open_beveled_outline_without_miter_spike() {
+    let mut app = StrataAppState::new_startup();
+    app.work_crs = WorkCrs::Epsg5186;
+    app.left_layers.ensure_domain_layer(DomainLayerKey::FeaturePoly);
+    // Tilted 180 deg backtracking corner in EPSG:5186 inside the viewport.
+    let acute = "POLYGON ((200000 500000, 200016 500016, 199968 499968, 200000 500050, 200000 500000))";
+    app.survey_tables.push(poly_table(&[(acute, "주거지")]));
+    app.home_map.real_survey.layer_visible.insert("유구(면)".to_owned(), true);
+    app.home_map.real_survey.label_visible.insert("유구(면)".to_owned(), false);
+
+    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+    let vp = ViewportTransform::new([200_000.0, 500_000.0], 1.0, [400.0, 300.0]);
+    let ctx = egui::Context::default();
+    let out = ctx.run(RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            app.paint_survey_tables_in(ctx, &ui.painter_at(rect), rect, &vp, 1.0);
+        });
+    });
+    assert!(
+        !out.shapes.iter().any(|s| matches!(&s.shape, Shape::Path(path) if path.closed)),
+        "acute survey polygon must not use epaint closed_line"
+    );
+    let outlines: Vec<Shape> = out
+        .shapes
+        .into_iter()
+        .map(|s| s.shape)
+        .filter(is_beveled_closed_outline)
+        .collect();
+    assert_eq!(outlines.len(), 1, "expected one beveled polygon outline");
+
+    let mut tess = Tessellator::new(1.0, TessellationOptions::default(), [1, 1], Vec::new());
+    let mut mesh = Mesh::default();
+    tess.tessellate_shape(outlines[0].clone(), &mut mesh);
+    assert!(!mesh.indices.is_empty());
+    // At 1 m/px around (200_000, 500_000) centered in 400x300, the 82x82 px polygon sits well inside rect.
+    let expected_bbox = Rect::from_points(&[
+        super::w2s(rect, &vp, [200_000.0, 500_000.0]),
+        super::w2s(rect, &vp, [200_016.0, 500_016.0]),
+        super::w2s(rect, &vp, [199_968.0, 499_968.0]),
+        super::w2s(rect, &vp, [200_000.0, 500_050.0]),
+    ])
+    .expand(6.0);
+    for v in &mesh.vertices {
+        assert!(v.pos.is_finite() && expected_bbox.contains(v.pos), "spiked vertex {:?}", v.pos);
+    }
 }
 
 #[test]
