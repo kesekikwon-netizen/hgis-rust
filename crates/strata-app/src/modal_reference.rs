@@ -162,10 +162,10 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
             ui.horizontal(|ui| {
                 if ui.button("다시 확인").clicked() {
                     refresh = true;
-                    app.home_map.draw_guide_message = Some(format!("자료 준비 상태 다시 확인 완료: {summary_txt}"));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("닫기").clicked() {
+                        *open = false;
                         app.modals.active = None;
                     }
                 });
@@ -173,7 +173,14 @@ pub(crate) fn render_reference_status(app: &mut StrataAppState, ctx: &egui::Cont
         });
 
     if refresh {
-        let _ = get_or_collect(app, true);
+        let fresh = get_or_collect(app, true);
+        let offline_cnt = fresh.iter().filter(|r| r.is_offline()).count();
+        let online_cnt = fresh.iter().filter(|r| r.is_online()).count();
+        let missing_cnt = fresh.len().saturating_sub(offline_cnt + online_cnt);
+        let summary_txt = format!(
+            "현장 사용 가능 {offline_cnt}개 · 인터넷 필요 {online_cnt}개 · 파일 없음 {missing_cnt}개"
+        );
+        app.home_map.draw_guide_message = Some(format!("자료 준비 상태 다시 확인 완료: {summary_txt}"));
     }
     if !*open {
         CACHE.with(|c| *c.borrow_mut() = None);

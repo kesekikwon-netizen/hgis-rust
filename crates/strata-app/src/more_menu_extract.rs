@@ -241,7 +241,7 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
     let Some(pending) = ui_state::get_extract() else {
         return;
     };
-    let mut action: Option<bool> = ctx.input(|i| i.key_pressed(egui::Key::Escape)).then_some(false);
+    let mut action: Option<bool> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(false);
     egui::Modal::new(egui::Id::new("ka_more_menu_extract_modal"))
         .backdrop_color(Color32::TRANSPARENT)
         .frame(egui::Frame::window(&ctx.style()))

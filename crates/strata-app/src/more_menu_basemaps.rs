@@ -38,7 +38,7 @@ pub(crate) fn render_google_notice(ctx: &egui::Context) {
     if !ui_state::google_notice_open() {
         return;
     }
-    let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     egui::Modal::new(egui::Id::new("ka_more_menu_google_position_notice"))
         .backdrop_color(Color32::TRANSPARENT)
         .frame(egui::Frame::window(&ctx.style()))

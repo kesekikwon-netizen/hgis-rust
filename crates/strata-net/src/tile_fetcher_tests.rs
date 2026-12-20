@@ -171,3 +171,12 @@ fn basemap_policy_blocks_query_param_spoofing_and_matches_cpp_labels() {
     assert!(!google_dec.allowed);
     assert!(google_dec.message.starts_with("Google 지도 타일은"), "{}", google_dec.message);
 }
+
+#[test]
+fn basemap_policy_handles_korean_utf8_strings_without_panic() {
+    assert_eq!(provider_for_url("경주.gpkg"), TileProvider::Other);
+    assert_eq!(referer_for_url("경주.gpkg"), None);
+    let korean_param = "지적도=1&url=https://api.vworld.kr/req/wmts/1.0.0/key/Base/1/2/3.png";
+    assert_eq!(provider_for_url(korean_param), TileProvider::VWorld);
+    assert_eq!(referer_for_url(korean_param), Some("https://localhost"));
+}

@@ -122,11 +122,7 @@ pub(crate) fn preview_control_csv_with_extent(
 ) -> ControlCsvPreview {
     let (points, skipped, first_warn) = parse_csv_rows(bytes);
     if points.is_empty() {
-        return ControlCsvPreview {
-            ok: false,
-            error: Some(first_warn.unwrap_or_else(|| "CSV에서 유효한 기준점 좌표를 찾지 못했습니다.".to_owned())),
-            ..ControlCsvPreview::default()
-        };
+        return ControlCsvPreview { ok: false, error: Some(first_warn.unwrap_or_else(|| "CSV에서 유효한 기준점 좌표를 찾지 못했습니다.".to_owned())), ..ControlCsvPreview::default() };
     }
     let work_epsg = CrsCode::from(work_crs).epsg_number();
     let korea_work = match Transformer::new(4326, work_epsg).and_then(|t| t.transform_box([124.5, 33.0, 132.0, 39.5])) {
@@ -200,9 +196,11 @@ pub(crate) fn import_control_points(
     if points.is_empty() {
         return Err("가져올 기준점이 없습니다.".to_owned());
     }
-    let target_epsg = app.survey_tables.iter().find(|t| t.table == "control_points")
-        .and_then(|t| u32::try_from(t.srs_id).ok())
-        .unwrap_or_else(|| CrsCode::from(app.work_crs).epsg_number());
+    let target_epsg = match app.survey_tables.iter().find(|t| t.table == "control_points") {
+        Some(t) => u32::try_from(t.srs_id).ok().filter(|&id| id > 0)
+            .ok_or_else(|| format!("지원하지 않는 좌표계 EPSG:{}", t.srs_id))?,
+        None => CrsCode::from(app.work_crs).epsg_number(),
+    };
     // Fail closed BEFORE touching layers or undo stacks.
     let _check = Transformer::new(target_epsg, target_epsg)
         .map_err(|e| format!("지원하지 않는 좌표계 EPSG:{target_epsg}: {}", e.0))?;
@@ -268,7 +266,7 @@ pub(crate) fn open_dialog(app: &mut StrataAppState) {
 
 pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
     let Some(preview) = ui_state::get_csv_gcp() else { return };
-    let mut choice: Option<Option<bool>> = ctx.input(|i| i.key_pressed(egui::Key::Escape)).then_some(None);
+    let mut choice: Option<Option<bool>> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(None);
     let heading = if preview.swap_suggested { "X·Y가 바뀐 것 같습니다.".to_owned() } else { format!("기준점 {}개를 읽었습니다.", preview.points.len()) };
     egui::Modal::new(egui::Id::new("ka_more_menu_csv_gcp_modal"))
         .backdrop_color(Color32::TRANSPARENT)

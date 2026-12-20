@@ -192,7 +192,7 @@ fn url_host(url_or_source: &str) -> String {
     let url = if lower_trim.starts_with("http://") || lower_trim.starts_with("https://") {
         trimmed.to_owned()
     } else if let Some(found) = trimmed.split('&').find_map(|part| {
-        (part.len() >= 4 && part[..4].eq_ignore_ascii_case("url=")).then(|| percent_decode(&part[4..]))
+        part.as_bytes().get(..4).is_some_and(|b| b.eq_ignore_ascii_case(b"url=")).then(|| percent_decode(&part[4..]))
     }) {
         found
     } else {

@@ -52,7 +52,7 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
         return;
     };
     let mut action: Option<bool> = ctx
-        .input(|i| i.key_pressed(egui::Key::Escape))
+        .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         .then_some(false);
     let mb = pending.total_bytes as f64 / (1024.0 * 1024.0);
     egui::Modal::new(egui::Id::new("ka_more_menu_hygiene_modal"))
