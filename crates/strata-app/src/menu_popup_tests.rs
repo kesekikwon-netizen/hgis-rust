@@ -94,7 +94,8 @@ fn context_menu_bounds_scrolls_to_the_real_last_action_on_a_small_screen() {
     h.save("context-menu-small-first");
     h.assert_panels_fit();
     h.click("레이어 불러오기 (SHP·DXF·GPKG)");
-    assert_eq!(h.selected, None, "disabled import action activated");
+    assert_eq!(h.selected, Some(MenuPick { id: "layer.import", value: String::new() }));
+    h.selected = None;
     let anchor = h.point_at("이름 바꾸기 (두 번 클릭)");
     let mut reached = false;
     for _ in 0..30 {
@@ -169,4 +170,22 @@ fn context_menu_bounds_long_field_stays_selectable_without_losing_its_value() {
     assert!(discovered, "the full truncated field cannot be discovered inside the app");
     h.click(&field);
     assert_eq!(h.selected, Some(MenuPick { id: "layer.labelFieldValue", value: field }));
+}
+
+#[test]
+fn context_menu_disabled_row_cannot_be_activated_on_click() {
+    // target/cpp-ref/src/app/MainWindowContextMenus.cpp:368: disabled QAction ignores clicks.
+    let row = MenuRow {
+        id: "layer.import",
+        text: "레이어 불러오기 (SHP·DXF·GPKG)".to_owned(),
+        enabled: false,
+        tooltip: "조사 파일 처리가 끝난 뒤 다시 실행하세요.".to_owned(),
+        checked: None,
+        value: String::new(),
+        submenu: None,
+    };
+    let mut h = Harness::new(vec![MenuEntry::Row(row)], [480, 320], Pos2::new(240.0, 160.0));
+    h.assert_panels_fit();
+    h.click("레이어 불러오기 (SHP·DXF·GPKG)");
+    assert_eq!(h.selected, None, "disabled menu row must not activate on click");
 }

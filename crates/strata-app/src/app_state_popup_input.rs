@@ -1,4 +1,4 @@
-//! App-managed popup input ownership, target/cpp-ref/src/app/MainWindowContextMenus.cpp:112-192 and KaRegionLocator.cpp:106-120.
+//! App-managed popup input ownership, target/cpp-ref/src/app/MainWindowContextMenus.cpp:112-192, KaFeatureSelectTool.cpp:395, and KaRegionLocator.cpp:106-120.
 use crate::app_state::StrataAppState;
 
 impl StrataAppState {
@@ -13,6 +13,7 @@ impl StrataAppState {
             || self.ribbon.old_map_menu_open
             || self.ribbon.more_menu_open
             || self.map_context_menu_open
+            || self.home_map.select_menu_open
             || self.layer_context_menu_open
             || self.ribbon.app_bar.region_popup_open
             || (self.ribbon.snap_assist_menu_open && self.draw_row_open())
