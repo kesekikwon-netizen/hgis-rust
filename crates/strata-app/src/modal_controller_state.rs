@@ -122,17 +122,6 @@ pub struct ModalDialogController {
     pub topo_cache_hits: usize,
     pub topo_warnings: Vec<String>,
     pub topo_scan_error: Option<String>,
-    // D4 KaTopographicBrowser ("수치지형도 내려받기") 상태
-    /// false = compact summary panel, true = expanded official details
-    pub topo_browser_detail: bool,
-    /// 0..=5 -> "도엽 확인" .. "지도에 올리기"
-    pub topo_browser_stage: usize,
-    pub topo_browser_login_id: String,
-    pub topo_browser_login_pw: String,
-    pub topo_browser_birth_date: String,
-    pub topo_browser_purpose: String,
-    pub topo_browser_auto_stopped: bool,
-    pub topo_browser_log: Vec<String>,
     /// Cached checklist evaluation for `ExportSubmitPackage` (`PERF-08`).
     pub(crate) checklist_cache: Option<crate::modal_export::ChecklistCache>,
     pub(crate) checklist_recheck_nonce: u64,
@@ -239,16 +228,6 @@ impl Default for ModalDialogController {
             topo_cache_hits: 0,
             topo_warnings: Vec::new(),
             topo_scan_error: None,
-            topo_browser_detail: false,
-            topo_browser_stage: 0,
-            topo_browser_login_id: String::new(),
-            topo_browser_login_pw: String::new(),
-            topo_browser_birth_date: String::new(),
-            topo_browser_purpose: "고고학 발굴조사 현장 도면 작성 및 지형 확인".to_owned(),
-            topo_browser_auto_stopped: false,
-            topo_browser_log: vec![
-                "도엽 확인 — 현재 조사 주변 1:25,000 DXF 도엽을 고릅니다.".to_owned(),
-            ],
             checklist_cache: None,
             checklist_recheck_nonce: 0,
             submit_result_banner: None,

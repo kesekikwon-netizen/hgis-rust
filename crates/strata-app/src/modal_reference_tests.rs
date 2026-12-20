@@ -77,7 +77,7 @@ fn reference_status_reads_real_file_metadata_and_topo_button_targets_import() {
     assert_eq!(
         topo.download_action,
         crate::modal_reference_data::ReferenceDownloadAction::Modal(ActiveModalDialog::TopographicImport),
-        "topo row must target TopographicImport, not legacy NgiiTopoDownload"
+        "topo row must target TopographicImport"
     );
     assert!(!topo.is_offline());
 

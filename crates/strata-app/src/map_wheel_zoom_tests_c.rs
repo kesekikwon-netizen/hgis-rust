@@ -175,8 +175,7 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
             a.ribbon.app_bar.selected_sido = "경상북도".to_owned();
             a.ribbon.app_bar.address_popup_open = true;
         }),
-        // 9 C++ non-modal ActiveModalDialog windows -> wheel zooms uncovered map
-        ("NgiiTopoDownload (non-modal)", Want::Zoom, |a| a.modals.active = Some(ActiveModalDialog::NgiiTopoDownload)),
+        // 8 C++ non-modal ActiveModalDialog windows -> wheel zooms uncovered map
         ("HeritageBrowser (non-modal)", Want::Zoom, |a| a.modals.active = Some(ActiveModalDialog::HeritageBrowser)),
         ("CadastralDownload (non-modal)", Want::Zoom, |a| a.modals.active = Some(ActiveModalDialog::CadastralDownload)),
         ("DemDownload (non-modal)", Want::Zoom, |a| a.modals.active = Some(ActiveModalDialog::DemDownload)),
