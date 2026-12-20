@@ -27,7 +27,7 @@ mod gui_tab_drawing_grid;
 #[path = "gui_tab_drawing_items.rs"]
 mod gui_tab_drawing_items;
 #[path = "gui_tab_drawing_legend.rs"]
-mod gui_tab_drawing_legend;
+pub(crate) mod gui_tab_drawing_legend;
 #[path = "gui_tab_drawing_legend_flow.rs"]
 mod gui_tab_drawing_legend_flow;
 #[path = "gui_tab_drawing_map_layers.rs"]
@@ -72,10 +72,20 @@ impl StrataAppState {
     pub(crate) fn render_drawing_tab_ui(&mut self, ui: &mut egui::Ui) {
         // Snapshot focus before the inspector's text fields see a press on the card (`KaLayerOpacityRail.cpp:18-28`).
         self.remember_drawing_opacity_focus(ui.ctx());
-        if ui.available_width()<1100.0 {
-            eframe::egui::TopBottomPanel::top("drawing_compact_layers").frame(eframe::egui::Frame::NONE).exact_height(36.0)
-                .show_inside(ui,|ui| self.paint_compact_layer_menu(ui,true));
-        } else { self.render_cpp_left_layer_panel(ui, true); }
+        if ui.available_width() < 1100.0 {
+            eframe::egui::TopBottomPanel::top("drawing_compact_layers")
+                .frame(eframe::egui::Frame::NONE)
+                .exact_height(36.0)
+                .show_inside(ui, |ui| {
+                    let _drawing_ctx =
+                        crate::gui_layer_panel::gui_layer_panel_row_spec::DrawingLayerContextGuard::enter();
+                    self.paint_compact_layer_menu(ui, true);
+                });
+        } else {
+            let _drawing_ctx =
+                crate::gui_layer_panel::gui_layer_panel_row_spec::DrawingLayerContextGuard::enter();
+            self.render_cpp_left_layer_panel(ui, true);
+        }
         self.paint_drawing_right_panel(ui);
         egui::CentralPanel::default().show_inside(ui, |ui| {
             self.paint_drawing_sheet(ui);

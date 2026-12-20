@@ -84,6 +84,9 @@ pub struct StrataAppState {
     pub(crate) printing: crate::dlg_drawing_print::print_state::PrintTabState,
     pub(crate) layer_sets: crate::gui_layer_panel::layer_sets::LayerSetState,
     pub active_tab: MainTab,
+    /// Previous `active_tab` observed by `gui_shell_tabs::reconcile_active_tab_transition`
+    /// (`target/cpp-ref/src/app/MainWindow.cpp:1080-1122`).
+    pub(crate) last_active_tab: MainTab,
     pub open_studio_tabs: Vec<MainTab>,
     pub scale_menu_open: bool,
     // D12 KaStatusBar.cpp:121-136,77-98 — 지도갱신 토글과 축척 직접 입력칸

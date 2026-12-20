@@ -29,6 +29,7 @@ impl StrataAppState {
             printing: crate::dlg_drawing_print::print_state::PrintTabState::default(),
             layer_sets: crate::gui_layer_panel::layer_sets::LayerSetState::default(),
             active_tab: MainTab::Home,
+            last_active_tab: MainTab::Home,
             open_studio_tabs: Vec::new(),
             scale_menu_open: false,
             map_rendering_enabled: true,
@@ -137,14 +138,14 @@ impl StrataAppState {
         if matches!(tab, MainTab::Drawing | MainTab::Print | MainTab::Terrain3d) && !self.open_studio_tabs.contains(&tab) {
             self.open_studio_tabs.push(tab);
         }
-        self.active_tab = tab;
+        self.switch_active_tab(tab);
     }
 
     /// C++ `MainWindowChrome::closeViewTab` 스튜디오 탭 `×` 닫기 및 메인 지도 복귀 1:1
     pub fn close_studio_tab(&mut self, tab: MainTab) {
         self.open_studio_tabs.retain(|&t| t != tab);
         if self.active_tab == tab {
-            self.active_tab = MainTab::Map;
+            self.switch_active_tab(MainTab::Map);
         }
     }
 
@@ -163,7 +164,7 @@ impl StrataAppState {
 
     pub fn trigger_map_ribbon_tool(&mut self, tool: MapToolKind) {
         if KaBeginnerRibbon::is_map_only_tool(tool) && self.active_tab != MainTab::Map {
-            self.active_tab = MainTab::Map;
+            self.switch_active_tab(MainTab::Map);
         }
         self.active_tool = tool;
         self.home_map.update_guide_for_tool(tool);

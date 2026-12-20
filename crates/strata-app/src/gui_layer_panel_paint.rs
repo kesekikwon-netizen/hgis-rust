@@ -143,3 +143,14 @@ fn paint_framed_domain_swatch(p: &egui::Painter, center: Pos2, kind: SwatchKind)
     }
     p.rect_stroke(frame, 0.0, Stroke::new(FRAME_W, UX_LEGEND_SWATCH_FRAME), egui::StrokeKind::Inside);
 }
+
+/// Theme-aware muted caption ink for `offContext` or hidden rows in the left layer panel
+/// (`target/cpp-ref/src/app/KaLayerInformation.cpp:47-55`, `MainWindow.cpp:1095-1105`).
+#[must_use]
+pub(crate) fn off_context_caption_ink(base: Color32, off_context: bool) -> Color32 {
+    if off_context {
+        crate::gui_theme_fonts::ui_colors::ink_muted()
+    } else {
+        base
+    }
+}
