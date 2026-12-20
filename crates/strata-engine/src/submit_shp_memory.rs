@@ -4,6 +4,7 @@
 //! inputs match the 2D shapefile layer type deterministically. All DTOs are `Send + 'static`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use gdal::spatial_ref::{AxisMappingStrategy, SpatialRef};
 use gdal::vector::{geometry_type_flatten, Geometry, OGRwkbGeometryType};
@@ -131,6 +132,20 @@ pub fn export_memory_layer_to_epsg5179_shp(
     out_shp: &Path,
     enc: SubmitEncoding,
 ) -> Result<(PathBuf, u64), EngineError> {
+    export_memory_layer_to_epsg5179_shp_cancellable(spec, out_shp, enc, None)
+}
+
+/// Cancel-aware variant of [`export_memory_layer_to_epsg5179_shp`]; checks `cancel` before
+/// staging and immediately before Phase 1 of sidecar replacement (`S3-EXP5179-FIX2` R2-P1-3).
+///
+/// # Errors
+/// Same as [`export_memory_layer_to_epsg5179_shp`], or cancelled before sidecar swap.
+pub fn export_memory_layer_to_epsg5179_shp_cancellable(
+    spec: &MemoryLayerExport,
+    out_shp: &Path,
+    enc: SubmitEncoding,
+    cancel: Option<&AtomicBool>,
+) -> Result<(PathBuf, u64), EngineError> {
     submit_shp_proj::ensure_submit_proj_db()?;
     let epsg = u32::try_from(spec.source_epsg).ok().filter(|&c| c > 0).ok_or_else(|| {
         EngineError(format!(
@@ -236,7 +251,7 @@ pub fn export_memory_layer_to_epsg5179_shp(
     }
 
     let table = Table { fields, rows, srs, geom_type };
-    write_table_atomic(&table, out_shp, enc)
+    write_table_atomic(&table, out_shp, enc, cancel)
 }
 
 #[cfg(test)]

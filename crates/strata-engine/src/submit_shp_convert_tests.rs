@@ -265,7 +265,7 @@ fn fix1_backup_preserved_aux_sidecars_path_key_reserved_names_and_custom_prj() {
     }
     for aux in ["qix", "shp.xml"] { std::fs::write(target.with_extension(aux), format!("aux-{aux}")).unwrap(); }
     let (err, preserve) = super::replace_sidecars_inner(
-        &staged_shp, &target, &backup,
+        &staged_shp, &target, &backup, None,
         |from, to| if to == target.with_extension("shx") { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "place fail")) } else { std::fs::rename(from, to) },
         |_bak, _orig| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "restore fail")),
     )

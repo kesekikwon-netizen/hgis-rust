@@ -45,6 +45,10 @@ impl StrataAppState {
         export5179_source::normalized_shp_encoding(path)
     }
 
+    pub(crate) fn target_conflicts_with_loaded_for_export(&self, raw_target: &std::path::Path) -> Option<&'static str> {
+        export5179::target_conflicts_with_loaded(self, raw_target)
+    }
+
     pub(crate) fn parse_buffer_key_for_menu(key: &str) -> Option<(u32, bool)> {
         export5179_source::parse_buffer_key(key)
     }
@@ -228,3 +232,7 @@ mod export5179_tests;
 #[cfg(test)]
 #[path = "layer_menu_export5179_tests_b.rs"]
 mod export5179_tests_b;
+
+#[cfg(test)]
+#[path = "layer_menu_export5179_tests_c.rs"]
+mod export5179_tests_c;

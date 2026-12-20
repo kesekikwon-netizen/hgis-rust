@@ -125,8 +125,10 @@ impl StrataAppState {
             return true;
         }
         if row.key.starts_with(USER_PREFIX) {
-            let Some(Ok((spec, _, _))) = file.map(|file| user_shapefile(&file, work_epsg)) else { return false };
+            let Some(path) = file else { return false };
+            let Ok((spec, _, _, has_epsg)) = user_shapefile(&path, work_epsg) else { return false };
             self.show_user_vector_layer(&row.key, &row.title, spec);
+            self.ref_vectors.set_raw_local(&row.key, !has_epsg && !strata_engine::shapefile_has_valid_srs(&path));
             return true;
         }
         if row.key == TOPO_KEY {

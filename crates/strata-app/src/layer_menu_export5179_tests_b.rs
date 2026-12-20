@@ -176,13 +176,13 @@ fn export5179_fix1_lock_saveas_ref_conflict_custom_prj_bom_and_submit_convert() 
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened_demo(dir.path(), "demo.gpkg");
 
-    // P0-3: Process-wide TargetLockGuard blocks concurrent lock on same path and releases on drop.
+    // P0-3 / R2-P1-1: Process-wide engine TargetLockGuard blocks concurrent lock on same path and releases on drop.
     let lock_p = dir.path().join("locked.shp");
     {
-        let _g = super::export5179::TargetLockGuard::acquire(&lock_p).expect("first lock");
-        assert!(super::export5179::TargetLockGuard::acquire(&lock_p).is_none(), "second lock must fail");
+        let _g = strata_engine::TargetLockGuard::acquire(&lock_p).expect("first lock");
+        assert!(strata_engine::TargetLockGuard::acquire(&lock_p).is_none(), "second lock must fail");
     }
-    assert!(super::export5179::TargetLockGuard::acquire(&lock_p).is_some(), "re-acquire after drop");
+    assert!(strata_engine::TargetLockGuard::acquire(&lock_p).is_some(), "re-acquire after drop");
 
     // P0-3: Save-As (`survey_path` / `project_title` change) must NOT clear an active export5179_job.
     let (_tx, rx) = std::sync::mpsc::channel();

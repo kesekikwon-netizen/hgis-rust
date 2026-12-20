@@ -65,7 +65,7 @@ pub(super) fn run_export_and_wait(app: &mut StrataAppState, key: &str, out: &Pat
     step(app);
 }
 
-fn find_export_row(app: &StrataAppState, key: &str) -> MenuRow {
+pub(super) fn find_export_row(app: &StrataAppState, key: &str) -> MenuRow {
     let input = app.layer_menu_input(key).unwrap_or_else(|| panic!("missing menu input for {key}"));
     layer_menu_entries(&input)
         .into_iter()

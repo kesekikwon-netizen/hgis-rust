@@ -236,3 +236,56 @@ fn fix1_flatten_2d_wkb_unknown_multipoint_shape_encoding_guard_and_case_fields()
     let out_ds = Dataset::open(&unk_out).unwrap();
     assert_eq!(out_ds.layer(0).unwrap().defn().geom_fields().next().unwrap().field_type(), OGRwkbGeometryType::wkbMultiPoint);
 }
+
+#[test]
+fn fix2_shared_target_lock_cancel_before_phase1_and_empty_backup_flag() {
+    let _guard = super::super::tests::gdal_lock();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mem = MemoryLayerExport {
+        title: "잠금시험".to_owned(),
+        source_epsg: 5187,
+        geom_type: MemoryGeomType::Point,
+        fields: vec![field("fid", MemoryFieldKind::Integer64)],
+        features: vec![MemoryFeature { wkt: "POINT(219800 360100)".to_owned(), values: vec![MemoryValue::Int(1)] }],
+    };
+
+    // R2-P1-1: Shared TargetLockGuard blocks concurrent writes to the same target across all export APIs.
+    let out = dir.path().join("shared_lock.shp");
+    std::fs::write(&out, b"KEEP").unwrap();
+    {
+        let _lock = crate::TargetLockGuard::acquire(&out).expect("acquire");
+        assert!(crate::TargetLockGuard::acquire(&out).is_none());
+        let err = export_memory_layer_to_epsg5179_shp(&mem, &out, SubmitEncoding::Utf8).expect_err("locked");
+        assert!(err.0.contains("진행 중"), "{err}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"KEEP");
+    }
+    assert_eq!(export_memory_layer_to_epsg5179_shp(&mem, &out, SubmitEncoding::Utf8).unwrap().1, 1);
+
+    // R2-P1-3: Cancel checked immediately before Phase 1 leaves existing sidecars completely untouched.
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let keep_shp = dir.path().join("cancel_keep.shp");
+    std::fs::write(&keep_shp, b"ORIG-CANCEL").unwrap();
+    let err = crate::export_memory_layer_to_epsg5179_shp_cancellable(&mem, &keep_shp, SubmitEncoding::Utf8, Some(&cancel))
+        .expect_err("cancelled");
+    assert!(err.0.contains("취소"), "{err}");
+    assert_eq!(std::fs::read(&keep_shp).unwrap(), b"ORIG-CANCEL");
+
+    // R2-P1-3 + R2-P2-1(a): Direct replace_sidecars_inner checks cancel before Phase 1, and does NOT
+    // set preserve_backup when backed_up is empty.
+    let stage = dir.path().join("st");
+    let backup = stage.join("backup");
+    std::fs::create_dir_all(&backup).unwrap();
+    let staged = stage.join("fresh.shp");
+    for ext in ["shp", "shx", "dbf", "prj", "cpg"] { std::fs::write(staged.with_extension(ext), ext).unwrap(); }
+    let fresh_target = dir.path().join("fresh.shp");
+    let (ce, cpres) = super::super::submit_shp_convert::replace_sidecars_inner(
+        &staged, &fresh_target, &backup, Some(&cancel), |a, b| std::fs::rename(a, b), |a, b| std::fs::rename(a, b),
+    ).expect_err("cancel before phase 1");
+    assert!(!cpres && ce.0.contains("취소") && !fresh_target.exists());
+    let (_, pres_empty) = super::super::submit_shp_convert::replace_sidecars_inner(
+        &staged, &fresh_target, &backup, None,
+        |from, to| if to == fresh_target.with_extension("shx") { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "fail")) } else { std::fs::rename(from, to) },
+        |_, _| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "unused")),
+    ).expect_err("fresh placement fail");
+    assert!(!pres_empty, "preserve_backup must be false when backed_up is empty");
+}

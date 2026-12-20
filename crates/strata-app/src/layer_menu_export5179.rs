@@ -3,17 +3,16 @@
 //! Save dialog runs on the UI thread; PROJ/GDAL reprojection and atomic 5-sidecar write run on a
 //! named background thread (`"export-5179"`), never mutating source files, `card_drafts`, or `is_dirty`.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui;
 use strata_engine::{
-    export_layer_to_epsg5179_shp, export_memory_layer_to_epsg5179_shp, normalized_path_key,
-    SubmitEncoding,
+    export_layer_to_epsg5179_shp_cancellable, export_memory_layer_to_epsg5179_shp_cancellable,
+    normalized_path_key, SubmitEncoding,
 };
 
 use crate::app_state::user_error::FieldError;
@@ -27,36 +26,7 @@ use super::ui_state::{with_ui_state, Export5179JobState, Export5179Outcome};
 
 const ALREADY_RUNNING: &str =
     "이미 EPSG:5179 SHP 내보내기를 실행하고 있습니다. 끝난 뒤 다시 시도하세요.";
-const TARGET_LOCKED: &str =
-    "같은 파일 경로로 이미 내보내기가 진행 중입니다. 끝난 뒤 다시 시도하세요.";
 const SHP_EXTS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
-
-static ACTIVE_TARGETS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-
-fn active_targets() -> &'static Mutex<HashSet<String>> {
-    ACTIVE_TARGETS.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-/// Process-wide RAII target-path guard so concurrent exports never interleave `replace_sidecars`.
-pub(crate) struct TargetLockGuard(String);
-
-impl TargetLockGuard {
-    pub(crate) fn acquire(target_shp: &Path) -> Option<Self> {
-        let key = normalized_path_key(target_shp);
-        let inserted = {
-            let mut guard = active_targets().lock().unwrap_or_else(PoisonError::into_inner);
-            guard.insert(key.clone())
-        };
-        if inserted { Some(Self(key)) } else { None }
-    }
-}
-
-impl Drop for TargetLockGuard {
-    fn drop(&mut self) {
-        let mut guard = active_targets().lock().unwrap_or_else(PoisonError::into_inner);
-        guard.remove(&self.0);
-    }
-}
 
 /// Ensures the egui UI wakes up when the worker exits (including on panic).
 struct RepaintOnDrop(Option<egui::Context>);
@@ -105,7 +75,10 @@ fn pick_export5179_target(app: &StrataAppState, layer_name: &str) -> Option<Path
         .save_file()
 }
 
-fn target_conflicts_with_loaded(app: &StrataAppState, raw_target: &Path, target_shp: &Path) -> Option<&'static str> {
+/// Refuses export targets (or any of their 5 shapefile sidecars) matching the open survey file or
+/// any currently loaded reference/user vector file (`S3-EXP5179-FIX2` R2-P1-1 shared guard).
+pub(crate) fn target_conflicts_with_loaded(app: &StrataAppState, raw_target: &Path) -> Option<&'static str> {
+    let target_shp = canonical_shp_target(raw_target);
     let mut keys = Vec::with_capacity(6);
     keys.push(normalized_path_key(raw_target));
     for ext in SHP_EXTS {
@@ -167,9 +140,7 @@ pub(crate) fn request_export5179(app: &mut StrataAppState, key: &str) -> bool {
     let Some(target) = pick_export5179_target(app, &layer_name) else {
         return false;
     };
-    let target_shp = canonical_shp_target(&target);
-
-    if let Some(conflict) = target_conflicts_with_loaded(app, &target, &target_shp) {
+    if let Some(conflict) = target_conflicts_with_loaded(app, &target) {
         report_export_failure(app, &layer_name, conflict);
         return false;
     }
@@ -183,11 +154,6 @@ pub(crate) fn request_export5179(app: &mut StrataAppState, key: &str) -> bool {
         }
     };
 
-    let Some(target_lock) = TargetLockGuard::acquire(&target_shp) else {
-        report_export_failure(app, &layer_name, TARGET_LOCKED);
-        return false;
-    };
-
     let wake_ctx = with_ui_state(app, |st| st.ctx_wake.clone());
     let worker_ctx = wake_ctx.clone();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -196,23 +162,31 @@ pub(crate) fn request_export5179(app: &mut StrataAppState, key: &str) -> bool {
     let worker_name = layer_name.clone();
     let worker_target = target.clone();
     let spawned = std::thread::Builder::new().name("export-5179".to_owned()).spawn(move || {
+        // Bind `_wake` first and rebind `tx` + args after it so even on panic unwind the sender
+        // closes and engine target lock releases BEFORE waking egui (R2-P2-2).
         let _wake = RepaintOnDrop(worker_ctx);
+        let (tx, source, worker_target, worker_name, cancel_worker) =
+            (tx, source, worker_target, worker_name, cancel_worker);
         if cancel_worker.load(Ordering::Relaxed) {
-            drop(target_lock);
             return;
         }
         let res = match source {
-            Export5179JobSource::Memory(spec) => {
-                export_memory_layer_to_epsg5179_shp(&spec, &worker_target, SubmitEncoding::Utf8)
-            }
-            Export5179JobSource::File { source, source_encoding } => export_layer_to_epsg5179_shp(
-                &source,
+            Export5179JobSource::Memory(spec) => export_memory_layer_to_epsg5179_shp_cancellable(
+                &spec,
                 &worker_target,
                 SubmitEncoding::Utf8,
-                source_encoding.as_deref(),
+                Some(&cancel_worker),
             ),
+            Export5179JobSource::File { source, source_encoding } => {
+                export_layer_to_epsg5179_shp_cancellable(
+                    &source,
+                    &worker_target,
+                    SubmitEncoding::Utf8,
+                    source_encoding.as_deref(),
+                    Some(&cancel_worker),
+                )
+            }
         };
-        drop(target_lock);
         let _ = tx.send(Export5179Outcome { layer_name: worker_name, result: res.map_err(|e| e.0) });
     });
     let handle = match spawned {

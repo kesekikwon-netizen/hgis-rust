@@ -2,11 +2,12 @@
 //! C++: `LayerOps::convertToShp5179` (`LayerOps.cpp:2440-2451`) and `reprojectVectorLayer` (`:117-152`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef};
 use gdal::vector::LayerAccess;
 
+use super::submit_shp_lock::{TargetLockGuard, TARGET_LOCKED_MSG};
 use super::submit_shp_proj;
 use super::submit_shp_read::{open_single_source, read_single_layer, Table};
 use super::submit_shp_write::write_table;
@@ -16,6 +17,11 @@ use crate::EngineError;
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 const SHP_EXTS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
 const AUX_EXTS: [&str; 7] = ["qix", "sbn", "sbx", "fbn", "fbx", "shp.xml", "qmd"];
+const CANCELLED_MSG: &str = "EPSG:5179 SHP 내보내기가 취소되었습니다.";
+
+fn cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+}
 
 struct StageDir {
     dir: PathBuf,
@@ -84,18 +90,12 @@ fn prepare_target(out_shp: &Path) -> Result<(PathBuf, PathBuf, String), EngineEr
         return Err(EngineError("저장할 파일 이름이 공백이나 마침표로 끝날 수 없습니다.".to_owned()));
     }
     let target = ensure_shp_path(out_shp);
-    let stem = target
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
+    let stem = target.file_stem().map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty() && !s.ends_with(' ') && !s.ends_with('.') && !s.chars().all(|c| c == '.'))
         .ok_or_else(|| EngineError("저장할 파일 이름이 올바르지 않습니다.".to_owned()))?;
-    if is_windows_reserved_name(&stem) {
-        return Err(EngineError(format!("Windows 예약 파일 이름({stem})은 사용할 수 없습니다.")));
-    }
+    if is_windows_reserved_name(&stem) { return Err(EngineError(format!("Windows 예약 파일 이름({stem})은 사용할 수 없습니다."))); }
     let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new(".")).to_path_buf();
-    if !parent.is_dir() {
-        return Err(EngineError(format!("저장할 폴더를 찾을 수 없습니다: {}", parent.display())));
-    }
+    if !parent.is_dir() { return Err(EngineError(format!("저장할 폴더를 찾을 수 없습니다: {}", parent.display()))); }
     Ok((target, parent, stem))
 }
 
@@ -127,19 +127,11 @@ fn same_source_or_sidecar(source: &Path, out_raw: &Path, target_shp: &Path) -> b
 /// Fail-closed CRS check (`ExportService.cpp:150`, AGENTS.md): rejects missing, empty-WKT, local,
 /// non-projected/non-geographic, `EPSG:<=0`, or non-transformable CRSs (never pass-through).
 pub(crate) fn validate_source_srs(srs: Option<&SpatialRef>, title: &str) -> Result<(), EngineError> {
-    let missing = || {
-        EngineError(format!(
-            "「{title}」 레이어에 좌표계가 없어 EPSG:5179로 바꿀 수 없습니다. 레이어 좌표계를 지정한 뒤 다시 시도하세요."
-        ))
-    };
+    let missing = || EngineError(format!("「{title}」 레이어에 좌표계가 없어 EPSG:5179로 바꿀 수 없습니다. 레이어 좌표계를 지정한 뒤 다시 시도하세요."));
     let Some(srs) = srs else { return Err(missing()) };
     let Ok(wkt) = srs.to_wkt() else { return Err(missing()) };
-    if wkt.trim().is_empty() || srs.is_local() || (!srs.is_projected() && !srs.is_geographic()) {
-        return Err(missing());
-    }
-    if srs.auth_name().as_deref().is_some_and(|a| a.eq_ignore_ascii_case("EPSG"))
-        && !matches!(srs.auth_code(), Ok(c) if c > 0)
-    {
+    if wkt.trim().is_empty() || srs.is_local() || (!srs.is_projected() && !srs.is_geographic()) { return Err(missing()); }
+    if srs.auth_name().as_deref().is_some_and(|a| a.eq_ignore_ascii_case("EPSG")) && !matches!(srs.auth_code(), Ok(c) if c > 0) {
         return Err(missing());
     }
     let mut src = srs.clone();
@@ -151,8 +143,7 @@ pub(crate) fn validate_source_srs(srs: Option<&SpatialRef>, title: &str) -> Resu
     Ok(())
 }
 
-/// Returns `true` when `path` carries a real geographic or projected SRS transformable to EPSG:5179
-/// (distinguishing valid non-KNOWN_EPSG ESRI `.prj` definitions from missing/empty/`LOCAL_CS` SRS).
+/// Returns `true` when `path` carries a real geographic or projected SRS transformable to EPSG:5179.
 pub fn shapefile_has_valid_srs(path: &Path) -> bool {
     if submit_shp_proj::ensure_submit_proj_db().is_err() { return false; }
     let Ok(ds) = open_single_source(path, None) else { return false };
@@ -160,14 +151,16 @@ pub fn shapefile_has_valid_srs(path: &Path) -> bool {
     validate_source_srs(layer.spatial_ref().as_ref(), "").is_ok()
 }
 
-/// Writes `table` to a staged EPSG:5179 shapefile, verifies EPSG:5179 + exact feature count, and
-/// atomically replaces all 5 sidecars (+ backs up/drops stale auxiliary sidecars) with rollback.
-pub(crate) fn write_table_atomic(table: &Table, out_shp: &Path, enc: SubmitEncoding) -> Result<(PathBuf, u64), EngineError> {
+/// Writes `table` to a staged EPSG:5179 shapefile under the shared target-path lock, verifies
+/// EPSG:5179 + exact count, checks `cancel` before Phase 1, and atomically replaces all sidecars.
+pub(crate) fn write_table_atomic(
+    table: &Table, out_shp: &Path, enc: SubmitEncoding, cancel: Option<&AtomicBool>,
+) -> Result<(PathBuf, u64), EngineError> {
     submit_shp_proj::ensure_submit_proj_db()?;
-    if table.rows.is_empty() {
-        return Err(EngineError("이 레이어에는 도형이 없습니다.".to_owned()));
-    }
+    if table.rows.is_empty() { return Err(EngineError("이 레이어에는 도형이 없습니다.".to_owned())); }
     let (target, parent, stem) = prepare_target(out_shp)?;
+    let _target_lock = TargetLockGuard::acquire(&target).ok_or_else(|| EngineError(TARGET_LOCKED_MSG.to_owned()))?;
+    if cancelled(cancel) { return Err(EngineError(CANCELLED_MSG.to_owned())); }
     let mut notes = Vec::new();
     let names = field_names(&stem, &table.fields, &mut notes);
     let mut stage = StageDir::create_in(&parent)?;
@@ -179,18 +172,12 @@ pub(crate) fn write_table_atomic(table: &Table, out_shp: &Path, enc: SubmitEncod
     let features = table.rows.len() as u64;
     verify_written(&staged_shp, features)?;
     for ext in SHP_EXTS {
-        if !staged_shp.with_extension(ext).is_file() {
-            return Err(EngineError(format!("{stem}.{ext} 파일이 생성되지 않았습니다.")));
-        }
+        if !staged_shp.with_extension(ext).is_file() { return Err(EngineError(format!("{stem}.{ext} 파일이 생성되지 않았습니다."))); }
     }
     let backup_dir = stage.dir.join("backup");
     std::fs::create_dir(&backup_dir).map_err(|e| EngineError(format!("백업 임시 폴더를 만들 수 없습니다: {e}")))?;
     if let Err((err, preserve)) = replace_sidecars_inner(
-        &staged_shp,
-        &target,
-        &backup_dir,
-        |from, to| std::fs::rename(from, to),
-        |from, to| std::fs::rename(from, to),
+        &staged_shp, &target, &backup_dir, cancel, |a, b| std::fs::rename(a, b), |a, b| std::fs::rename(a, b),
     ) {
         stage.preserve_backup = preserve;
         return Err(err);
@@ -198,26 +185,33 @@ pub(crate) fn write_table_atomic(table: &Table, out_shp: &Path, enc: SubmitEncod
     Ok((target, features))
 }
 
-/// Exports one file-backed vector layer to EPSG:5179 SHP via PROJ with explicit output encoding and
-/// optional source `.shp` encoding override (e.g. `Some("CP949")` when `.cpg` is absent).
-pub fn export_layer_to_epsg5179_shp(
-    source: &SubmitSource, out_shp: &Path, enc: SubmitEncoding, source_encoding: Option<&str>,
+/// Exports one file-backed vector layer to EPSG:5179 SHP via PROJ with explicit output encoding,
+/// optional source `.shp` encoding override, and optional cancellation checked before sidecar swap.
+pub fn export_layer_to_epsg5179_shp_cancellable(
+    source: &SubmitSource, out_shp: &Path, enc: SubmitEncoding, source_encoding: Option<&str>, cancel: Option<&AtomicBool>,
 ) -> Result<(PathBuf, u64), EngineError> {
     submit_shp_proj::ensure_submit_proj_db()?;
     let (target, _, _) = prepare_target(out_shp)?;
     if same_source_or_sidecar(&source.gpkg, out_shp, &target) {
         return Err(EngineError("원본 파일과 같은 경로에는 덮어쓸 수 없습니다. 다른 파일 이름을 선택하세요.".to_owned()));
     }
+    if cancelled(cancel) { return Err(EngineError(CANCELLED_MSG.to_owned())); }
     {
         let ds = open_single_source(&source.gpkg, source_encoding)?;
         let layer = if source.table.is_empty() { ds.layer(0)? } else { ds.layer_by_name(&source.table)? };
         validate_source_srs(layer.spatial_ref().as_ref(), &source.title)?;
-        if layer.feature_count() == 0 {
-            return Err(EngineError("이 레이어에는 도형이 없습니다.".to_owned()));
-        }
+        if layer.feature_count() == 0 { return Err(EngineError("이 레이어에는 도형이 없습니다.".to_owned())); }
     }
+    if cancelled(cancel) { return Err(EngineError(CANCELLED_MSG.to_owned())); }
     let table = read_single_layer(source, source_encoding).map_err(EngineError)?;
-    write_table_atomic(&table, &target, enc)
+    write_table_atomic(&table, &target, enc, cancel)
+}
+
+/// Exports one file-backed vector layer to EPSG:5179 SHP via PROJ without cancellation.
+pub fn export_layer_to_epsg5179_shp(
+    source: &SubmitSource, out_shp: &Path, enc: SubmitEncoding, source_encoding: Option<&str>,
+) -> Result<(PathBuf, u64), EngineError> {
+    export_layer_to_epsg5179_shp_cancellable(source, out_shp, enc, source_encoding, None)
 }
 
 /// Converts a single vector layer into an EPSG:5179 UTF-8 ESRI Shapefile using PROJ (`CoordTransform`).
@@ -225,28 +219,26 @@ pub fn convert_layer_to_shp_5179(source: &SubmitSource, out_shp: &Path) -> Resul
     export_layer_to_epsg5179_shp(source, out_shp, SubmitEncoding::Utf8, None)
 }
 
-fn rollback_sidecars<R>(placed: &[PathBuf], backed_up: &[(PathBuf, PathBuf)], mut restore: R) -> Result<(), Vec<String>>
-where
-    R: FnMut(&Path, &Path) -> std::io::Result<()>,
-{
-    let mut errs = Vec::new();
+fn rollback_sidecars<R: FnMut(&Path, &Path) -> std::io::Result<()>>(
+    placed: &[PathBuf], backed_up: &[(PathBuf, PathBuf)], mut restore: R,
+) -> Result<(), (Vec<String>, bool)> {
+    let (mut errs, mut restore_failed) = (Vec::new(), false);
     for dst in placed.iter().rev() {
         if let Err(e) = std::fs::remove_file(dst) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                errs.push(format!("임시 파일 {} 제거 실패: {e}", dst.display()));
-            }
+            if e.kind() != std::io::ErrorKind::NotFound { errs.push(format!("임시 파일 {} 제거 실패: {e}", dst.display())); }
         }
     }
     for (bak, orig) in backed_up.iter().rev() {
         if let Err(e) = restore(bak, orig) {
+            restore_failed = true;
             errs.push(format!("원본 {} 복구 실패: {e}", orig.display()));
         }
     }
-    if errs.is_empty() { Ok(()) } else { Err(errs) }
+    if errs.is_empty() { Ok(()) } else { Err((errs, !backed_up.is_empty() && restore_failed)) }
 }
 
 pub(crate) fn replace_sidecars_inner<F, R>(
-    staged_shp: &Path, target: &Path, backup_dir: &Path, mut move_file: F, restore_file: R,
+    staged_shp: &Path, target: &Path, backup_dir: &Path, cancel: Option<&AtomicBool>, mut move_file: F, restore_file: R,
 ) -> Result<(), (EngineError, bool)>
 where
     F: FnMut(&Path, &Path) -> std::io::Result<()>,
@@ -262,10 +254,13 @@ where
             Err(e) => return Err((EngineError(format!("기존 {} 상태를 확인할 수 없습니다: {e}", dst.display())), false)),
         }
     }
+    // Check cancellation immediately before mutating any target sidecar (never abort once Phase 1 starts).
+    if cancelled(cancel) { return Err((EngineError(CANCELLED_MSG.to_owned()), false)); }
     let (mut backed_up, mut placed): (Vec<(PathBuf, PathBuf)>, Vec<PathBuf>) = (Vec::new(), Vec::new());
     let fail = |msg: String, placed: &[PathBuf], backed_up: &[(PathBuf, PathBuf)], rf: R| match rollback_sidecars(placed, backed_up, rf) {
         Ok(()) => Err((EngineError(msg), false)),
-        Err(rb) => Err((EngineError(format!("{msg} (원본 복구도 실패했습니다: {}; 원본 백업 보존 위치: {})", rb.join("; "), backup_dir.display())), true)),
+        Err((rb, true)) => Err((EngineError(format!("{msg} (원본 복구도 실패했습니다: {}; 원본 백업 보존 위치: {})", rb.join("; "), backup_dir.display())), true)),
+        Err((rb, false)) => Err((EngineError(format!("{msg} (정리 실패: {})", rb.join("; "))), false)),
     };
     for (ext, dst) in existing {
         let bak = backup_dir.join(format!("bak.{ext}"));
@@ -289,8 +284,7 @@ pub(crate) fn replace_sidecars<F>(staged_shp: &Path, target: &Path, backup_dir: 
 where
     F: FnMut(&Path, &Path) -> std::io::Result<()>,
 {
-    replace_sidecars_inner(staged_shp, target, backup_dir, move_file, |from, to| std::fs::rename(from, to))
-        .map_err(|(e, _)| e)
+    replace_sidecars_inner(staged_shp, target, backup_dir, None, move_file, |a, b| std::fs::rename(a, b)).map_err(|(e, _)| e)
 }
 
 #[cfg(test)]

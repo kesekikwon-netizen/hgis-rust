@@ -6,7 +6,6 @@
 //! Here a layer is its legend row plus a file: it is read and drawn only while the row is in the legend and
 //! checked (owner 2026-11-15, docs/RUST_PLAN.md 2.9), off the UI thread, as one picture around the view.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -70,6 +69,9 @@ enum Shapes {
 struct Layer {
     key: String,
     spec: LoadSpec,
+    /// True when imported without a real georeferenced CRS (e.g. `NoCoordinates` DXF or `.shp` without valid `.prj`).
+    /// Lives on `Layer` so Delete + `release()` + Ctrl+Z undo preserves it, while replacing/removing the layer resets it.
+    raw_local: bool,
     shapes: Shapes,
     slots: [SlotCache; 2],
     /// Name-column text and the provider encoding it was read with (`setProviderEncoding`, LayerOps.cpp:480).
@@ -81,6 +83,7 @@ impl Layer {
         Self {
             key,
             spec,
+            raw_local: false,
             shapes: Shapes::Wanted,
             slots: [SlotCache::default(), SlotCache::default()],
             label_names: None,
@@ -91,9 +94,6 @@ impl Layer {
 /// The reference vector layers of the open survey.
 pub(crate) struct RefVectorLayers {
     layers: Vec<Layer>,
-    /// Keys imported without a real georeferenced CRS (e.g. `NoCoordinates` DXF or `.shp` without valid `.prj`),
-    /// paired with their `spec.file` so replacing a key with another file never inherits a stale flag.
-    raw_local_keys: BTreeMap<String, PathBuf>,
     runner: Runner,
     pictures_made: u32,
     labels: labels::Labels,
@@ -105,7 +105,7 @@ pub(crate) struct RefVectorLayers {
 impl Default for RefVectorLayers {
     fn default() -> Self {
         let runner: Runner = Arc::new(|work| drop(std::thread::spawn(work)));
-        Self { layers: Vec::new(), raw_local_keys: BTreeMap::new(), runner, pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: RefCachePolicy::default() }
+        Self { layers: Vec::new(), runner, pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: RefCachePolicy::default() }
     }
 }
 
@@ -118,8 +118,8 @@ impl std::fmt::Debug for RefVectorLayers {
 /// A copy of the app state knows which layers there are; shapes and pictures stay with the original.
 impl Clone for RefVectorLayers {
     fn clone(&self) -> Self {
-        let layers = self.layers.iter().map(|l| Layer::new(l.key.clone(), l.spec.clone())).collect();
-        Self { layers, raw_local_keys: self.raw_local_keys.clone(), runner: Arc::clone(&self.runner), pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: self.policy.clone() }
+        let layers = self.layers.iter().map(|l| { let mut c = Layer::new(l.key.clone(), l.spec.clone()); c.raw_local = l.raw_local; c }).collect();
+        Self { layers, runner: Arc::clone(&self.runner), pictures_made: 0, labels: labels::Labels::default(), map_box: None, policy: self.policy.clone() }
     }
 }
 
@@ -167,14 +167,12 @@ impl RefVectorLayers {
     pub(crate) fn file_of(&self, key: &str) -> Option<&Path> { self.layers.iter().find(|l| l.key == key).map(|l| l.spec.file.as_path()) }
     /// All file paths currently backed by loaded reference/user vector layers.
     pub(crate) fn file_paths(&self) -> Vec<PathBuf> { self.layers.iter().map(|l| l.spec.file.clone()).collect() }
-    /// Marks or clears `key` as raw-local (no real georeferenced CRS) bound to its current `spec.file`.
+    /// Marks or clears `key` as raw-local (no real georeferenced CRS) on its `Layer`.
     pub(crate) fn set_raw_local(&mut self, key: &str, raw: bool) {
-        self.raw_local_keys.retain(|k, _| self.layers.iter().any(|l| l.key == *k));
-        if raw { if let Some(p) = self.file_of(key).map(Path::to_path_buf) { self.raw_local_keys.insert(key.to_owned(), p); } }
-        else { self.raw_local_keys.remove(key); }
+        if let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) { layer.raw_local = raw; }
     }
-    /// Whether `key` was imported without a real georeferenced CRS (and still points to that same file).
-    pub(crate) fn is_raw_local(&self, key: &str) -> bool { self.raw_local_keys.get(key).is_some_and(|p| self.file_of(key) == Some(p.as_path())) }
+    /// Whether `key` was imported without a real georeferenced CRS.
+    pub(crate) fn is_raw_local(&self, key: &str) -> bool { self.layers.iter().any(|l| l.key == key && l.raw_local) }
     /// Loaded row count when the layer's vector shapes have finished reading (`None` if unloaded or elevation).
     pub(crate) fn loaded_row_count(&self, key: &str) -> Option<usize> {
         self.layers.iter().find(|l| l.key == key).and_then(|l| match &l.shapes { Shapes::Ready(d) => d.rows().map(|n| usize::try_from(n).unwrap_or(usize::MAX)), _ => None })
@@ -218,14 +216,15 @@ impl RefVectorLayers {
     /// Layers are kept in the work CRS: when the user changes it they are read again into the new one.
     fn follow_work_crs(&mut self, work_epsg: u32) {
         for layer in self.layers.iter_mut().filter(|l| l.spec.work_epsg != work_epsg) {
+            let raw_local = layer.raw_local;
             *layer = Layer::new(layer.key.clone(), LoadSpec { work_epsg, ..layer.spec.clone() });
+            layer.raw_local = raw_local;
         }
     }
 
     /// Drops memory for removed rows (`!rows`), cancels in-flight jobs for unchecked rows, and keeps
-    /// hidden textures within the LRU byte budget (PERF-10).
+    /// hidden textures within the LRU byte budget (PERF-10). `layer.raw_local` is preserved for Ctrl+Z undo.
     fn release(&mut self, rows: &[&str], shown: &[&str]) {
-        self.raw_local_keys.retain(|k, _| rows.contains(&k.as_str()));
         for layer in &mut self.layers {
             if !rows.contains(&layer.key.as_str()) {
                 layer.shapes = Shapes::Wanted;

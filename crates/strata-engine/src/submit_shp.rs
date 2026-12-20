@@ -11,6 +11,8 @@ use gdal::Dataset;
 
 #[path = "submit_shp_convert.rs"]
 mod submit_shp_convert;
+#[path = "submit_shp_lock.rs"]
+mod submit_shp_lock;
 #[path = "submit_shp_memory.rs"]
 mod submit_shp_memory;
 #[path = "submit_shp_proj.rs"]
@@ -26,12 +28,13 @@ use submit_shp_read::{merge_tables, read_table, Field};
 use submit_shp_write::write_table;
 
 pub use submit_shp_convert::{
-    convert_layer_to_shp_5179, export_layer_to_epsg5179_shp, normalized_path_key,
-    shapefile_has_valid_srs,
+    convert_layer_to_shp_5179, export_layer_to_epsg5179_shp,
+    export_layer_to_epsg5179_shp_cancellable, normalized_path_key, shapefile_has_valid_srs,
 };
+pub use submit_shp_lock::TargetLockGuard;
 pub use submit_shp_memory::{
-    export_memory_layer_to_epsg5179_shp, MemoryFeature, MemoryFieldDef, MemoryFieldKind,
-    MemoryGeomType, MemoryLayerExport, MemoryValue,
+    export_memory_layer_to_epsg5179_shp, export_memory_layer_to_epsg5179_shp_cancellable,
+    MemoryFeature, MemoryFieldDef, MemoryFieldKind, MemoryGeomType, MemoryLayerExport, MemoryValue,
 };
 pub use submit_shp_proj::install_submit_proj_db;
 

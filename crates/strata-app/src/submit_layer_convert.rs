@@ -136,6 +136,9 @@ impl StrataAppState {
         let Some(resolved) = self.resolve_convert_source() else {
             return Err(NO_SELECTED_LAYER.to_owned());
         };
+        if let Some(conflict) = self.target_conflicts_with_loaded_for_export(target) {
+            return Err(conflict.to_owned());
+        }
         let (held, source, source_encoding): (Option<HeldCopy>, SubmitSource, Option<String>) = match resolved {
             ConvertSource::SurveyTable { table, title } => {
                 let held = match (&self.survey_path, self.is_dirty) {
