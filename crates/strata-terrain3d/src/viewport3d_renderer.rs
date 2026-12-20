@@ -12,3 +12,7 @@ pub use crate::terrain3d_render::*;
 #[cfg(test)]
 #[path = "viewport3d_renderer_tests.rs"]
 mod viewport3d_renderer_tests;
+
+#[cfg(test)]
+#[path = "terrain3d_drape_tests.rs"]
+mod terrain3d_drape_tests;

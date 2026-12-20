@@ -1,54 +1,34 @@
-//! 지형 메시 삼각형 래스터화(원래 `render_terrain3d_rgba` 5단계).
-//!
-//! 함수 하나가 300줄을 넘어 이 단계를 그대로 옮겨 왔다.
+//! Terrain mesh triangle emission with strict NoData masking
+//! (`target/cpp-ref/src/core/Terrain3dService.cpp:197-207`).
 
-use crate::terrain3d_zbuf::rasterize_triangle_zbuf;
+use crate::terrain3d_dem::{TerrainDrapeTexture, TerrainMesh3D};
+use crate::terrain3d_zbuf::{rasterize_triangle_perspective, RasterTarget, ScreenVertex};
 
-/// 지형 상부 삼각형 메시를 Z-버퍼로 래스터화한다.
-///
-/// 원래 `render_terrain3d_rgba` 안 5단계를 그대로 옮긴 것이다.
-#[allow(clippy::too_many_arguments)]
+/// Rasterize all valid triangles of `mesh` into `target`, skipping any triangle
+/// that touches a NoData vertex or a vertex behind the camera near plane.
 pub(crate) fn rasterize_terrain_mesh(
-    buf: &mut [u8],
-    zbuf: &mut [f32],
-    w: usize,
-    h: usize,
-    proj_pts: &[[f32; 3]],
-    vert_cols: &[[u8; 4]],
-    cols: usize,
-    rows: usize,
+    target: &mut RasterTarget<'_>,
+    mesh: &TerrainMesh3D,
+    verts: &[Option<ScreenVertex>],
+    drape: Option<&TerrainDrapeTexture>,
 ) {
-    for r in 0..(rows - 1) {
-        for c in 0..(cols - 1) {
+    let cols = mesh.cols;
+    let rows = mesh.rows;
+    for r in 0..rows.saturating_sub(1) {
+        for c in 0..cols.saturating_sub(1) {
             let i0 = r * cols + c;
             let i1 = i0 + 1;
             let i2 = i0 + cols;
             let i3 = i2 + 1;
-
-            rasterize_triangle_zbuf(
-                buf,
-                zbuf,
-                w,
-                h,
-                proj_pts[i0],
-                proj_pts[i2],
-                proj_pts[i1],
-                vert_cols[i0],
-                vert_cols[i2],
-                vert_cols[i1],
-            );
-            rasterize_triangle_zbuf(
-                buf,
-                zbuf,
-                w,
-                h,
-                proj_pts[i1],
-                proj_pts[i2],
-                proj_pts[i3],
-                vert_cols[i1],
-                vert_cols[i2],
-                vert_cols[i3],
-            );
+            // Winding matches C++ Terrain3dService.cpp:204 (CCW viewed from +Z).
+            for [a, b, d] in [[i0, i2, i1], [i1, i2, i3]] {
+                if !mesh.valid[a] || !mesh.valid[b] || !mesh.valid[d] {
+                    continue;
+                }
+                if let (Some(va), Some(vb), Some(vd)) = (verts[a], verts[b], verts[d]) {
+                    rasterize_triangle_perspective(target, [va, vb, vd], drape);
+                }
+            }
         }
     }
 }
