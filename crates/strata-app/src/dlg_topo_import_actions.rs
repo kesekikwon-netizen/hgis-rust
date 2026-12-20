@@ -4,9 +4,11 @@
 //! (`KaTopographicImportDialog.cpp:307-321, 493-495, 524-537`). 원래 하단 블록을
 //! **그대로** 옮겼고, 단추 순서·문구·동작은 하나도 바꾸지 않았다.
 
-use eframe::egui::{self, Color32, Rect, Vec2};
+use eframe::egui::{self, Rect, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::primary_cta_button;
+use crate::gui_theme_fonts::ui_colors;
 
 /// 하단 단추 줄 + 진행률 막대 + 상태 문구.
 pub(crate) fn render_topo_import_actions(
@@ -55,14 +57,9 @@ ui.horizontal(|ui| {
             app.modals.active = None;
         }
         // KaTopographicImportDialog.cpp:493 — 올릴 항목이 없으면 누를 수 없다.
-        let add_btn = egui::Button::new(
-            egui::RichText::new("좌표계 확인 완료 · 지도에 추가")
-                .color(Color32::WHITE)
-                .strong()
-                .size(13.0),
+        let add_btn = primary_cta_button(
+            egui::RichText::new("좌표계 확인 완료 · 지도에 추가").size(13.0),
         )
-        .fill(Color32::from_rgb(181, 87, 58))
-        .corner_radius(6.0)
         .min_size(Vec2::new(210.0, 32.0));
         let busy = app.modals.topo_scan_running() || app.modals.topo_scan_async.import_job.running;
         let can_add = !rows.is_empty() && !busy;
@@ -78,7 +75,7 @@ ui.add_space(4.0);
 let (pbar_r, _) = ui
     .allocate_exact_size(Vec2::new(modal_w - 28.0, 14.0), egui::Sense::hover());
 let bp = ui.painter_at(pbar_r);
-bp.rect_filled(pbar_r, 3.0, Color32::from_rgb(232, 229, 220));
+bp.rect_filled(pbar_r, 3.0, ui_colors::tile());
 bp.rect_filled(
     Rect::from_min_size(
         pbar_r.min,
@@ -88,11 +85,11 @@ bp.rect_filled(
         ),
     ),
     3.0,
-    Color32::from_rgb(44, 43, 41),
+    ui_colors::gold_solid(),
 );
 ui.label(
     egui::RichText::new(&app.modals.topo_status_text)
         .size(11.0)
-        .color(Color32::from_rgb(55, 54, 50)),
+        .color(ui_colors::ink_muted()),
 );
 }

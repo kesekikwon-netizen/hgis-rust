@@ -2,9 +2,10 @@
 //!
 //! 분할 전에는 `render_active_modal_dialogs` 의 match arm 이었다.
 
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Color32, Pos2};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Pos2};
 
 
 pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
@@ -23,6 +24,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 20.0);
             ui.set_max_width(modal_w - 20.0);
@@ -32,7 +34,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                     "아래 동쪽·북쪽 값은 현재 조사 좌표계 기준 미터(m)입니다. (세계측지계 · GRS80 · 동부원점 (EPSG:5187))",
                 )
                 .size(11.5)
-                .color(Color32::from_rgb(0x47, 0x55, 0x69)),
+                .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
 
@@ -103,7 +105,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                     egui::RichText::new("측량 기준")
                         .size(11.5)
                         .strong()
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 ui.add(egui::Separator::default().horizontal());
             });
@@ -113,7 +115,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[0].label(
                     egui::RichText::new("측지기준계")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 cols[0].add(
                     egui::TextEdit::singleline(&mut app.modals.cp_datum)
@@ -122,7 +124,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[1].label(
                     egui::RichText::new("타원체")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 cols[1].add(
                     egui::TextEdit::singleline(&mut app.modals.cp_ellipsoid)
@@ -131,7 +133,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[2].label(
                     egui::RichText::new("투영")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 cols[2].add(
                     egui::TextEdit::singleline(&mut app.modals.cp_projection)
@@ -140,7 +142,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[3].label(
                     egui::RichText::new("원점")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 // target/cpp-ref/src/app/KaControlPointDialog.cpp:68,125 — cell fills column width
                 // (ComboBox::width(INFINITY) leaves NaN max_rect on frame 2 in egui debug builds).
@@ -172,7 +174,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                     egui::RichText::new("수신")
                         .size(11.5)
                         .strong()
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 ui.add(egui::Separator::default().horizontal());
             });
@@ -182,7 +184,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[0].label(
                     egui::RichText::new("정확도(m)")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 cols[0].add(
                     egui::TextEdit::singleline(&mut app.modals.cp_accuracy)
@@ -191,7 +193,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[1].label(
                     egui::RichText::new("PDOP")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 cols[1].add(
                     egui::TextEdit::singleline(&mut app.modals.cp_pdop)
@@ -200,7 +202,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                 cols[2].label(
                     egui::RichText::new("수신 상태")
                         .size(11.0)
-                        .color(Color32::from_rgb(95, 94, 88)),
+                        .color(ui_colors::ink_muted()),
                 );
                 let fix_w = cols[2].available_width();
                 egui::ComboBox::from_id_salt("ka_cp_fix_combo")
@@ -225,12 +227,7 @@ pub(crate) fn render_control_point(app: &mut StrataAppState, ctx: &egui::Context
                     if ui.button("취소").clicked() {
                         app.modals.active = None;
                     }
-                    let add_btn = egui::Button::new(
-                        egui::RichText::new("지도에 추가 (확인)")
-                            .color(Color32::WHITE)
-                            .strong(),
-                    )
-                    .fill(Color32::from_rgb(33, 33, 31));
+                    let add_btn = primary_cta_button(egui::RichText::new("지도에 추가 (확인)"));
                     if ui.add(add_btn).clicked() {
                         // MainWindowEditing.cpp:1398-1411 — 점ID·X·Y 가 없거나 숫자가 아니면 넣지 않는다(지어낸 값으로 채우지 않음).
                         let raw_x = app.modals.cp_x.trim().parse::<f64>().ok();

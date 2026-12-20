@@ -1,9 +1,11 @@
 //! Print tab actions, target/cpp-ref/src/app/KaPrintDialog.cpp:193-215, 447-460, 521-526, 592-620, 659.
 
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Stroke};
 
 use crate::app_state::user_error::FieldError;
 use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) {
     if let Some(words) = app.printing.job.words() {
@@ -18,13 +20,13 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
     if let Some(notice) = app.printing.saved_tiles_notice.clone() {
         let mut dismiss = false;
         egui::Frame::NONE
-            .fill(Color32::from_rgb(239, 236, 228))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(214, 209, 196)))
-            .corner_radius(6.0)
+            .fill(ui_colors::ok_bg())
+            .stroke(Stroke::new(1.0, ui_colors::ok()))
+            .corner_radius(ui_colors::RADIUS_CTRL)
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(notice).size(12.5).color(Color32::from_rgb(30, 30, 28)));
+                    ui.label(egui::RichText::new(notice).size(12.5).color(ui_colors::ink()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("확인").clicked() {
                             dismiss = true;
@@ -65,8 +67,7 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
             Err(_) => "인쇄".to_owned(),
         };
         let ready = request.is_ok() && !busy;
-        let button = egui::Button::new(egui::RichText::new(words).color(Color32::WHITE))
-            .fill(Color32::from_rgb(181, 87, 58))
+        let button = primary_cta_button(egui::RichText::new(words))
             .min_size(egui::vec2(132.0, 36.0));
         let response = ui.add_enabled(ready, button);
         if let Err(why) = &request {
@@ -78,7 +79,7 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
                 app.show_status_message(format!("인쇄하지 못했습니다 · {why}"));
             }
         }
-        if ui.add_sized([80.0, 36.0], egui::Button::new("닫기")).clicked() {
+        if ui.add_sized([80.0, 36.0], secondary_modal_button(egui::RichText::new("닫기"))).clicked() {
             app.close_studio_tab(MainTab::Print);
         }
     });

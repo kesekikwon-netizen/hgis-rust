@@ -4,9 +4,10 @@
 //! 원래 창 안의 앞부분을 **그대로** 옮겼고, 위젯 순서·수치·문구는 하나도 바꾸지 않았다.
 //! 뒤쪽 요약이 같은 `manual`/`kind` 를 쓰므로 이 함수가 둘을 돌려준다.
 
-use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use strata_geo::trench_grid::{TrenchShapeKind, TrenchStandardLength};
 
 pub(crate) const KIND_LABELS: [&str; 3] = [
@@ -75,7 +76,7 @@ let terrain_info = if aspect.valid {
 ui.label(
     egui::RichText::new(terrain_info)
         .size(11.5)
-        .color(Color32::from_rgb(95, 94, 88)),
+        .color(ui_colors::ink_muted()),
 );
 
 ui.horizontal(|ui| {
@@ -199,15 +200,15 @@ ui.horizontal(|ui| {
     cp.circle_stroke(
         cr.center(),
         9.0,
-        Stroke::new(1.2, Color32::from_rgb(120, 118, 110)),
+        Stroke::new(1.2, ui_colors::border_hover()),
     );
     let rad = (eff_az as f32).to_radians();
     let tip = Pos2::new(
         cr.center().x + rad.sin() * 8.0,
         cr.center().y - rad.cos() * 8.0,
     );
-    cp.line_segment([cr.center(), tip], Stroke::new(1.8, Color32::BLACK));
-    cp.circle_filled(cr.center(), 2.0, Color32::BLACK);
+    cp.line_segment([cr.center(), tip], Stroke::new(1.8, ui_colors::gold_bright()));
+    cp.circle_filled(cr.center(), 2.0, ui_colors::gold_bright());
     let turn = eff_az.rem_euclid(360.0);
     let dial_note = if turn < 0.5 || (360.0 - turn) < 0.5 {
         "위가 북쪽입니다".to_owned()
@@ -217,7 +218,7 @@ ui.horizontal(|ui| {
     ui.label(
         egui::RichText::new(dial_note)
             .size(12.0)
-            .color(Color32::from_rgb(95, 94, 88)),
+            .color(ui_colors::ink_muted()),
     );
 });
     (manual, kind)

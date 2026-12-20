@@ -1,7 +1,8 @@
 //! Paper choice widgets, target/cpp-ref/src/app/KaPaperDialog.cpp:48-175.
 use super::{PaperChoice, PaperDialogDraft};
+use crate::gui_theme_fonts::ui_colors;
 use crate::modal_types::ModalDialogController;
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
 use strata_layout::sheet_composer::SheetOrientation;
 
 pub(super) const HEIGHT: f32 = 40.0;
@@ -12,9 +13,17 @@ pub(super) fn button(label: &str, width: f32) -> egui::Button<'_> {
 }
 
 fn choice(ui: &mut egui::Ui, text: &str, selected: bool, width: f32) -> egui::Response {
-    let fill = if selected { Color32::from_rgb(237, 228, 212) } else { ui.visuals().window_fill() };
-    let stroke = if selected { Stroke::new(1.5, Color32::from_rgb(181, 87, 58)) } else { ui.visuals().window_stroke() };
-    ui.add_sized([width, HEIGHT], button(text, width).fill(fill).stroke(stroke))
+    let (fill, stroke, ink) = if selected {
+        (ui_colors::gold_wash(), Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_bright())
+    } else {
+        (ui_colors::tile(), Stroke::new(1.0, ui_colors::border_strong()), ui_colors::ink())
+    };
+    let btn = egui::Button::new(egui::RichText::new(text).size(14.0).color(ink))
+        .min_size(Vec2::new(width, HEIGHT))
+        .corner_radius(8)
+        .fill(fill)
+        .stroke(stroke);
+    ui.add_sized([width, HEIGHT], btn)
 }
 
 pub(super) fn choices(ui: &mut egui::Ui, draft: &mut PaperDialogDraft) {

@@ -4,12 +4,12 @@
 //! Initial setup only. Running downloads use the existing bottom gauge, as authorized
 //! by HER-CODEX-UI1 (`target/cpp-ref/src/app/MainWindow.cpp:3135-3148`).
 
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Pos2, Stroke};
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_download_print::render_ka_download_header;
-use crate::dialogs_modal::render_strata_modal_header;
-use crate::dialogs_modal::ActiveModalDialog;
+use crate::dialogs_modal::{render_strata_modal_header, ActiveModalDialog};
+use crate::gui_theme_fonts::ui_colors;
 
 #[path = "dlg_heritage_browser_footer.rs"]
 pub(crate) mod dlg_heritage_browser_footer;
@@ -42,6 +42,7 @@ pub(crate) fn render_heritage_browser(
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(modal_w - 24.0);
             ui.set_max_width(modal_w - 24.0);
@@ -56,14 +57,14 @@ pub(crate) fn render_heritage_browser(
             // 1) 계정 설정 상태 안내 (KaHeritageAccountDialog)
             if !app.accounts.heritage_configured {
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(254, 242, 242))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(185, 28, 28)))
-                    .corner_radius(6.0)
+                    .fill(ui_colors::danger_bg())
+                    .stroke(Stroke::new(1.0, ui_colors::danger()))
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.colored_label(
-                                Color32::from_rgb(185, 28, 28),
+                                ui_colors::danger(),
                                 egui::RichText::new(
                                     "▲ 국가유산 인트라넷 아이디·비밀번호가 설정되지 않았습니다. [설정]을 눌러 계정을 입력해 주세요.",
                                 )
@@ -82,9 +83,9 @@ pub(crate) fn render_heritage_browser(
 
             // 2) 시·군 및 검색 범위 선택 ( 반경 1 / 3 / 5 / 10 km 또는 현재 지도 화면 기준 )
             egui::Frame::NONE
-                .fill(Color32::from_rgb(248, 247, 242))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(205, 202, 192)))
-                .corner_radius(6.0)
+                .fill(ui_colors::alt_row())
+                .stroke(Stroke::new(1.0, ui_colors::border_strong()))
+                .corner_radius(ui_colors::RADIUS_CTRL)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {

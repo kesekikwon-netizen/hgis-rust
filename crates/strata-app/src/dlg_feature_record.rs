@@ -4,11 +4,13 @@
 //! 상면·바닥 옆에 단면 그림, 비고 72 높이 여러 줄, 판은 넘치면 굴림, 아래 24 에 「저장」「취소」. Enter 저장(비고 안에선 줄바꿈),
 //! Esc 취소.
 
-use eframe::egui::{self, Color32, FontFamily, FontId, RichText, Vec2};
+use eframe::egui::{self, FontFamily, FontId, RichText, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
 use crate::dlg_feature_record_figure::elevation_figure;
 use crate::feature_record::{placeholder_for, RecordEditor, RecordRow, ELEVATION_SECTION, RECORD_BUTTONS, RECORD_SECTIONS, RECORD_TIP};
+use crate::gui_theme_fonts::ui_colors;
 
 const CONTENT_W: f32 = 512.0;
 const WORD_W: f32 = 96.0;
@@ -16,10 +18,6 @@ const HALF_BOX: f32 = 148.0;
 /// 칸 틀의 안 여백 6·6 + 선 1·1(FRAME_PAD), 그리고 글 상자 자체 여백 4·4(BOX_PAD 에 더함) — 칸 전체가 QLineEdit 폭이 되게.
 const FRAME_PAD: f32 = 14.0;
 const BOX_PAD: f32 = FRAME_PAD + 8.0;
-const MUTED: Color32 = Color32::from_rgb(105, 103, 96);
-const RULE: Color32 = Color32::from_rgb(0xDE, 0xDC, 0xD1);
-const EDGE: Color32 = Color32::from_rgb(135, 134, 127);
-const MAIN: Color32 = Color32::from_rgb(181, 87, 58);
 
 /// 낱말 96 — 길면 줄이고 마우스를 올리면 다 보인다.
 fn word(ui: &mut egui::Ui, text: &str, top: bool) {
@@ -29,7 +27,7 @@ fn word(ui: &mut egui::Ui, text: &str, top: bool) {
         if top {
             ui.add_space(0.0);
         }
-        let label = egui::Label::new(RichText::new(text).size(12.0).color(MUTED)).truncate().selectable(false);
+        let label = egui::Label::new(RichText::new(text).size(12.0).color(ui_colors::ink_muted())).truncate().selectable(false);
         ui.add(label).on_hover_text(text);
     });
 }
@@ -43,7 +41,11 @@ pub(crate) fn record_box_id(field: &str) -> egui::Id {
 fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], lines_focus: &mut bool) {
     let metres = row.section == ELEVATION_SECTION;
     let id = record_box_id(&row.field);
-    let frame = egui::Frame::NONE.stroke(egui::Stroke::new(1.0, EDGE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(6, 3)).fill(Color32::WHITE);
+    let frame = egui::Frame::NONE
+        .stroke(egui::Stroke::new(1.0, ui_colors::border_strong()))
+        .corner_radius(ui_colors::RADIUS_MARK)
+        .inner_margin(egui::Margin::symmetric(6, 3))
+        .fill(ui_colors::surface());
     match row.editor {
         RecordEditor::Lines => {
             let r = frame.show(ui, |ui| {
@@ -61,7 +63,7 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
                 });
                 let button = ui.add(egui::Button::new("").min_size(Vec2::new(24.0, 24.0)));
                 let c = button.rect.center();
-                let ink = egui::Stroke::new(1.5, Color32::from_rgb(61, 61, 58));
+                let ink = egui::Stroke::new(1.5, ui_colors::glyph_idle());
                 ui.painter().line_segment([c + Vec2::new(-4.0, -2.0), c + Vec2::new(0.0, 2.0)], ink);
                 ui.painter().line_segment([c + Vec2::new(0.0, 2.0), c + Vec2::new(4.0, -2.0)], ink);
                 let popup = ui.id().with(("ka_record_choice", row.field.as_str()));
@@ -90,7 +92,7 @@ fn editor(ui: &mut egui::Ui, row: &mut RecordRow, width: f32, items: &[String], 
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let resp = ui.add(edit);
                         crate::ime_guard::refocus_if_ime_blocked(ui.ctx(), &resp);
-                        ui.label(RichText::new("m").size(12.0).color(MUTED));
+                        ui.label(RichText::new("m").size(12.0).color(ui_colors::ink_muted()));
                     });
                 } else {
                     let resp = ui.add(edit.desired_width(width - BOX_PAD));
@@ -128,12 +130,12 @@ impl StrataAppState {
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .min_width(CONTENT_W + 16.0)
             .max_width(CONTENT_W + 16.0)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 8, top: 24, bottom: 16 }))
+            .frame(ui_colors::active_window_frame(&ctx.style()).inner_margin(egui::Margin { left: 24, right: 8, top: 24, bottom: 16 }))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
                     ui.set_width(CONTENT_W);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(RECORD_TIP).size(12.0).color(MUTED));
+                    ui.label(RichText::new(RECORD_TIP).size(12.0).color(ui_colors::ink_muted()));
                     let kinds = form.kind_choices.clone();
                     let periods = form.period_choices.clone();
                     for title in form.section_words() {
@@ -142,9 +144,9 @@ impl StrataAppState {
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            ui.label(RichText::new(title).size(11.0).color(MUTED));
+                            ui.label(RichText::new(title).size(11.0).color(ui_colors::ink_muted()));
                             let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
-                            ui.painter().rect_filled(r, 0.0, RULE);
+                            ui.painter().rect_filled(r, 0.0, ui_colors::border());
                         });
                         ui.add_space(8.0);
                         record_rows(ui, &mut form.rows, &idx, s, &kinds, &periods, &mut lines_focus);
@@ -152,10 +154,10 @@ impl StrataAppState {
                 });
                 ui.add_space(24.0);
                 ui.allocate_ui_with_layout(Vec2::new(CONTENT_W, 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized([88.0, 30.0], egui::Button::new(RECORD_BUTTONS[1])).clicked() {
+                    if ui.add_sized([88.0, 30.0], secondary_modal_button(RichText::new(RECORD_BUTTONS[1]))).clicked() {
                         cancel = true;
                     }
-                    if ui.add_sized([88.0, 30.0], egui::Button::new(RichText::new(RECORD_BUTTONS[0]).color(Color32::WHITE)).fill(MAIN)).clicked() {
+                    if ui.add_sized([88.0, 30.0], primary_cta_button(RichText::new(RECORD_BUTTONS[0]))).clicked() {
                         save = true;
                     }
                 });

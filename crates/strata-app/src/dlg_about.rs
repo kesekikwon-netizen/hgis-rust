@@ -8,7 +8,8 @@
 
 use eframe::egui::{self, Color32};
 
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
+use crate::gui_theme_fonts::ui_colors;
 
 /// The notice body. Version is this crate's version (`KaHgisVersion.h` is `2.0.0` in the C++ tree).
 /// `ka-hgis <version> · 커밋 unknown` is `KaSessionLog::buildLabel` (`KaSessionLog.cpp:147-149`)
@@ -39,15 +40,15 @@ pub(crate) fn render_about(ctx: &egui::Context, open: &mut bool) {
     let mut dismiss = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     egui::Modal::new(egui::Id::new("ka_modal_about"))
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_min_width(420.0);
             render_strata_modal_header(ui, "정보", open);
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                ui.label(egui::RichText::new(about_notice_text()).size(13.0).color(Color32::from_rgb(30, 30, 28)));
+                ui.label(egui::RichText::new(about_notice_text()).size(13.0).color(ui_colors::ink()));
             });
             ui.add_space(8.0);
-            if ui.button("확인").clicked() {
+            if ui.add(primary_cta_button(egui::RichText::new("확인"))).clicked() {
                 dismiss = true;
             }
         });

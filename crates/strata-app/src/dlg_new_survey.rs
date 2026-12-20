@@ -2,10 +2,11 @@
 //!
 //! 분할 전에는 `render_download_and_print_dialogs` 의 match arm 이었다.
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 use strata_storage::gpkg::validate_survey_name_ko;
 use strata_types::crs::WorkCrs;
 use strata_types::error::StrataError;
@@ -24,6 +25,7 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
             460.0_f32.min(ctx.screen_rect().width() - 32.0),
             440.0_f32.min(ctx.screen_rect().height() - 32.0),
         ])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "새 조사 - Strata", open);
             ui.label(egui::RichText::new("조사명").strong().size(13.0));
@@ -45,7 +47,7 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                     ui.label(
                         egui::RichText::new(err_msg)
                             .size(11.5)
-                            .color(Color32::from_rgb(185, 28, 28)),
+                            .color(ui_colors::danger()),
                     );
                 }
             }
@@ -56,7 +58,7 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                     ui.label(
                         egui::RichText::new("동경 128°를 경계로 나뉩니다")
                             .size(11.0)
-                            .color(Color32::from_rgb(107, 114, 128)),
+                            .color(ui_colors::ink_muted()),
                     );
                 });
             });
@@ -84,9 +86,19 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                 ] {
                     let selected = app.modals.new_survey_crs == crs_opt;
                     let fill = if selected {
-                        Color32::from_rgb(214, 208, 194)
+                        ui_colors::gold_wash()
                     } else {
-                        Color32::WHITE
+                        ui_colors::tile()
+                    };
+                    let stroke = if selected {
+                        Stroke::new(1.5, ui_colors::gold_bright())
+                    } else {
+                        Stroke::new(1.0, ui_colors::border_strong())
+                    };
+                    let text_col = if selected {
+                        ui_colors::gold_bright()
+                    } else {
+                        ui_colors::ink()
                     };
                     let lbl = if suggested == Some(crs_opt) {
                         format!("{title}  추천\n{sub}")
@@ -95,13 +107,10 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                     };
                     if ui
                         .add(
-                            egui::Button::new(egui::RichText::new(lbl).size(11.5))
+                            egui::Button::new(egui::RichText::new(lbl).size(11.5).color(text_col))
                                 .fill(fill)
-                                .stroke(Stroke::new(
-                                    if selected { 1.4 } else { 1.0 },
-                                    Color32::from_rgb(125, 122, 114),
-                                ))
-                                .corner_radius(5.0)
+                                .stroke(stroke)
+                                .corner_radius(ui_colors::RADIUS_CTRL)
                                 .min_size(Vec2::new(214.0, 42.0)),
                         )
                         .clicked()
@@ -124,7 +133,7 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                     ))
                     .size(11.5)
                     .strong()
-                    .color(Color32::from_rgb(31, 35, 40)),
+                    .color(ui_colors::ink()),
                 );
             }
             ui.label(
@@ -132,19 +141,19 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                     "경계 가까운 곳은 발주처·측량 성과의 원점을 따르세요.",
                 )
                 .size(11.0)
-                .color(Color32::from_rgb(107, 114, 128)),
+                .color(ui_colors::ink_muted()),
             );
             ui.label(
                 egui::RichText::new(
                     "작업 좌표계는 나중에 화면 아래에서 바꿀 수 있습니다.",
                 )
                 .size(11.0)
-                .color(Color32::from_rgb(107, 114, 128)),
+                .color(ui_colors::ink_muted()),
             );
             ui.label(
                 egui::RichText::new("제출 파일은 언제나 5179로 바뀝니다.")
                     .size(11.0)
-                    .color(Color32::from_rgb(107, 114, 128)),
+                    .color(ui_colors::ink_muted()),
             );
             // 새 조사 파일을 만들지 못한 까닭(같은 이름 파일 등) — 창은 닫지 않는다.
             if let Some(err_msg) = &app.modals.new_survey_error {
@@ -152,28 +161,22 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
                 ui.label(
                     egui::RichText::new(err_msg)
                         .size(11.5)
-                        .color(Color32::from_rgb(185, 28, 28)),
+                        .color(ui_colors::danger()),
                 );
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_sized([68.0, 30.0], egui::Button::new("취소"))
+                        .add_sized([68.0, 30.0], secondary_modal_button(egui::RichText::new("취소")))
                         .clicked()
                     {
                         app.modals.new_survey_error = None;
                         app.modals.active = None;
                     }
                     let valid = name_problem.is_ok();
-                    let start_btn = egui::Button::new(
-                        egui::RichText::new("다음")
-                            .color(Color32::WHITE)
-                            .strong(),
-                    )
-                    .fill(Color32::from_rgb(181, 87, 58))
-                    .corner_radius(6.0)
-                    .min_size(Vec2::new(104.0, 30.0));
+                    let start_btn = primary_cta_button(egui::RichText::new("다음"))
+                        .min_size(Vec2::new(104.0, 30.0));
                     if ui.add_enabled(valid, start_btn).clicked() {
                         // C++ `MainWindowSession.cpp:690‑701` — 이름 확인 뒤 저장 폴더를
                         // 고르고, 그 폴더에 새 .gpkg 를 만든다. 폴더 선택을 취소하면

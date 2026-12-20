@@ -1,10 +1,11 @@
 //! `render_dem_class` — 「DEM 표현」 (`target/cpp-ref/src/app/KaDemClassDialog.cpp:18-76`): the colour preset
 //! with 「현재 화면에 색 맞추기」, 「지형 음영 합성」, 수직과장, 음영 세기, what the dialog says, 적용 and 닫기.
 //! What 적용 does is in `dem_look.rs`.
-use eframe::egui::{self, Color32, Pos2};
+use eframe::egui::{self, Pos2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header};
+use crate::gui_theme_fonts::ui_colors;
 use crate::topo_download::dem::look::{DemLook, DemPreset};
 
 /// `KaDemClassDialog.cpp:25-26`.
@@ -32,11 +33,17 @@ pub(crate) fn render_dem_class(app: &mut StrataAppState, ctx: &egui::Context, op
     let modal_w = 460.0_f32.min(vis_w - 40.0);
     let modal_h = 300.0_f32.min(vis_h - 40.0);
     let modal_pos = Pos2::new(((vis_w - modal_w) * 0.5).max(16.0), ((vis_h - modal_h) * 0.5).max(16.0));
-    egui::Window::new("ka_modal_dem_class").title_bar(false).resizable(false).fixed_pos(modal_pos).fixed_size([modal_w, modal_h]).show(ctx, |ui| {
+    egui::Window::new("ka_modal_dem_class")
+        .title_bar(false)
+        .resizable(false)
+        .fixed_pos(modal_pos)
+        .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
+        .show(ctx, |ui| {
         ui.set_min_width(modal_w - 20.0);
         ui.set_max_width(modal_w - 20.0);
         render_strata_modal_header(ui, "DEM 표현", open);
-        ui.label(egui::RichText::new(HINT).size(12.0).color(Color32::from_rgb(0x47, 0x55, 0x69)));
+        ui.label(egui::RichText::new(HINT).size(12.0).color(ui_colors::ink_muted()));
         ui.add_space(8.0);
 
         let mut fit = false;
@@ -77,12 +84,12 @@ pub(crate) fn render_dem_class(app: &mut StrataAppState, ctx: &egui::Context, op
 
         ui.add_space(6.0);
         // What the dialog says (`:62-65`).
-        ui.colored_label(Color32::from_rgb(0x7A, 0x5A, 0x00), egui::RichText::new(&app.modals.dem_status_text).size(11.5));
+        ui.colored_label(ui_colors::warn(), egui::RichText::new(&app.modals.dem_status_text).size(11.5));
         ui.add_space(8.0);
         ui.separator();
         // 적용 and 닫기 (`:66-72`).
         ui.horizontal(|ui| {
-            if ui.button("적용").clicked() {
+            if ui.add(primary_cta_button(egui::RichText::new("적용")).min_size(egui::vec2(72.0, 28.0))).clicked() {
                 apply(app);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

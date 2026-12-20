@@ -2,10 +2,11 @@
 //!
 //! 분할 전에는 `render_download_and_print_dialogs` 의 match arm 이었다.
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::render_strata_modal_header;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     if app.heritage.download.is_some() || app.heritage.browser_busy() || app.heritage.running.is_some() {
@@ -19,14 +20,15 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, [-12.0, 4.0])
         .default_width(480.0)
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             render_strata_modal_header(ui, "주변유적 받을 시·군 선택 - Strata", open);
-            ui.label(egui::RichText::new(app.heritage_region_words()).size(14.5).color(Color32::from_rgb(35, 35, 32)));
+            ui.label(egui::RichText::new(app.heritage_region_words()).size(14.5).color(ui_colors::ink()));
             ui.add_space(12.0);
             // KaHeritageSetupDialogs.cpp:99-107,144-166 — 시·도를 고르면 시·군 목록이 그것만 남는다.
             // KoreaRegionCatalog 가 정본이고, 둘 다 골라야 「이 지역 받기」가 열린다(같은 파일 :149-152).
             ui.horizontal(|ui| {
-                ui.add_sized([88.0, 32.0], egui::Label::new(egui::RichText::new("시·도").size(14.0).color(Color32::from_rgb(80, 79, 74))));
+                ui.add_sized([88.0, 32.0], egui::Label::new(egui::RichText::new("시·도").size(14.0).color(ui_colors::ink_muted())));
                 egui::ComboBox::from_id_salt("ka_heritage_region_sido")
                     .selected_text(if app.modals.heritage_sido.is_empty() {
                         "시·도 선택".to_owned()
@@ -60,7 +62,7 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.add_sized([88.0, 32.0], egui::Label::new(egui::RichText::new("시·군·구").size(14.0).color(Color32::from_rgb(80, 79, 74))));
+                ui.add_sized([88.0, 32.0], egui::Label::new(egui::RichText::new("시·군·구").size(14.0).color(ui_colors::ink_muted())));
                 egui::ComboBox::from_id_salt("ka_heritage_region_city")
                     .selected_text(if app.modals.heritage_city.is_empty() {
                         "시·군·구 선택".to_owned()
@@ -103,12 +105,12 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                     egui::RichText::new("조사구역 주변 1~5km에 걸친 다른 시·군")
                         .size(13.5)
                         .strong()
-                        .color(Color32::from_rgb(50, 49, 45)),
+                        .color(ui_colors::ink()),
                 );
                 ui.label(
                     egui::RichText::new("조사구역 1km 이내 인접 지역은 자동 선택됩니다. 함께 받을 시·군을 고르세요.")
                         .size(12.0)
-                        .color(Color32::from_rgb(100, 98, 92)),
+                        .color(ui_colors::ink_muted()),
                 );
                 for choice in &mut app.modals.heritage_nearby {
                     let item = strata_net::heritage_region::HeritageRegion {
@@ -129,7 +131,7 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                     ui.label(
                         egui::RichText::new(note)
                             .size(12.0)
-                            .color(Color32::from_rgb(120, 118, 110)),
+                            .color(ui_colors::ink_muted()),
                     );
                 }
                 ui.add_space(4.0);
@@ -153,12 +155,12 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
             match latest_received {
                 Some(received) => {
                     ui.checkbox(&mut app.modals.heritage_reuse_recent, egui::RichText::new("최근 받은 자료 다시 쓰기").size(14.0));
-                    ui.label(egui::RichText::new(format!("{} 받음", received.format("%Y-%m-%d %H:%M"))).size(12.5).color(Color32::from_rgb(110, 108, 100)));
+                    ui.label(egui::RichText::new(format!("{} 받음", received.format("%Y-%m-%d %H:%M"))).size(12.5).color(ui_colors::ink_muted()));
                 }
                 None => app.modals.heritage_reuse_recent = false,
             }
             ui.add_space(8.0);
-            ui.label(egui::RichText::new("받기를 누르면 국가유산 인트라넷의 「원본자료 사용 서약서」에 자동으로 동의하고,\n동의 시각과 서약서 원문을 조사폴더 주변유적/receipts 에 남깁니다. 받은 자료는\n동국문화재연구원 소유입니다. 도면·보고서에 넣거나 밖으로 보내기 전에 서약 범위를\n확인하세요.").size(12.5).color(Color32::from_rgb(75, 74, 70)));
+            ui.label(egui::RichText::new("받기를 누르면 국가유산 인트라넷의 「원본자료 사용 서약서」에 자동으로 동의하고,\n동의 시각과 서약서 원문을 조사폴더 주변유적/receipts 에 남깁니다. 받은 자료는\n동국문화재연구원 소유입니다. 도면·보고서에 넣거나 밖으로 보내기 전에 서약 범위를\n확인하세요.").size(12.5).color(ui_colors::ink_muted()));
             ui.add_space(12.0);
             // Account setup precedes the download (`target/cpp-ref/src/app/MainWindow.cpp:3162-3166`).
             if !app.accounts.heritage_configured {
@@ -168,7 +170,7 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let cancel_b = egui::Button::new(egui::RichText::new("취소").size(14.0)).fill(Color32::WHITE).stroke(Stroke::new(1.0, Color32::from_rgb(145, 142, 134))).corner_radius(6.0).min_size(Vec2::new(66.0, 36.0));
+                let cancel_b = secondary_modal_button(egui::RichText::new("취소").size(14.0)).min_size(Vec2::new(66.0, 36.0));
                 if ui.add(cancel_b).clicked() {
                     app.modals.active = None;
                     // MainWindow.cpp:3157
@@ -183,7 +185,7 @@ pub(crate) fn render_heritage_region_select(app: &mut StrataAppState, ctx: &egui
                 } else {
                     "이 지역 받기".to_owned()
                 };
-                let ok_b = egui::Button::new(egui::RichText::new(ok_label).color(Color32::WHITE).strong().size(14.0)).fill(Color32::from_rgb(181, 87, 58)).corner_radius(6.0).min_size(Vec2::new(116.0, 36.0));
+                let ok_b = primary_cta_button(egui::RichText::new(ok_label).size(14.0)).min_size(Vec2::new(116.0, 36.0));
                 if ui.add_enabled(ready, ok_b).clicked() {
                     app.modals.active = None;
                     crate::heritage_run_start::start_heritage_plan(

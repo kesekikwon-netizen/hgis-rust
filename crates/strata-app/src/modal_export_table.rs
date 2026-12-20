@@ -3,9 +3,10 @@
 //! `modal_export.rs` 가 300줄을 넘어 한 함수의 구간을 옮겼다.
 //! 실행 순서는 호출부가 보장한다.
 use crate::app_state::{MainTab, StrataAppState};
+use crate::gui_theme_fonts::ui_colors;
 use crate::modal_types::ModalDialogController;
 use crate::dialogs_modal::ActiveModalDialog;
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Stroke};
 
 /// KaSubmitDialog::addResultRow(KaSubmitDialog.cpp:181-201)의 단추 — 실패한 줄에만, 「위치 보기」는 걸린 도형이 있을 때,
 /// 바로가기(actionLabel)는 동작이 있을 때.
@@ -28,7 +29,7 @@ pub(crate) fn paint_export_submit_table(
     let status_txt = snap.status_txt.as_str();
         // KaSubmitDialog.cpp:58 — 헤더 ("항목", "고치는 법", "위치 보기")
         egui::Frame::NONE
-            .fill(Color32::from_rgb(232, 229, 220))
+            .fill(ui_colors::tile())
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -53,17 +54,17 @@ pub(crate) fn paint_export_submit_table(
             .show(ui, |ui| {
                 for (idx, r) in results.iter().enumerate() {
                     let row_bg = if !r.passed && r.severity == "error" {
-                        Color32::from_rgb(0xF3, 0xDE, 0xDA)
+                        ui_colors::danger_bg()
                     } else if !r.passed {
-                        Color32::from_rgb(255, 251, 235)
+                        ui_colors::warn_bg()
                     } else if idx % 2 == 0 {
-                        Color32::from_rgb(252, 251, 247)
+                        ui_colors::alt_row()
                     } else {
-                        Color32::WHITE
+                        ui_colors::surface()
                     };
                     egui::Frame::NONE
                         .fill(row_bg)
-                        .stroke(Stroke::new(0.5, Color32::from_rgb(220, 218, 210)))
+                        .stroke(Stroke::new(0.5, ui_colors::border()))
                         .inner_margin(egui::Margin::symmetric(6, 3))
                         .show(ui, |ui| {
                             ui.set_max_width(modal_w - 44.0);
@@ -125,11 +126,11 @@ pub(crate) fn paint_export_submit_table(
                                     }
                                 }
                                 let (badge, col) = if r.passed {
-                                    (format!("[통과·{}]", r.severity), Color32::from_rgb(21, 128, 61))
+                                    (format!("[통과·{}]", r.severity), ui_colors::ok())
                                 } else if r.severity == "error" {
-                                    ("[오류·error]".to_owned(), Color32::from_rgb(185, 28, 28))
+                                    ("[오류·error]".to_owned(), ui_colors::danger())
                                 } else {
-                                    ("[주의·warn]".to_owned(), Color32::from_rgb(180, 83, 9))
+                                    ("[주의·warn]".to_owned(), ui_colors::warn())
                                 };
                                 ui.colored_label(
                                     col,
@@ -144,7 +145,7 @@ pub(crate) fn paint_export_submit_table(
                                     .monospace()
                                     .strong()
                                     .size(11.0)
-                                    .color(Color32::from_rgb(28, 25, 23)),
+                                    .color(ui_colors::ink()),
                                 );
                                 let body_txt = if r.passed {
                                     format!("{} ({})", r.message_ko, r.basis_ko)
@@ -155,7 +156,7 @@ pub(crate) fn paint_export_submit_table(
                                     egui::Label::new(
                                         egui::RichText::new(body_txt)
                                             .size(11.0)
-                                            .color(Color32::from_rgb(45, 44, 40)),
+                                            .color(ui_colors::ink_muted()),
                                     )
                                     .truncate(),
                                 );
@@ -173,7 +174,7 @@ pub(crate) fn paint_export_submit_table(
                 )
                 .monospace()
                 .size(11.5)
-                .color(Color32::from_rgb(75, 74, 70)),
+                .color(ui_colors::ink_muted()),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
@@ -181,9 +182,9 @@ pub(crate) fn paint_export_submit_table(
                         .size(12.0)
                         .strong()
                         .color(if err_cnt > 0 {
-                            Color32::from_rgb(185, 28, 28)
+                            ui_colors::danger()
                         } else {
-                            Color32::from_rgb(21, 128, 61)
+                            ui_colors::ok()
                         }),
                 );
             });

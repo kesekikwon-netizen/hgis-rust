@@ -2,7 +2,9 @@
 use eframe::egui;
 
 use crate::app_state::StrataAppState;
+use crate::dialogs_modal::{primary_cta_button, render_strata_modal_header, secondary_modal_button};
 use crate::feature_style::StyleMode;
+use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::{
     apply_simple_vector_style, read_simple_vector_style, SimpleVectorStyle,
 };
@@ -97,23 +99,16 @@ pub(crate) fn render_vector_style(app: &mut StrataAppState, ctx: &egui::Context,
     };
     let before = (session.draft, session.mode);
     let (mut accept, mut cancel) = (false, false);
-    let frame = egui::Frame::popup(&ctx.style())
-        .corner_radius(10)
+    let frame = ui_colors::active_window_frame(&ctx.style())
+        .corner_radius(ui_colors::RADIUS_MODAL)
         .inner_margin(12);
     let response = egui::Modal::new(egui::Id::new("ka_vector_style"))
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_width((ctx.screen_rect().width() - 60.0).clamp(200.0, 400.0));
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-            crate::dialogs_modal::render_strata_modal_header(ui, "도형 색", open);
-            ui.label(egui::RichText::new(&session.title).size(12.5).color(
-                egui::Color32::from_rgba_unmultiplied(
-                    app.theme.ink_muted[0],
-                    app.theme.ink_muted[1],
-                    app.theme.ink_muted[2],
-                    app.theme.ink_muted[3],
-                ),
-            ));
+            render_strata_modal_header(ui, "도형 색", open);
+            ui.label(egui::RichText::new(&session.title).size(12.5).color(ui_colors::ink_muted()));
             egui::ScrollArea::vertical()
                 .max_height((ctx.screen_rect().height() - 190.0).max(100.0))
                 .show(ui, |ui| {
@@ -189,22 +184,13 @@ pub(crate) fn render_vector_style(app: &mut StrataAppState, ctx: &egui::Context,
                 cancel = ui
                     .add_sized(
                         size,
-                        egui::Button::new(egui::RichText::new("취소").size(14.0)).corner_radius(8),
+                        secondary_modal_button(egui::RichText::new("취소").size(14.0)).corner_radius(8),
                     )
                     .clicked();
-                let [r, g, b, a] = app.theme.primary;
-                let [tr, tg, tb, ta] = app.theme.primary_text;
                 accept = ui
                     .add_sized(
                         size,
-                        egui::Button::new(
-                            egui::RichText::new("적용")
-                                .size(14.0)
-                                .color(egui::Color32::from_rgba_unmultiplied(tr, tg, tb, ta)),
-                        )
-                        .corner_radius(8)
-                        .fill(egui::Color32::from_rgba_unmultiplied(r, g, b, a))
-                        .stroke(egui::Stroke::NONE),
+                        primary_cta_button(egui::RichText::new("적용").size(14.0)).corner_radius(8),
                     )
                     .clicked();
             });

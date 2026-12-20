@@ -7,7 +7,8 @@ use std::sync::Arc;
 use strata_check_export::checklist_engine::{CheckResult, ChecklistEngine};
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::render_strata_modal_header;
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Pos2, Stroke};
 use crate::modal_export_table::paint_export_submit_table;
 use crate::modal_export_footer::paint_export_submit_footer;
 
@@ -166,6 +167,7 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
         .resizable(false)
         .fixed_pos(modal_pos)
         .fixed_size([modal_w, modal_h])
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
         ui.set_width(modal_w - 24.0);
         ui.set_max_width(modal_w - 24.0);
@@ -190,7 +192,7 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
             egui::RichText::new(headline)
                 .size(15.5)
                 .strong()
-                .color(Color32::from_rgb(20, 20, 19)),
+                .color(ui_colors::ink()),
         );
         ui.label(
             egui::RichText::new(format!(
@@ -198,29 +200,14 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
                 snap.engine_title
             ))
             .size(11.5)
-            .color(Color32::from_rgb(94, 93, 89)),
+            .color(ui_colors::ink_muted()),
         );
         ui.add_space(4.0);
         ui.columns(3, |cols| {
             for (ci, (lbl, cnt, bg, fg)) in [
-                (
-                    "오류",
-                    err_cnt,
-                    Color32::from_rgb(254, 242, 242),
-                    Color32::from_rgb(185, 28, 28),
-                ),
-                (
-                    "주의",
-                    warn_cnt,
-                    Color32::from_rgb(255, 251, 235),
-                    Color32::from_rgb(180, 83, 9),
-                ),
-                (
-                    "통과",
-                    pass_cnt,
-                    Color32::from_rgb(240, 253, 244),
-                    Color32::from_rgb(21, 128, 61),
-                ),
+                ("오류", err_cnt, ui_colors::danger_bg(), ui_colors::danger()),
+                ("주의", warn_cnt, ui_colors::warn_bg(), ui_colors::warn()),
+                ("통과", pass_cnt, ui_colors::ok_bg(), ui_colors::ok()),
             ]
             .into_iter()
             .enumerate()
@@ -228,7 +215,7 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
                 egui::Frame::NONE
                     .fill(bg)
                     .stroke(Stroke::new(1.0, fg))
-                    .corner_radius(5.0)
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .inner_margin(egui::Margin::symmetric(10, 5))
                     .show(&mut cols[ci], |ui| {
                         ui.horizontal(|ui| {
@@ -250,9 +237,9 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
         ui.add_space(4.0);
         // KaSubmitDrawingStrip.cpp:9-12 — 필수 도면 4종(조사구역도·유적위치도·유구배치도·개별유구실측도) 상태 띠
         egui::Frame::NONE
-            .fill(Color32::from_rgb(240, 238, 230))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
-            .corner_radius(4.0)
+            .fill(ui_colors::alt_row())
+            .stroke(Stroke::new(1.0, ui_colors::border_strong()))
+            .corner_radius(ui_colors::RADIUS_MARK)
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -260,7 +247,7 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
                         egui::RichText::new("필수 도면 4종:")
                             .size(11.0)
                             .strong()
-                            .color(Color32::from_rgb(45, 44, 40)),
+                            .color(ui_colors::ink()),
                     );
                     for (rule_id, name_ko) in [
                         ("REQ_DRAWING_SURVEY_AREA", "조사구역도"),
@@ -273,9 +260,9 @@ pub(crate) fn render_export_submit_package(app: &mut StrataAppState, ctx: &egui:
                             .find(|r| r.id == rule_id)
                             .is_some_and(|r| r.passed);
                         let (tag_txt, col) = if ok {
-                            (format!("● {name_ko} ({rule_id})"), Color32::from_rgb(21, 128, 61))
+                            (format!("● {name_ko} ({rule_id})"), ui_colors::ok())
                         } else {
-                            (format!("▲ {name_ko} 없음 ({rule_id})"), Color32::from_rgb(122, 90, 0))
+                            (format!("▲ {name_ko} 없음 ({rule_id})"), ui_colors::warn())
                         };
                         ui.colored_label(col, egui::RichText::new(tag_txt).size(10.5).strong());
                         ui.separator();

@@ -2,11 +2,14 @@
 
 use std::sync::atomic::Ordering;
 
-use eframe::egui::{self, Color32, Stroke, Vec2};
+use eframe::egui::{self, Color32, Vec2};
 use strata_engine::HillshadeMode;
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::{render_strata_modal_header, ActiveModalDialog};
+use crate::dialogs_modal::{
+    primary_cta_button, render_strata_modal_header, secondary_modal_button, ActiveModalDialog,
+};
+use crate::gui_theme_fonts::ui_colors;
 
 pub(crate) fn render_dem_hillshade(app: &mut StrataAppState, ctx: &egui::Context, open: &mut bool) {
     let running = app.poll_dem_hillshade_job();
@@ -19,14 +22,14 @@ pub(crate) fn render_dem_hillshade(app: &mut StrataAppState, ctx: &egui::Context
     let size = [460.0_f32.min(ctx.screen_rect().width() - 32.0), 270.0];
     egui::Modal::new(egui::Id::new("ka_modal_dem_hillshade"))
         .backdrop_color(Color32::from_black_alpha(70))
-        .frame(egui::Frame::window(&ctx.style()))
+        .frame(ui_colors::active_window_frame(&ctx.style()))
         .show(ctx, |ui| {
             ui.set_width(size[0]);
             render_strata_modal_header(ui, "지형분석 — DEM 음영기복 만들기", open);
             ui.label(
                 egui::RichText::new(format!("DEM: {}", app.modals.dem_hillshade.dem_path.display()))
                     .size(11.5)
-                    .color(Color32::from_rgb(90, 88, 82)),
+                    .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
             ui.add_enabled_ui(!running, |ui| {
@@ -68,23 +71,17 @@ pub(crate) fn render_dem_hillshade(app: &mut StrataAppState, ctx: &egui::Context
                 ui.label(
                     egui::RichText::new(&app.modals.dem_hillshade.status)
                         .size(11.5)
-                        .color(Color32::from_rgb(70, 68, 62)),
+                        .color(ui_colors::ink_muted()),
                 );
             }
             ui.add_space(10.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let close_lbl = if running { "취소" } else { "닫기" };
-                let close_btn = egui::Button::new(close_lbl)
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142)))
-                    .corner_radius(5.0)
+                let close_btn = secondary_modal_button(egui::RichText::new(close_lbl))
                     .min_size(Vec2::new(64.0, 28.0));
                 cancel_clicked = ui.add(close_btn).clicked();
-                let run_btn =
-                    egui::Button::new(egui::RichText::new("음영 만들기").color(Color32::WHITE).strong())
-                        .fill(Color32::from_rgb(181, 87, 58))
-                        .corner_radius(5.0)
-                        .min_size(Vec2::new(110.0, 28.0));
+                let run_btn = primary_cta_button(egui::RichText::new("음영 만들기"))
+                    .min_size(Vec2::new(110.0, 28.0));
                 start_clicked = ui.add_enabled(!running, run_btn).clicked();
             });
         });
