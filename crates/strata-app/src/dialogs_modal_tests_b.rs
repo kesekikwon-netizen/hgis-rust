@@ -44,40 +44,87 @@ fn test_d5_account_dialog_half_filled_validation() {
     assert_eq!(st.validation_error, None);
 }
 
-// D4 KaTopographicBrowser: compact/expanded toggle, 6-stage progression,
-// and fallback to the coordinate-confirm import dialog.
+// S3-2 (WU-09): ActiveModalDialog excludes the legacy NGII topographic browser modal
+// (15 blocking, 8 modeless) while ngii_topographic_ui re-exports from ngii_topographic_geo remain intact.
 #[test]
-fn test_topo_browser_compact_toggle_stage_progress_and_import_fallback() {
-    let mut ctrl = ModalDialogController::default();
-    ctrl.show_exclusive_modal(ActiveModalDialog::NgiiTopoDownload);
-    assert_eq!(ctrl.active, Some(ActiveModalDialog::NgiiTopoDownload));
-
-    // compact by default (KaTopographicBrowser.cpp: compact summary first)
-    assert!(!ctrl.topo_browser_detail);
-    ctrl.topo_browser_detail = true;
-    assert!(ctrl.topo_browser_detail);
-    ctrl.topo_browser_detail = false;
-
-    // 6 stages: 도엽 확인 -> 로그인 -> 신청 -> 파일 준비 -> 다운로드 -> 지도에 올리기
-    assert_eq!(ctrl.topo_browser_stage, 0);
-    for expect in 1..=5usize {
-        ctrl.topo_browser_stage = (ctrl.topo_browser_stage + 1).min(5);
-        assert_eq!(ctrl.topo_browser_stage, expect);
+fn test_s3_2_active_modals_exclude_ngii_topo_and_preserve_geo_reexports() {
+    let blocking = [
+        ActiveModalDialog::NewSurvey,
+        ActiveModalDialog::SurveyContour,
+        ActiveModalDialog::AccountSettings,
+        ActiveModalDialog::ExportSubmitPackage,
+        ActiveModalDialog::PaperSetup,
+        ActiveModalDialog::HeritageRegionSelect,
+        ActiveModalDialog::PdfPreparing,
+        ActiveModalDialog::ControlPoint,
+        ActiveModalDialog::SurveyArea,
+        ActiveModalDialog::LineColor,
+        ActiveModalDialog::VectorStyle,
+        ActiveModalDialog::CadastralStyle,
+        ActiveModalDialog::GeoTiffExporting,
+        ActiveModalDialog::DemHillshade,
+        ActiveModalDialog::About,
+    ];
+    let modeless = [
+        ActiveModalDialog::HeritageBrowser,
+        ActiveModalDialog::CadastralDownload,
+        ActiveModalDialog::DemDownload,
+        ActiveModalDialog::DemClass,
+        ActiveModalDialog::ReferenceStatus,
+        ActiveModalDialog::TrenchGenerator,
+        ActiveModalDialog::TopographicImport,
+        ActiveModalDialog::CadImportNotice,
+    ];
+    assert_eq!(blocking.len(), 15);
+    assert_eq!(modeless.len(), 8);
+    // Exhaustive match proves at compile time that only the 23 valid modal variants exist.
+    let expected_blocking = |modal: ActiveModalDialog| match modal {
+        ActiveModalDialog::NewSurvey
+        | ActiveModalDialog::SurveyContour
+        | ActiveModalDialog::AccountSettings
+        | ActiveModalDialog::ExportSubmitPackage
+        | ActiveModalDialog::PaperSetup
+        | ActiveModalDialog::HeritageRegionSelect
+        | ActiveModalDialog::PdfPreparing
+        | ActiveModalDialog::ControlPoint
+        | ActiveModalDialog::SurveyArea
+        | ActiveModalDialog::LineColor
+        | ActiveModalDialog::VectorStyle
+        | ActiveModalDialog::CadastralStyle
+        | ActiveModalDialog::GeoTiffExporting
+        | ActiveModalDialog::DemHillshade
+        | ActiveModalDialog::About => true,
+        ActiveModalDialog::HeritageBrowser
+        | ActiveModalDialog::CadastralDownload
+        | ActiveModalDialog::DemDownload
+        | ActiveModalDialog::DemClass
+        | ActiveModalDialog::ReferenceStatus
+        | ActiveModalDialog::TrenchGenerator
+        | ActiveModalDialog::TopographicImport
+        | ActiveModalDialog::CadImportNotice => false,
+    };
+    for modal in blocking {
+        assert!(modal.is_blocking_modal(), "{modal:?} must be blocking");
+        assert!(expected_blocking(modal), "{modal:?}");
     }
-    assert_eq!(
-        ctrl.topo_browser_log.first().map(|s| s.as_str()),
-        Some("도엽 확인 — 현재 조사 주변 1:25,000 DXF 도엽을 고릅니다.")
-    );
-
-    // last stage hands off to the coordinate-confirm import dialog
-    // (KaTopographicBrowser.cpp:215 m_importFallback)
-    ctrl.active = Some(ActiveModalDialog::TopographicImport);
-    assert_eq!(ctrl.active, Some(ActiveModalDialog::TopographicImport));
-
-    // purpose pre-filled with the C++ default text
-    assert_eq!(
-        ctrl.topo_browser_purpose,
-        "고고학 발굴조사 현장 도면 작성 및 지형 확인"
+    for modal in modeless {
+        assert!(!modal.is_blocking_modal(), "{modal:?} must be modeless");
+        assert!(!expected_blocking(modal), "{modal:?}");
+    }
+    // Preserved ngii_topographic_geo re-exports through crate::ngii_topographic_ui:
+    // work CRS EPSG:5187 -> submission/portal EPSG:5179 and EPSG:4326 [lon, lat].
+    let work_xy = [220_000.0_f64, 360_000.0_f64];
+    let portal_5179 =
+        crate::ngii_topographic_ui::portal_center(work_xy, strata_types::crs::WorkCrs::Epsg5187)
+            .expect("EPSG:5187 -> EPSG:5179 conversion");
+    assert!(portal_5179[0].is_finite() && portal_5179[1].is_finite());
+    let wgs84 =
+        crate::ngii_topographic_ui::center_wgs84(work_xy, strata_types::crs::WorkCrs::Epsg5187)
+            .expect("EPSG:5187 -> EPSG:4326 conversion");
+    let sheets = crate::ngii_topographic_ui::nearby_sheet_numbers(wgs84);
+    assert!(
+        !sheets.is_empty() && sheets.iter().all(|s| s.len() == 6),
+        "sheets={sheets:?}"
     );
 }
 

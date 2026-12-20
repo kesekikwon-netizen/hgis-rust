@@ -68,10 +68,6 @@ impl StrataAppState {
                     self.active_tab = MainTab::Map;
                     self.modals.active = Some(ActiveModalDialog::HeritageRegionSelect);
                 }
-                "modal:ngii_topo" => {
-                    self.active_tab = MainTab::Map;
-                    self.modals.active = Some(ActiveModalDialog::NgiiTopoDownload);
-                }
                 "modal:cadastral" => {
                     self.active_tab = MainTab::Map;
                     self.modals.active = Some(ActiveModalDialog::CadastralDownload);

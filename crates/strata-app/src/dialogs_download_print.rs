@@ -13,7 +13,6 @@ pub(crate) use crate::dlg_cadastral_download::render_cadastral_download;
 pub(crate) use crate::dlg_heritage_browser::render_heritage_browser;
 pub(crate) use crate::dlg_heritage_region_select::render_heritage_region_select;
 pub(crate) use crate::dlg_new_survey::render_new_survey;
-pub(crate) use crate::dlg_ngii_topo_download::render_ngii_topo_download;
 pub(crate) use crate::dlg_pdf_preparing::render_pdf_preparing;
 pub(crate) use crate::dlg_survey_contour::render_survey_contour;
 pub(crate) use crate::dlg_topographic_import::render_topographic_import;
@@ -34,7 +33,6 @@ pub(crate) fn render_ka_download_header(ui: &mut egui::Ui, title: &str, subtitle
 pub fn render_download_and_print_dialogs(app: &mut StrataAppState, ctx: &egui::Context, kind: ActiveModalDialog, open: &mut bool) {
     match kind {
         ActiveModalDialog::HeritageRegionSelect => render_heritage_region_select(app, ctx, open),
-        ActiveModalDialog::NgiiTopoDownload => render_ngii_topo_download(app, ctx, open),
         ActiveModalDialog::CadastralDownload => render_cadastral_download(app, ctx, open),
         ActiveModalDialog::TrenchGenerator => render_trench_generator(app, ctx, open),
         ActiveModalDialog::PdfPreparing => render_pdf_preparing(app, ctx, open),

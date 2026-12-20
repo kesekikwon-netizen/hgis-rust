@@ -18,7 +18,6 @@ pub enum ActiveModalDialog {
     PaperSetup,
     DemDownload,
     HeritageRegionSelect,
-    NgiiTopoDownload,
     CadastralDownload,
     CadastralStyle,
     PdfPreparing,
@@ -40,7 +39,7 @@ pub enum ActiveModalDialog {
 }
 
 impl ActiveModalDialog {
-    /// True for C++ `QDialog::exec()` / `QMessageBox` blocking dialogs; false for the 9 modeless windows.
+    /// True for C++ `QDialog::exec()` / `QMessageBox` blocking dialogs; false for the 8 modeless windows.
     #[must_use]
     pub(crate) const fn is_blocking_modal(self) -> bool {
         match self {
@@ -59,8 +58,7 @@ impl ActiveModalDialog {
             | Self::GeoTiffExporting
             | Self::DemHillshade
             | Self::About => true,
-            Self::NgiiTopoDownload
-            | Self::HeritageBrowser
+            Self::HeritageBrowser
             | Self::CadastralDownload
             | Self::DemDownload
             | Self::DemClass

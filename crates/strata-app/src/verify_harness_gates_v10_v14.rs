@@ -101,19 +101,19 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
         detail: "GPKG + DXF + CSV file actions verified".to_owned(),
     });
 
-    // V14: 9대 실무 모달 대화상자(계정·시굴격자·제출·용지·DEM·유산·수치지형·지적·PDF준비) Headless egui 렌더링
+    // V14: 8대 실무 모달 대화상자(계정·시굴격자·제출·용지·DEM·유산·지적·PDF준비) Headless egui 렌더링
     let mut modal_ok = true;
-    for modal in [
+    let modals = [
         ActiveModalDialog::AccountSettings,
         ActiveModalDialog::TrenchGenerator,
         ActiveModalDialog::ExportSubmitPackage,
         ActiveModalDialog::PaperSetup,
         ActiveModalDialog::DemDownload,
         ActiveModalDialog::HeritageRegionSelect,
-        ActiveModalDialog::NgiiTopoDownload,
         ActiveModalDialog::CadastralDownload,
         ActiveModalDialog::PdfPreparing,
-    ] {
+    ];
+    for modal in modals {
         gui_state.modals.active = Some(modal);
         let raw_input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1680.0, 960.0))), ..Default::default() };
         let _ = ctx.run(raw_input, |ctx| {
@@ -126,8 +126,8 @@ pub(crate) fn push_v10_to_v14_gates(gates: &mut Vec<GateResult>) {
     gates.push(GateResult {
         gate_id: "V14",
         // 지시 3-2: 시작할 때 경주시 GeoPackage 를 읽지 않는다(C++ 은 홈만 띄운다) — 그 검사는 뺐다.
-        title_ko: "9대 실무 모달 대화상자 및 실제 C++ 계정(DPAPI) 검증",
+        title_ko: "8대 실무 모달 대화상자 및 실제 C++ 계정(DPAPI) 검증",
         passed: modal_ok,
-        detail: format!("9 modals OK, accounts_ready={}", gui_state.accounts.status_summary_ko),
+        detail: format!("{} modals OK, accounts_ready={}", modals.len(), gui_state.accounts.status_summary_ko),
     });
 }

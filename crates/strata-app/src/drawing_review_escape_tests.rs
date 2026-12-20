@@ -71,7 +71,6 @@ fn second_review_window_escape_closes_all_fallback_dialogs_without_canvas_action
             Modal::ExportSubmitPackage,
             Modal::DemDownload,
             Modal::HeritageRegionSelect,
-            Modal::NgiiTopoDownload,
             Modal::CadastralDownload,
             Modal::CadastralStyle,
             Modal::ControlPoint,
