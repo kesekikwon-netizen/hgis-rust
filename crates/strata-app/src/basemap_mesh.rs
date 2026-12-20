@@ -9,13 +9,37 @@
 //! (tx + i/n)에서 계산하므로 이웃 타일의 경계 꼭짓점이 비트까지 같다.
 
 use eframe::egui::{self, Color32, Pos2, Rect};
-use strata_geo::crs_transform::{lonlat_to_tm, tm_to_lonlat, TmParams};
+use strata_engine::Transformer;
+use strata_geo::crs_transform::TmParams;
+use strata_types::crs::WorkCrs;
 
 use crate::basemap_paint::TileView;
-use crate::basemap_tiles::{grid_point_lon_lat, grid_tile_of, TileGrid};
+use crate::basemap_tiles::{
+    korea_grid_point_5179, korea_tile_of_5179, lon_lat_to_tile, tile_point_lon_lat, TileGrid,
+};
 
 /// 타일 한 변을 나누는 칸 수. 넓은 타일(낮은 줌)에서도 TM 곡률을 따라가게 한다.
 pub const TILE_MESH_STEPS: usize = 4;
+
+const fn grid_src_epsg(grid: TileGrid) -> u32 {
+    match grid {
+        TileGrid::WebMercator => 4326,
+        TileGrid::Korea5179 => 5179,
+    }
+}
+
+/// Verifies the legacy `&TmParams` compatibility parameter matches `view.work_crs` so mismatched
+/// or non-finite parameters fail closed instead of silently projecting in the wrong belt.
+pub(crate) fn params_match_work_crs(params: &TmParams, crs: WorkCrs) -> bool {
+    let Some(expected) = TmParams::for_crs(crs.into()) else {
+        return false;
+    };
+    params.lon0_deg.to_bits() == expected.lon0_deg.to_bits()
+        && params.lat0_deg.to_bits() == expected.lat0_deg.to_bits()
+        && params.k0.to_bits() == expected.k0.to_bits()
+        && params.false_e.to_bits() == expected.false_e.to_bits()
+        && params.false_n.to_bits() == expected.false_n.to_bits()
+}
 
 /// 타일 (z, tx, ty) 의 메시 꼭짓점(화면 좌표). 북→남 행, 서→동 열 순서로 (STEPS+1)² 개.
 #[must_use]
@@ -44,24 +68,67 @@ pub fn tile_grid_points(
     tile_grid_points_in(TileGrid::WebMercator, view, params, rect, (z, tx, ty), n)
 }
 
-/// The mesh of a tile of any grid (`tile`: level, column, row), `n` cells along a side.
+/// Projects a tile grid (`WebMercator`: EPSG:4326 -> work CRS, `Korea5179`: EPSG:5179 -> work CRS)
+/// using a caller-hoisted PROJ `Transformer`.
 #[must_use]
-pub fn tile_grid_points_in(grid: TileGrid, view: &TileView, params: &TmParams, rect: Rect, tile: (u8, u32, u32), n: usize) -> Option<Vec<Pos2>> {
+pub(crate) fn tile_grid_points_with(
+    grid: TileGrid,
+    view: &TileView,
+    to_work: &Transformer,
+    rect: Rect,
+    tile: (u8, u32, u32),
+    n: usize,
+) -> Option<Vec<Pos2>> {
+    if n == 0 {
+        return None;
+    }
     let (z, tx, ty) = tile;
     let mut pts = Vec::with_capacity((n + 1) * (n + 1));
     for j in 0..=n {
         for i in 0..=n {
             let fx = f64::from(tx) + i as f64 / n as f64;
             let fy = f64::from(ty) + j as f64 / n as f64;
-            let (lon, lat) = grid_point_lon_lat(grid, z, fx, fy);
-            let m = lonlat_to_tm(lon, lat, params);
+            let src = match grid {
+                TileGrid::WebMercator => {
+                    let (lon, lat) = tile_point_lon_lat(z, fx, fy);
+                    if !lon.is_finite() || !lat.is_finite() {
+                        return None;
+                    }
+                    [lon, lat]
+                }
+                TileGrid::Korea5179 => korea_grid_point_5179(z, fx, fy)?,
+            };
+            let m = to_work.transform(src).ok()?;
             if !m[0].is_finite() || !m[1].is_finite() {
                 return None;
             }
-            pts.push(view.meters_to_screen(rect, m));
+            let pos = view.meters_to_screen(rect, m);
+            if !pos.x.is_finite() || !pos.y.is_finite() {
+                return None;
+            }
+            pts.push(pos);
         }
     }
     Some(pts)
+}
+
+/// The mesh of a tile of any grid (`tile`: level, column, row), `n` cells along a side.
+/// Uses PROJ (`strata_engine::Transformer`, thread-local cached); `params` is checked against
+/// `view.work_crs` to preserve compatibility with out-of-scope callers.
+#[must_use]
+pub fn tile_grid_points_in(
+    grid: TileGrid,
+    view: &TileView,
+    params: &TmParams,
+    rect: Rect,
+    tile: (u8, u32, u32),
+    n: usize,
+) -> Option<Vec<Pos2>> {
+    if !params_match_work_crs(params, view.work_crs) {
+        return None;
+    }
+    let to_work = Transformer::new(grid_src_epsg(grid), view.work_crs.epsg_code()).ok()?;
+    tile_grid_points_with(grid, view, &to_work, rect, tile, n)
 }
 
 /// 메시를 텍스처로 칠한다. `uv` 는 텍스처에서 쓸 부분이다(전체면 0..1).
@@ -120,38 +187,92 @@ pub fn screen_tile_range(
     screen_tile_range_in(TileGrid::WebMercator, view, params, rect, z)
 }
 
-/// The same for any grid. A grid that stands askew to longitude and latitude (EPSG:5179) is asked at all
-/// four corners of the box, so that no tile of the screen is left out.
+/// Screen tile range `(x0, y0, x1, y1)` using a caller-hoisted PROJ `Transformer`
+/// (`work_crs -> EPSG:4326` for `WebMercator`, `work_crs -> EPSG:5179` for `Korea5179`).
 #[must_use]
-pub fn screen_tile_range_in(grid: TileGrid, view: &TileView, params: &TmParams, rect: Rect, z: u8) -> Option<(u32, u32, u32, u32)> {
+pub(crate) fn screen_tile_range_with(
+    grid: TileGrid,
+    view: &TileView,
+    to_grid: &Transformer,
+    rect: Rect,
+    z: u8,
+) -> Option<(u32, u32, u32, u32)> {
     let corners = [
         view.screen_to_meters(rect, rect.left_top()),
         view.screen_to_meters(rect, rect.right_top()),
         view.screen_to_meters(rect, rect.left_bottom()),
         view.screen_to_meters(rect, rect.right_bottom()),
     ];
-    let mut lon_min = f64::INFINITY;
-    let mut lon_max = f64::NEG_INFINITY;
-    let mut lat_min = f64::INFINITY;
-    let mut lat_max = f64::NEG_INFINITY;
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
     for m in corners {
-        let [lon, lat] = tm_to_lonlat(m[0], m[1], params);
-        if !lon.is_finite() || !lat.is_finite() {
+        if !m[0].is_finite() || !m[1].is_finite() {
             return None;
         }
-        lon_min = lon_min.min(lon);
-        lon_max = lon_max.max(lon);
-        lat_min = lat_min.min(lat);
-        lat_max = lat_max.max(lat);
+        let [gx, gy] = to_grid.transform(m).ok()?;
+        if !gx.is_finite() || !gy.is_finite() {
+            return None;
+        }
+        min_x = min_x.min(gx);
+        max_x = max_x.max(gx);
+        min_y = min_y.min(gy);
+        max_y = max_y.max(gy);
     }
-    let tiles = [(lon_min, lat_max), (lon_max, lat_max), (lon_min, lat_min), (lon_max, lat_min)].map(|(lon, lat)| grid_tile_of(grid, lon, lat, z));
-    let (xs, ys) = (tiles.map(|tile| tile.0), tiles.map(|tile| tile.1));
-    Some((xs.into_iter().min()?, ys.into_iter().min()?, xs.into_iter().max()?, ys.into_iter().max()?))
+    let box_corners = [(min_x, max_y), (max_x, max_y), (min_x, min_y), (max_x, min_y)];
+    let mut x0 = u32::MAX;
+    let mut y0 = u32::MAX;
+    let mut x1 = 0_u32;
+    let mut y1 = 0_u32;
+    for (gx, gy) in box_corners {
+        let (tx, ty) = match grid {
+            TileGrid::WebMercator => lon_lat_to_tile(gx, gy, z),
+            TileGrid::Korea5179 => korea_tile_of_5179(gx, gy, z)?,
+        };
+        x0 = x0.min(tx);
+        y0 = y0.min(ty);
+        x1 = x1.max(tx);
+        y1 = y1.max(ty);
+    }
+    Some((x0, y0, x1, y1))
 }
 
-/// 화면 가운데의 위도(지적 줌 고르기에 쓴다).
+/// The same for any grid. A grid that stands askew to longitude and latitude (EPSG:5179) is asked at all
+/// four corners of the box, so that no tile of the screen is left out.
+#[must_use]
+pub fn screen_tile_range_in(
+    grid: TileGrid,
+    view: &TileView,
+    params: &TmParams,
+    rect: Rect,
+    z: u8,
+) -> Option<(u32, u32, u32, u32)> {
+    if !params_match_work_crs(params, view.work_crs) {
+        return None;
+    }
+    let to_grid = Transformer::new(view.work_crs.epsg_code(), grid_src_epsg(grid)).ok()?;
+    screen_tile_range_with(grid, view, &to_grid, rect, z)
+}
+
+/// 화면 가운데의 위도(EPSG:4326, 지적 줌 고르기에 쓴다). Returns `f64::NAN` on CRS/transform failure
+/// so `cadastral_zoom_for` fails closed (`None`).
 #[must_use]
 pub fn screen_center_lat(view: &TileView, params: &TmParams, rect: Rect) -> f64 {
+    if !params_match_work_crs(params, view.work_crs) {
+        return f64::NAN;
+    }
     let m = view.screen_to_meters(rect, rect.center());
-    tm_to_lonlat(m[0], m[1], params)[1]
+    if !m[0].is_finite() || !m[1].is_finite() {
+        return f64::NAN;
+    }
+    let Ok(to_wgs) = Transformer::new(view.work_crs.epsg_code(), 4326) else {
+        return f64::NAN;
+    };
+    match to_wgs.transform(m) {
+        Ok([lon, lat]) if lon.is_finite() && lat.is_finite() && (-90.0..=90.0).contains(&lat) => {
+            lat
+        }
+        _ => f64::NAN,
+    }
 }

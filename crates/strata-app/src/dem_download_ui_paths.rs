@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use strata_geo::crs_transform::{tm_to_lonlat, TmParams};
+use strata_engine::Transformer;
 use strata_net::dem_copernicus::{self, dem_target_file_name, Wgs84Extent, DEM_RASTER_FILE_NAME};
-use strata_types::crs::{CrsCode, WorkCrs};
+use strata_types::crs::WorkCrs;
 
 /// C++ `MainWindowDownloads.cpp:134-135` — 조사 파일 옆 `DEM/원본` 폴더에 받는다.
 pub const DEM_FOLDER_NAME: &str = "DEM";
@@ -46,34 +46,16 @@ pub fn ensure_dem_folder(survey_path: Option<&Path>) -> bool {
 }
 
 /// C++ `MainWindowDownloads.cpp:176-187` — 작업 좌표계 화면 범위를 EPSG:4326 으로 옮긴
-/// 네 모서리의 바깥 범위. `QgsCoordinateTransform::transformBoundingBox` 와 같다.
+/// 바깥 범위. `QgsCoordinateTransform::transformBoundingBox` 와 같다.
 #[must_use]
 pub fn wgs84_extent_from_work(bbox: [f64; 4], work_crs: WorkCrs) -> Option<Wgs84Extent> {
-    let params = TmParams::for_crs(match work_crs {
-        WorkCrs::Epsg5186 => CrsCode::Epsg5186,
-        WorkCrs::Epsg5187 => CrsCode::Epsg5187,
-    })?;
     let [min_x, min_y, max_x, max_y] = bbox;
     if ![min_x, min_y, max_x, max_y].iter().all(|v| v.is_finite()) || max_x <= min_x || max_y <= min_y
     {
         return None;
     }
-    let corners = [
-        tm_to_lonlat(min_x, min_y, &params),
-        tm_to_lonlat(min_x, max_y, &params),
-        tm_to_lonlat(max_x, min_y, &params),
-        tm_to_lonlat(max_x, max_y, &params),
-    ];
-    let mut min_lon = f64::INFINITY;
-    let mut min_lat = f64::INFINITY;
-    let mut max_lon = f64::NEG_INFINITY;
-    let mut max_lat = f64::NEG_INFINITY;
-    for [lon, lat] in corners {
-        min_lon = min_lon.min(lon);
-        max_lon = max_lon.max(lon);
-        min_lat = min_lat.min(lat);
-        max_lat = max_lat.max(lat);
-    }
+    let to_wgs = Transformer::new(work_crs.epsg_code(), 4326).ok()?;
+    let [min_lon, min_lat, max_lon, max_lat] = to_wgs.transform_box(bbox).ok()?;
     let extent = Wgs84Extent::new(min_lon, min_lat, max_lon, max_lat);
     extent.is_valid_wgs84().then_some(extent)
 }

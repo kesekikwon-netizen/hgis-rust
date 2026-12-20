@@ -5,24 +5,23 @@
 //! (`MainWindow.cpp:1378-1396`, :1493-1508)가 지도 칸 크기가 정해졌을 때 한 번 이 범위로 맞춘다.
 //! 그 뒤 clampCanvasToKorea 는 이 범위 안쪽이라 바꾸는 것이 없다.
 
-use strata_geo::crs_transform::{lonlat_to_tm, TmParams};
-use strata_types::crs::{CrsCode, WorkCrs};
+use strata_engine::Transformer;
+use strata_types::crs::WorkCrs;
 
 use super::tabs_home_map_state::HomeMapTabState;
 
-/// 한반도 경위도 범위(124.5~132°E, 33~39.5°N)의 네 모서리를 작업 좌표계로 옮겨 그 안쪽 직사각형
-/// [xmin, ymin, xmax, ymax] 를 구한다. 경위도 직사각형은 웹 메르카토르에서도 직사각형이므로
-/// C++ 의 4326 -> 3857 -> 작업 좌표계 경로와 같은 모서리다.
+/// 한반도 경위도 범위(EPSG:4326, 124.5~132°E, 33~39.5°N)의 네 모서리를 PROJ 로 작업 좌표계로 옮겨
+/// 그 안쪽 직사각형 `[xmin, ymin, xmax, ymax]` 를 구한다. 경위도 직사각형은 웹 메르카토르에서도
+/// 직사각형이므로 C++ 의 4326 -> 3857 -> 작업 좌표계 경로와 같은 모서리다.
 pub(super) fn korea_fill_extent(work_crs: WorkCrs) -> Option<[f64; 4]> {
-    let code = match work_crs {
-        WorkCrs::Epsg5186 => CrsCode::Epsg5186,
-        WorkCrs::Epsg5187 => CrsCode::Epsg5187,
-    };
-    let p = TmParams::for_crs(code)?;
-    let sw = lonlat_to_tm(124.5, 33.0, &p);
-    let se = lonlat_to_tm(132.0, 33.0, &p);
-    let ne = lonlat_to_tm(132.0, 39.5, &p);
-    let nw = lonlat_to_tm(124.5, 39.5, &p);
+    let to_work = Transformer::new(4326, work_crs.epsg_code()).ok()?;
+    let sw = to_work.transform([124.5, 33.0]).ok()?;
+    let se = to_work.transform([132.0, 33.0]).ok()?;
+    let ne = to_work.transform([132.0, 39.5]).ok()?;
+    let nw = to_work.transform([124.5, 39.5]).ok()?;
+    if ![sw, se, ne, nw].iter().flatten().all(|v| v.is_finite()) {
+        return None;
+    }
     let ext = [sw[0].max(nw[0]), sw[1].max(se[1]), se[0].min(ne[0]), nw[1].min(ne[1])];
     (ext[2] > ext[0] && ext[3] > ext[1]).then_some(ext)
 }
@@ -68,16 +67,12 @@ impl HomeMapTabState {
     }
 }
 
-/// C++ `koreaExtentForCrs`(`BasemapOps.cpp:2406-2418`) — 같은 경위도 범위를 작업 좌표계로 옮긴
-/// 바깥 상자(transformBoundingBox). 둘레를 촘촘히 옮겨 가장 바깥 값을 잡는다(PROJ proj_trans_bounds
-/// 처럼 변마다 21 점).
+/// C++ `koreaExtentForCrs`(`BasemapOps.cpp:2406-2418`) — 같은 경위도 범위(EPSG:4326)를 PROJ 로
+/// 작업 좌표계로 옮긴 바깥 상자(`QgsCoordinateTransform::transformBoundingBox` / `Transformer::transform_box`).
 pub(super) fn korea_outer_extent(work_crs: WorkCrs) -> Option<[f64; 4]> {
-    let code = match work_crs {
-        WorkCrs::Epsg5186 => CrsCode::Epsg5186,
-        WorkCrs::Epsg5187 => CrsCode::Epsg5187,
-    };
-    let p = TmParams::for_crs(code)?;
-    Some(crate::survey_paint_layers::outer_box_of(|lon, lat| lonlat_to_tm(lon, lat, &p), [124.5, 33.0, 132.0, 39.5]))
+    let to_work = Transformer::new(4326, work_crs.epsg_code()).ok()?;
+    let ext = to_work.transform_box([124.5, 33.0, 132.0, 39.5]).ok()?;
+    (ext.iter().all(|v| v.is_finite()) && ext[2] > ext[0] && ext[3] > ext[1]).then_some(ext)
 }
 
 impl HomeMapTabState {

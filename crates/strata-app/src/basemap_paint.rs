@@ -10,14 +10,18 @@
 use std::collections::HashSet;
 
 use eframe::egui::{self, Color32, Pos2, Rect};
+use strata_engine::Transformer;
 use strata_geo::crs_transform::TmParams;
 
 use crate::basemap_cadastral_jobs::{
     BasemapFetcher, CadKey, RestDecision, TexKey, MAX_UPLOADS_PER_FRAME,
 };
 use crate::basemap_fetch::tile_filename_key;
-use crate::basemap_mesh::{paint_tile_mesh, paint_tile_overlay, screen_tile_range, tile_mesh_points};
-use crate::basemap_tiles::TileKind;
+use crate::basemap_mesh::{
+    paint_tile_mesh, paint_tile_overlay, params_match_work_crs, screen_tile_range_with,
+    tile_grid_points_with, TILE_MESH_STEPS,
+};
+use crate::basemap_tiles::{TileGrid, TileKind};
 
 #[path = "basemap_cache.rs"]
 mod cache;
@@ -53,10 +57,11 @@ where
     if !kind.is_xyz() || !rect.is_positive() {
         return 0;
     }
-    let Some(params) = tm_params_for(view.work_crs) else {
+    let work_epsg = view.work_crs.epsg_code();
+    let (Ok(to_wgs), Ok(to_work)) = (Transformer::new(work_epsg, 4326), Transformer::new(4326, work_epsg)) else {
         return 0;
     };
-    let Some((x0, y0, x1, y1)) = screen_tile_range(view, &params, rect, z) else {
+    let Some((x0, y0, x1, y1)) = screen_tile_range_with(TileGrid::WebMercator, view, &to_wgs, rect, z) else {
         return 0;
     };
     let count = (x1.saturating_sub(x0) + 1) as u64 * (y1.saturating_sub(y0) + 1) as u64;
@@ -84,7 +89,7 @@ where
 
     for ty in y0..=y1 {
         for tx in x0..=x1 {
-            let Some(pts) = tile_mesh_points(view, &params, rect, z, tx, ty) else {
+            let Some(pts) = tile_grid_points_with(TileGrid::WebMercator, view, &to_work, rect, (z, tx, ty), TILE_MESH_STEPS) else {
                 continue;
             };
             if !Rect::from_points(&pts).intersects(rect) {
@@ -100,24 +105,13 @@ where
                 painted += 1;
                 continue;
             }
-            paint_tile_stand_in(
-                painter,
-                view,
-                &params,
-                rect,
-                (z, tx, ty),
-                &pts,
-                BASEMAP_MAX_ZOOM,
-                tint,
-                lift,
-                |sz, sx, sy| {
-                    let sk = (kind, sz, sx, sy);
-                    textures.get(&sk).map(|h| {
-                        used.insert(sk);
-                        h.id()
-                    })
-                },
-            );
+            paint_tile_stand_in_with(painter, (view, rect), &to_work, (z, tx, ty), &pts, (BASEMAP_MAX_ZOOM, tint, lift), |sz, sx, sy| {
+                let sk = (kind, sz, sx, sy);
+                textures.get(&sk).map(|h| {
+                    used.insert(sk);
+                    h.id()
+                })
+            });
             let dist_sq = (pts[pts.len() / 2] - center).length_sq();
             missing.push((dist_sq, tx, ty));
         }
@@ -152,15 +146,26 @@ where
 /// already in memory while `(z, tx, ty)` is still loading.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_tile_stand_in(
+    painter: &egui::Painter, view: &TileView, params: &TmParams, rect: Rect, key: CadKey,
+    pts: &[Pos2], max_zoom: u8, tint: Color32, lift: u8,
+    use_tile: impl FnMut(u8, u32, u32) -> Option<egui::TextureId>,
+) {
+    if !params_match_work_crs(params, view.work_crs) {
+        return;
+    }
+    let Ok(to_work) = Transformer::new(4326, view.work_crs.epsg_code()) else {
+        return;
+    };
+    paint_tile_stand_in_with(painter, (view, rect), &to_work, key, pts, (max_zoom, tint, lift), use_tile);
+}
+
+fn paint_tile_stand_in_with(
     painter: &egui::Painter,
-    view: &TileView,
-    params: &TmParams,
-    rect: Rect,
+    (view, rect): (&TileView, Rect),
+    to_work: &Transformer,
     (z, tx, ty): CadKey,
     pts: &[Pos2],
-    max_zoom: u8,
-    tint: Color32,
-    lift: u8,
+    (max_zoom, tint, lift): (u8, Color32, u8),
     mut use_tile: impl FnMut(u8, u32, u32) -> Option<egui::TextureId>,
 ) {
     for up in 1..=3_u8 {
@@ -188,7 +193,9 @@ pub(crate) fn paint_tile_stand_in(
         let Some(tex_id) = use_tile(cz, cx, cy) else {
             continue;
         };
-        if let Some(cpts) = tile_mesh_points(view, params, rect, cz, cx, cy) {
+        if let Some(cpts) =
+            tile_grid_points_with(TileGrid::WebMercator, view, to_work, rect, (cz, cx, cy), TILE_MESH_STEPS)
+        {
             paint_tile_mesh(painter, tex_id, &cpts, FULL_UV, tint);
             if lift > 0 {
                 paint_tile_overlay(painter, &cpts, Color32::from_white_alpha(lift));
@@ -244,7 +251,7 @@ impl TileView {
     }
 }
 
-/// WorkCrs 에 맞는 TM 투영 파라미터.
+/// WorkCrs 에 맞는 TM 투영 파라미터 (out-of-scope legacy callers only; basemap rendering uses PROJ).
 pub(crate) fn tm_params_for(crs: strata_types::crs::WorkCrs) -> Option<TmParams> {
     use strata_types::crs::WorkCrs;
     let code = match crs {
