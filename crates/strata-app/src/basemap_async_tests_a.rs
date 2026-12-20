@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, ColorImage, Pos2, RawInput, Rect};
-use strata_geo::crs_transform::lonlat_to_tm;
+use strata_engine::Transformer;
 use strata_net::tile_fetcher::BasemapSource;
 use strata_types::crs::WorkCrs;
 
@@ -33,8 +33,7 @@ pub(super) fn map_app_at(lon: f64, lat: f64, mpp: f64, size: [f32; 2]) -> (Strat
         Arc::new(|| "FAKE-TEST-KEY".to_owned()),
         Arc::new(Instant::now),
     );
-    let params = tm_params_for(WorkCrs::Epsg5187).unwrap();
-    let center = lonlat_to_tm(lon, lat, &params);
+    let center = Transformer::new(4326, WorkCrs::Epsg5187.epsg_code()).unwrap().transform([lon, lat]).unwrap();
     app.home_map.viewport = strata_canvas2d::viewport::ViewportTransform::new(
         center, mpp, [f64::from(size[0]), f64::from(size[1])],
     );

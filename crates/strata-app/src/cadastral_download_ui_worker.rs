@@ -6,8 +6,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use strata_engine::Transformer;
 use strata_net::vworld_client::{self, VworldClient};
-use strata_types::crs::{CrsCode, WorkCrs};
+use strata_types::crs::WorkCrs;
 
 use super::cadastral_download_ui_paths::{
     cadastral_district_error_ko, cadastral_zip_size_error_ko, parse_sigungu_features,
@@ -158,32 +159,19 @@ pub(crate) fn run_download(
     outcome
 }
 
-/// C++ `CadastralPortal.cpp:222-227` — 조사구역 + 5km 둘레의 바깥 상자(= 조사구역 바깥 상자 ± 5km)를 WGS84 사각 범위로.
+/// C++ `CadastralPortal.cpp:222-227` — 조사구역 + 5km 둘레의 바깥 상자(= 조사구역 바깥 상자 ± 5km)를
+/// WGS84(EPSG:4326 `[min_lon, min_lat, max_lon, max_lat]`) 사각 범위로.
 fn cadastral_work_box(area: [f64; 4], work_crs: WorkCrs) -> Option<[f64; 4]> {
-    let src = match work_crs {
-        WorkCrs::Epsg5186 => CrsCode::Epsg5186,
-        WorkCrs::Epsg5187 => CrsCode::Epsg5187,
-    };
     let r = strata_net::ngii_topographic::NgiiTopographicClient::SCOPE_RADIUS_M;
     let box_work = vworld_client::cadastral_search_box(area, r)?;
-    let to_wgs = strata_geo::crs_transform::CrsTransformer::new(src, CrsCode::Epsg4326);
-    let corners = [
-        to_wgs.transform_xy(box_work[0], box_work[1]),
-        to_wgs.transform_xy(box_work[0], box_work[3]),
-        to_wgs.transform_xy(box_work[2], box_work[1]),
-        to_wgs.transform_xy(box_work[2], box_work[3]),
-    ];
-    let mut out = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    for [lon, lat] in corners {
-        if !lon.is_finite() || !lat.is_finite() {
-            return None;
-        }
-        out[0] = out[0].min(lon);
-        out[1] = out[1].min(lat);
-        out[2] = out[2].max(lon);
-        out[3] = out[3].max(lat);
-    }
-    Some(out)
+    let to_wgs = Transformer::new(work_crs.epsg_code(), 4326).ok()?;
+    let out = to_wgs.transform_box(box_work).ok()?;
+    (out.iter().all(|v| v.is_finite())
+        && (-180.0..=180.0).contains(&out[0])
+        && (-180.0..=180.0).contains(&out[2])
+        && (-90.0..=90.0).contains(&out[1])
+        && (-90.0..=90.0).contains(&out[3]))
+    .then_some(out)
 }
 
 /// C++ `CadastralPortal.cpp:235` — `QUrlQuery page` 를 붙인다.

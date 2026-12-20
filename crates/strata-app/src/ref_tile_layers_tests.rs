@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use eframe::egui::{self, epaint::Shape, vec2, Color32, ColorImage, Pos2, RawInput, Rect};
-use strata_geo::crs_transform::lonlat_to_tm;
+use strata_engine::Transformer;
 use strata_net::tile_fetcher::BasemapSource;
 use strata_storage::edit_buffer::{FeatureRecord, LayerEditBuffer};
 use strata_storage::survey_gpkg_read::SurveyFileTable;
@@ -17,7 +17,6 @@ use strata_types::schema::{DomainLayerKey, LegendGroup};
 use super::{ref_tile_layer, DAEDONGYEOJIDO};
 use crate::app_state::StrataAppState;
 use crate::basemap_cadastral_jobs::{shared_tile_fetchers_with_clock, CachedApiKey, TexKey};
-use crate::basemap_paint::tm_params_for;
 use crate::basemap_tile_key::VIEW_REST_TIME;
 use crate::basemap_tiles::TileKind;
 
@@ -25,7 +24,7 @@ use crate::basemap_tiles::TileKind;
 pub(super) const GYEONGJU: (f64, f64) = (129.22, 35.84);
 
 pub(super) fn work_xy(lon: f64, lat: f64) -> [f64; 2] {
-    lonlat_to_tm(lon, lat, &tm_params_for(WorkCrs::Epsg5187).unwrap())
+    Transformer::new(4326, WorkCrs::Epsg5187.epsg_code()).unwrap().transform([lon, lat]).unwrap()
 }
 
 /// A map app looking at `centre` (work CRS metres) with the default two background rows.
@@ -255,7 +254,6 @@ fn test_f1_view_across_the_rim_asks_only_for_tiles_that_reach_into_the_circle() 
     add_old_map_and_look_at(&mut app, [centre[0] + 100_000.0, centre[1]], 100.0);
     let (asked, _) = paint_at_rest(&mut app, rect, None);
     assert!(!asked.is_empty());
-    let params = tm_params_for(WorkCrs::Epsg5187).unwrap();
     let mut beyond = 0;
     for &(_, z, x, y) in &asked {
         // Nearest corner of the tile to the survey area, in work CRS metres.
@@ -263,7 +261,7 @@ fn test_f1_view_across_the_rim_asks_only_for_tiles_that_reach_into_the_circle() 
             .iter()
             .map(|&(dx, dy)| {
                 let (lon, lat) = crate::basemap_tiles::tile_point_lon_lat(z, f64::from(x) + dx, f64::from(y) + dy);
-                let m = lonlat_to_tm(lon, lat, &params);
+                let m = work_xy(lon, lat);
                 (m[0] - centre[0]).hypot(m[1] - centre[1])
             })
             .fold(f64::INFINITY, f64::min);

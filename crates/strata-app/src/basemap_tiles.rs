@@ -49,45 +49,78 @@ impl TileKind {
     }
 }
 
-/// The grid `Korea5179`: its north-west corner (x, y), the side of a tile of level 0 (256 pixels of
-/// 55 845 639.682136305 * 0.28 mm) and its finest level.
+/// The grid `Korea5179`: its north-west corner (x, y) in EPSG:5179 metres, the side of a tile of
+/// level 0 (256 pixels of 55 845 639.682136305 * 0.28 mm), and its finest level.
 const KOREA_CORNER: [f64; 2] = [-200_000.0, 4_000_000.0];
 const KOREA_TILE_0: f64 = 256.0 * 55_845_639.682_136_305 * 0.000_28;
 const KOREA_FINEST: u8 = 16;
-const KOREA_TM: strata_geo::crs_transform::TmParams = match strata_geo::crs_transform::TmParams::for_crs(strata_types::crs::CrsCode::Epsg5179) {
-    Some(params) => params,
-    None => panic!("EPSG:5179 is a known TM system"),
-};
 
 fn korea_tile_side(z: u8) -> f64 {
     KOREA_TILE_0 / f64::from(1_u32 << u32::from(z.min(KOREA_FINEST)))
 }
 
-/// A point of a grid (level, column and row with fractions) as longitude and latitude.
+/// Native EPSG:5179 metres `[x, y]` for a fractional `(fx, fy)` point in the `Korea5179` WMTS grid.
+pub(crate) fn korea_grid_point_5179(z: u8, fx: f64, fy: f64) -> Option<[f64; 2]> {
+    if !fx.is_finite() || !fy.is_finite() {
+        return None;
+    }
+    let side = korea_tile_side(z);
+    let xy = [KOREA_CORNER[0] + fx * side, KOREA_CORNER[1] - fy * side];
+    (xy[0].is_finite() && xy[1].is_finite()).then_some(xy)
+}
+
+/// Tile `(col, row)` of the `Korea5179` WMTS grid holding EPSG:5179 metres `(x, y)`.
+pub(crate) fn korea_tile_of_5179(x: f64, y: f64, z: u8) -> Option<(u32, u32)> {
+    if !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let side = korea_tile_side(z);
+    let last = f64::from((1_u32 << u32::from(z.min(KOREA_FINEST))) - 1);
+    let col = ((x - KOREA_CORNER[0]) / side).floor().clamp(0.0, last);
+    let row = ((KOREA_CORNER[1] - y) / side).floor().clamp(0.0, last);
+    (col.is_finite() && row.is_finite()).then_some((col as u32, row as u32))
+}
+
+/// A point of a grid (level, column and row with fractions) as longitude and latitude (EPSG:4326).
+/// Used by tests; production mesh rendering projects directly from the grid CRS via PROJ.
+#[cfg(test)]
 #[must_use]
 pub fn grid_point_lon_lat(grid: TileGrid, z: u8, fx: f64, fy: f64) -> (f64, f64) {
     match grid {
         TileGrid::WebMercator => tile_point_lon_lat(z, fx, fy),
         TileGrid::Korea5179 => {
-            let side = korea_tile_side(z);
-            let [lon, lat] = strata_geo::crs_transform::tm_to_lonlat(KOREA_CORNER[0] + fx * side, KOREA_CORNER[1] - fy * side, &KOREA_TM);
-            (lon, lat)
+            let Some(xy) = korea_grid_point_5179(z, fx, fy) else {
+                return (f64::NAN, f64::NAN);
+            };
+            let Ok(tr) = strata_engine::Transformer::new(5179, 4326) else {
+                return (f64::NAN, f64::NAN);
+            };
+            match tr.transform(xy) {
+                Ok([lon, lat]) if lon.is_finite() && lat.is_finite() => (lon, lat),
+                _ => (f64::NAN, f64::NAN),
+            }
         }
     }
 }
 
-/// The tile of a grid that holds a longitude and latitude at a level.
+/// The tile of a grid that holds a longitude and latitude (EPSG:4326) at a level.
+/// Used by tests; production screen-range queries fail closed via `korea_tile_of_5179`.
+#[cfg(test)]
 #[must_use]
 pub fn grid_tile_of(grid: TileGrid, lon: f64, lat: f64, z: u8) -> (u32, u32) {
     match grid {
         TileGrid::WebMercator => lon_lat_to_tile(lon, lat, z),
         TileGrid::Korea5179 => {
-            let (side, [x, y]) = (korea_tile_side(z), strata_geo::crs_transform::lonlat_to_tm(lon, lat, &KOREA_TM));
-            let last = f64::from((1_u32 << u32::from(z.min(KOREA_FINEST))) - 1);
-            // A whole number between 0 and the last column or row of the level.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let place = |along: f64| if along.is_finite() { (along / side).floor().clamp(0.0, last) as u32 } else { 0 };
-            (place(x - KOREA_CORNER[0]), place(KOREA_CORNER[1] - y))
+            if !lon.is_finite() || !lat.is_finite() {
+                return (0, 0);
+            }
+            let Ok(tr) = strata_engine::Transformer::new(4326, 5179) else {
+                return (0, 0);
+            };
+            match tr.transform([lon, lat]) {
+                Ok([x, y]) => korea_tile_of_5179(x, y, z).unwrap_or((0, 0)),
+                Err(_) => (0, 0),
+            }
         }
     }
 }

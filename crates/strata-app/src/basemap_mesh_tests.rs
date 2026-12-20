@@ -9,22 +9,27 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use eframe::egui::{vec2, Pos2, Rect};
-use strata_geo::crs_transform::lonlat_to_tm;
+use strata_engine::Transformer;
 use strata_net::tile_fetcher::BasemapSource;
 use strata_types::crs::WorkCrs;
 
 use crate::app_state::StrataAppState;
-use crate::basemap_mesh::{screen_tile_range, tile_mesh_points, TILE_MESH_STEPS};
+use crate::basemap_mesh::{
+    screen_center_lat, screen_tile_range, screen_tile_range_in, tile_grid_points_in,
+    tile_mesh_points, TILE_MESH_STEPS,
+};
 use crate::basemap_paint::{tm_params_for, TileView};
-use crate::basemap_tiles::{lon_lat_to_tile, TileKind};
+use crate::basemap_tiles::{lon_lat_to_tile, TileGrid, TileKind};
 
 /// 춘천 시내(사용자 화면) — EPSG:5187 중앙자오선 129° 에서 1.27° 서쪽이라 타일이 약 0.8° 기운다.
 const CHUNCHEON: (f64, f64) = (127.73, 37.88);
 
 fn chuncheon_view(mpp: f64) -> (TileView, Rect) {
     let rect = Rect::from_min_size(Pos2::ZERO, vec2(1480.0, 625.0));
-    let params = tm_params_for(WorkCrs::Epsg5187).unwrap();
-    let c = lonlat_to_tm(CHUNCHEON.0, CHUNCHEON.1, &params);
+    let c = Transformer::new(4326, WorkCrs::Epsg5187.epsg_code())
+        .unwrap()
+        .transform([CHUNCHEON.0, CHUNCHEON.1])
+        .unwrap();
     let vp = strata_canvas2d::viewport::ViewportTransform::new(c, mpp, [1480.0, 625.0]);
     (TileView::from_viewport(&vp, rect, WorkCrs::Epsg5187), rect)
 }
@@ -247,5 +252,31 @@ fn test_cadastral_fetch_runs_once_and_failures_wait() {
     assert!(!f.request_with((18, 999, 0), None, || None), "상한을 넘겨 받으면 안 된다");
     for _ in 0..MAX_IN_FLIGHT {
         let _ = tx2.send(());
+    }
+}
+
+/// GEO1b: tile mesh, screen range, and centre latitude use PROJ (`strata_engine::Transformer`) for
+/// both WebMercator (4326 -> work CRS) and Korea5179 (5179 -> work CRS) and fail closed on CRS mismatch.
+#[test]
+fn test_geo1b_proj_mesh_korea5179_seams_and_fail_closed_mismatch() {
+    let (view, rect) = chuncheon_view(10.0);
+    let ok_params = tm_params_for(WorkCrs::Epsg5187).unwrap();
+    let wrong_params = tm_params_for(WorkCrs::Epsg5186).unwrap();
+
+    // Centre latitude matches direct PROJ EPSG:5187 -> EPSG:4326 within 1e-9 deg; mismatch returns NaN.
+    let lat = screen_center_lat(&view, &ok_params, rect);
+    assert!((lat - CHUNCHEON.1).abs() < 1e-9, "expected {}, got {lat}", CHUNCHEON.1);
+    assert!(screen_center_lat(&view, &wrong_params, rect).is_nan());
+    assert!(screen_tile_range(&view, &wrong_params, rect, 15).is_none());
+    assert!(tile_mesh_points(&view, &wrong_params, rect, 15, 0, 0).is_none());
+
+    // Korea5179 grid projects directly via PROJ 5179 -> 5187 with bit-identical shared neighbour edges.
+    let (x0, y0, x1, y1) = screen_tile_range_in(TileGrid::Korea5179, &view, &ok_params, rect, 11).unwrap();
+    assert!(x1 >= x0 && y1 >= y0);
+    let a = tile_grid_points_in(TileGrid::Korea5179, &view, &ok_params, rect, (11, x0, y0), TILE_MESH_STEPS).unwrap();
+    let right = tile_grid_points_in(TileGrid::Korea5179, &view, &ok_params, rect, (11, x0 + 1, y0), TILE_MESH_STEPS).unwrap();
+    let w = TILE_MESH_STEPS + 1;
+    for j in 0..=TILE_MESH_STEPS {
+        assert_eq!(a[j * w + TILE_MESH_STEPS], right[j * w], "Korea5179 shared edge row {j}");
     }
 }

@@ -3,8 +3,9 @@
 //! C++ `MainWindowCadastral.cpp:121`, `CadastralPortal.cpp:232-258` 1:1.
 //! `cadastral_download_ui.rs` 가 300줄 규칙에 맞춰 나눈 파일이다. 옮긴 항목은 그대로다.
 
-use strata_types::crs::{CrsCode, WorkCrs};
+use strata_engine::Transformer;
 use strata_net::vworld_client;
+use strata_types::crs::WorkCrs;
 
 /// C++ `CadastralPortal.cpp:232-236` — 시·군·구 목록 한 쪽에 100건
 pub(crate) const CADASTRAL_CATALOG_PAGE_SIZE: u32 = 100;
@@ -92,14 +93,9 @@ pub fn cadastral_district_error_ko() -> &'static str {
 /// 작업 좌표계 중심을 EPSG:5179(공식 신청 좌표계)로 옮긴다 — C++ `MainWindowDownloads.cpp:183-186`
 #[must_use]
 pub fn work_to_portal_xy(center: [f64; 2], work_crs: WorkCrs) -> Option<[f64; 2]> {
-    let src = match work_crs {
-        WorkCrs::Epsg5186 => CrsCode::Epsg5186,
-        WorkCrs::Epsg5187 => CrsCode::Epsg5187,
-    };
     if !center[0].is_finite() || !center[1].is_finite() {
         return None;
     }
-    let out = strata_geo::crs_transform::CrsTransformer::new(src, CrsCode::Epsg5179)
-        .transform_xy(center[0], center[1]);
+    let out = Transformer::new(work_crs.epsg_code(), 5179).ok()?.transform(center).ok()?;
     (out[0].is_finite() && out[1].is_finite()).then_some(out)
 }
