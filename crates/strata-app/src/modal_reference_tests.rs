@@ -1,0 +1,135 @@
+//! Tests for honest real-data `ReferenceStatus` (`KaReferenceStatusDialog.cpp`, `ReferenceInventory.cpp`).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use crate::app_state::{MainTab, StrataAppState};
+use crate::dialogs_modal::ActiveModalDialog;
+
+fn painted_text(app: &mut StrataAppState) -> String {
+    let ctx = eframe::egui::Context::default();
+    let mut text = String::new();
+    for _ in 0..3 {
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| {
+            let mut open = true;
+            crate::modal_reference::render_reference_status(app, ctx, &mut open);
+        });
+        text = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                eframe::egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    text
+}
+
+#[test]
+fn reference_status_contains_no_hardcoded_dates_sizes_or_city_names() {
+    let mut app = StrataAppState::new_startup();
+    app.active_tab = MainTab::Map;
+    app.modals.active = Some(ActiveModalDialog::ReferenceStatus);
+    let text = painted_text(&mut app);
+
+    for fake in [
+        "2026-11-08 02:15",
+        "2026-11-08 02:18",
+        "2026-11-08 02:20",
+        "2026-11-08 02:22",
+        "4.8 MB",
+        "12.4 MB",
+        "6.2 MB",
+        "9.1 MB",
+        "(경주시)",
+    ] {
+        assert!(!text.contains(fake), "fake value leaked: {fake}\n{text}");
+    }
+    // No local files and no online layers loaded -> offline 0, online 0, missing 7.
+    assert!(
+        text.contains("현장 사용 가능 0개 · 인터넷 필요 0개 · 파일 없음 7개"),
+        "expected honest zero counts when nothing is loaded:\n{text}"
+    );
+}
+
+#[test]
+fn reference_status_reads_real_file_metadata_and_topo_button_targets_import() {
+    let dir = tempfile::tempdir().expect("temp");
+    let survey = dir.path().join("survey.gpkg");
+    std::fs::write(&survey, b"stub").expect("survey");
+    let river = dir.path().join("수계도_VWorld.gpkg");
+    let river_bytes = vec![0x42_u8; 2048];
+    std::fs::write(&river, &river_bytes).expect("river");
+
+    let mut app = StrataAppState::new_startup();
+    app.survey_path = Some(survey);
+    let rows = crate::modal_reference_data::collect_reference_status_rows(&app);
+    assert_eq!(rows.len(), 7);
+
+    let topo = rows.iter().find(|r| r.kind == "수치지형도").expect("topo row");
+    assert_eq!(
+        topo.download_modal,
+        ActiveModalDialog::TopographicImport,
+        "topo row must target TopographicImport, not legacy NgiiTopoDownload"
+    );
+    assert!(!topo.is_offline());
+
+    let hydro = rows.iter().find(|r| r.kind == "수계도").expect("hydro row");
+    assert!(hydro.is_offline(), "existing 수계도_VWorld.gpkg must be offline-ready");
+    assert_eq!(hydro.size_text, "2.0 KB");
+    assert_ne!(hydro.received_text, "받지 않음");
+    assert_ne!(hydro.received_text, "파일 없음");
+    assert!(hydro.received_text.len() >= 16, "expected YYYY-MM-DD HH:MM: {}", hydro.received_text);
+
+    // Absent rows must report honest placeholders.
+    let cad = rows.iter().find(|r| r.kind == "지적도").expect("cad row");
+    assert!(!cad.is_offline());
+    assert_eq!(cad.size_text, "—");
+    assert_eq!(cad.received_text, "받지 않음");
+}
+
+#[test]
+fn reference_status_finds_real_subdirectories_and_caches_between_frames() {
+    let dir = tempfile::tempdir().expect("temp");
+    let survey = dir.path().join("survey.gpkg");
+    std::fs::write(&survey, b"stub").expect("survey");
+
+    let cad_dir = dir.path().join("지적도").join("표시");
+    std::fs::create_dir_all(&cad_dir).expect("cad dir");
+    std::fs::write(cad_dir.join("abc.gpkg"), vec![0_u8; 1024]).expect("cad gpkg");
+
+    let topo_dir = dir.path().join("지형도").join("합침");
+    std::fs::create_dir_all(&topo_dir).expect("topo dir");
+    std::fs::write(topo_dir.join("수치지형도-합침-100.gpkg"), vec![0_u8; 3072]).expect("topo gpkg");
+
+    let mut app = StrataAppState::new_startup();
+    app.survey_path = Some(survey);
+    let rows = crate::modal_reference_data::collect_reference_status_rows(&app);
+
+    let cad = rows.iter().find(|r| r.kind == "지적도").expect("cad");
+    assert!(cad.is_offline(), "지적도/표시/*.gpkg must be detected");
+    assert_eq!(cad.size_text, "1.0 KB");
+
+    let topo = rows.iter().find(|r| r.kind == "수치지형도").expect("topo");
+    assert!(topo.is_offline(), "지형도/합침/*.gpkg must be detected");
+    assert_eq!(topo.size_text, "3.0 KB");
+
+    // Repeated frames must reuse cached rows without re-scanning filesystem.
+    super::CACHE.with(|c| *c.borrow_mut() = None);
+    super::COLLECT_COUNT.with(|c| *c.borrow_mut() = 0);
+    let _ = painted_text(&mut app);
+    let count = super::COLLECT_COUNT.with(|c| *c.borrow());
+    assert_eq!(count, 1, "3 frames with unchanged survey must collect only once");
+
+    // Force refresh increments collect count.
+    let _ = super::get_or_collect(&app, true);
+    let count2 = super::COLLECT_COUNT.with(|c| *c.borrow());
+    assert_eq!(count2, 2);
+}
