@@ -1,12 +1,180 @@
-//! DEM 겹선형 표고 샘플링과 3차원 벡터 헬퍼.
-//!
-//! `viewport3d_renderer` 에서 분리했다.
+//! DEM bilinear sampling, real DEM mesh construction, and 3D vector helpers
+//! (`target/cpp-ref/src/core/Terrain3dService.cpp:163-216`).
 
-use crate::atmosphere_agx::sample_bilinear;
+use crate::terrain3d_camera::TERRAIN3D_MAX_EDGE_CAP;
 
 pub const HGIS_DEM_NODATA_VAL: f32 = -9999.0;
 
-/// C++ `SectionProfileExtractor::sampleDemBilinear` — 2x2 인접 셀 쌍선형 보간 및 격자 바깥/NoData 방어
+const MIN_EXTENT_M: f64 = 1e-3;
+const MAX_EXTENT_M: f64 = 1e8;
+
+/// RGBA texture draped across a DEM surface (row-major, top-left = NW corner).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerrainDrapeTexture {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Real DEM surface input for `render_real_terrain3d`.
+///
+/// `extent_w_m` (east-west) and `extent_h_m` (north-south) must be projected ground metres
+/// computed by the caller (e.g. via `strata_engine::Transformer` / work CRS); this crate
+/// never applies degree-to-metre approximations. `dem` is row-major top-down (row 0 = north,
+/// col 0 = west) with at least `grid_w * grid_h` elements.
+#[derive(Debug, Clone, Copy)]
+pub struct TerrainSurfaceInput<'a> {
+    pub dem: &'a [f32],
+    pub grid_w: usize,
+    pub grid_h: usize,
+    pub extent_w_m: f64,
+    pub extent_h_m: f64,
+    pub no_data: Option<f32>,
+    pub drape: Option<&'a TerrainDrapeTexture>,
+}
+
+/// Built 3D terrain mesh in local projected metres centered at the DEM midpoint
+/// (`target/cpp-ref/src/core/Terrain3dService.h:26-34`).
+#[derive(Debug, Clone)]
+pub(crate) struct TerrainMesh3D {
+    pub cols: usize,
+    pub rows: usize,
+    /// `[mx, my, mz]` in local projected metres (+X east, +Y north, +Z exaggerated relative elevation).
+    pub positions: Vec<[f64; 3]>,
+    /// Texture coordinates `[u, v]` in `[0, 1]^2` (`u`: W->E, `v`: N->S image top-down).
+    pub uvs: Vec<[f32; 2]>,
+    /// `true` when the vertex has valid finite elevation (not NoData).
+    pub valid: Vec<bool>,
+    pub mesh_z_max_m: f64,
+    pub extent_w_m: f64,
+    pub extent_h_m: f64,
+}
+
+/// Returns `true` when `v` is non-finite or matches the caller's explicit `no_data` sentinel
+/// (`Terrain3dService.cpp:103-104`).
+#[must_use]
+pub(crate) fn is_nodata_elevation(v: f32, no_data: Option<f32>) -> bool {
+    if !v.is_finite() {
+        return true;
+    }
+    if let Some(nd) = no_data {
+        if nd.is_finite() {
+            let tol = 1e-4_f32.max(nd.abs() * 1e-6_f32);
+            return (v - nd).abs() <= tol;
+        }
+    }
+    false
+}
+
+/// Compute aspect-preserving subsampled mesh dimensions capped at `max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP)`.
+pub(crate) fn subsample_dims(grid_w: usize, grid_h: usize, max_edge: usize) -> (usize, usize) {
+    let max_e = max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP);
+    let longest = grid_w.max(grid_h);
+    if longest <= max_e {
+        (grid_w, grid_h)
+    } else {
+        let scale = max_e as f64 / longest as f64;
+        let c = (grid_w as f64 * scale).round().clamp(2.0, max_e as f64) as usize;
+        let r = (grid_h as f64 * scale).round().clamp(2.0, max_e as f64) as usize;
+        (c, r)
+    }
+}
+
+/// Build a 3D mesh strictly from the caller's real DEM elevations (`Terrain3dService.cpp:163-216`).
+///
+/// Subsamples proportionally up to `max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP)`, preserves
+/// NoData flags without clamping them to fake elevations, and returns `None` if fewer than 3
+/// valid vertices exist or inputs violate finite/bounds/overflow guards.
+#[must_use]
+pub(crate) fn build_terrain_mesh(
+    input: &TerrainSurfaceInput<'_>,
+    max_edge: usize,
+    z_exaggeration: f32,
+) -> Option<TerrainMesh3D> {
+    let needed_cells = input.grid_w.checked_mul(input.grid_h)?;
+    if input.grid_w < 2
+        || input.grid_h < 2
+        || input.dem.len() < needed_cells
+        || !(input.extent_w_m.is_finite()
+            && (MIN_EXTENT_M..=MAX_EXTENT_M).contains(&input.extent_w_m))
+        || !(input.extent_h_m.is_finite()
+            && (MIN_EXTENT_M..=MAX_EXTENT_M).contains(&input.extent_h_m))
+    {
+        return None;
+    }
+
+    let (cols, rows) = subsample_dims(input.grid_w, input.grid_h, max_edge);
+    let n_verts = cols.checked_mul(rows)?;
+    let mut elevations_m = vec![f32::NAN; n_verts];
+    let mut valid = vec![false; n_verts];
+    let mut z_min_m = f32::INFINITY;
+    let mut z_max_m = f32::NEG_INFINITY;
+    let mut valid_count = 0usize;
+
+    for r in 0..rows {
+        let v = r as f64 / (rows - 1) as f64;
+        let iy = ((v * (input.grid_h - 1) as f64).round() as usize).min(input.grid_h - 1);
+        for c in 0..cols {
+            let u = c as f64 / (cols - 1) as f64;
+            let ix = ((u * (input.grid_w - 1) as f64).round() as usize).min(input.grid_w - 1);
+            let raw = input.dem[iy * input.grid_w + ix];
+            if !is_nodata_elevation(raw, input.no_data) {
+                let idx = r * cols + c;
+                elevations_m[idx] = raw;
+                valid[idx] = true;
+                z_min_m = z_min_m.min(raw);
+                z_max_m = z_max_m.max(raw);
+                valid_count += 1;
+            }
+        }
+    }
+
+    if valid_count < 3 || !z_min_m.is_finite() || !z_max_m.is_finite() {
+        return None;
+    }
+
+    let zf = if z_exaggeration.is_finite() && z_exaggeration > 0.05 {
+        f64::from(z_exaggeration).clamp(0.05, 100.0)
+    } else {
+        1.0
+    };
+    let mesh_z_max_m = (f64::from(z_max_m) - f64::from(z_min_m)) * zf;
+    if !mesh_z_max_m.is_finite() {
+        return None;
+    }
+
+    let mut positions = vec![[0.0_f64; 3]; n_verts];
+    let mut uvs = vec![[0.0_f32; 2]; n_verts];
+    for r in 0..rows {
+        let v = r as f64 / (rows - 1) as f64;
+        let my = (0.5 - v) * input.extent_h_m;
+        for c in 0..cols {
+            let u = c as f64 / (cols - 1) as f64;
+            let mx = (u - 0.5) * input.extent_w_m;
+            let idx = r * cols + c;
+            let mz = if valid[idx] {
+                (f64::from(elevations_m[idx]) - f64::from(z_min_m)) * zf
+            } else {
+                0.0
+            };
+            positions[idx] = [mx, my, mz];
+            uvs[idx] = [u as f32, v as f32];
+        }
+    }
+
+    Some(TerrainMesh3D {
+        cols,
+        rows,
+        positions,
+        uvs,
+        valid,
+        mesh_z_max_m,
+        extent_w_m: input.extent_w_m,
+        extent_h_m: input.extent_h_m,
+    })
+}
+
+/// C++ `SectionProfileExtractor::sampleDemBilinear` — 2x2 bilinear elevation sampling with overflow, finite, and NoData guards.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn sample_dem_bilinear(
@@ -20,14 +188,26 @@ pub fn sample_dem_bilinear(
     target_y: f64,
     strict_nodata: bool,
 ) -> f32 {
-    if width < 2 || height < 2 || cell_size <= 0.0 || dem_grid.len() < width * height {
+    let Some(needed) = width.checked_mul(height) else {
+        return HGIS_DEM_NODATA_VAL;
+    };
+    if width < 2
+        || height < 2
+        || dem_grid.len() < needed
+        || !grid_min_x.is_finite()
+        || !grid_min_y.is_finite()
+        || !(cell_size.is_finite() && cell_size > 0.0)
+        || !target_x.is_finite()
+        || !target_y.is_finite()
+    {
         return HGIS_DEM_NODATA_VAL;
     }
     let gx = (target_x - grid_min_x) / cell_size;
     let gy = (target_y - grid_min_y) / cell_size;
     let max_x = (width - 1) as f64;
     let max_y = (height - 1) as f64;
-    if gx < 0.0 || gy < 0.0 || gx > max_x || gy > max_y {
+    if !(gx.is_finite() && gy.is_finite() && gx >= 0.0 && gy >= 0.0 && gx <= max_x && gy <= max_y)
+    {
         return HGIS_DEM_NODATA_VAL;
     }
     let c0 = (gx.floor() as usize).min(width - 2);
@@ -70,17 +250,17 @@ pub fn sample_dem_bilinear(
 }
 
 #[inline]
-pub(crate) fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn dot3_f64(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 #[inline]
-pub(crate) fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sub3_f64(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 #[inline]
-pub(crate) fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn cross3_f64(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -89,89 +269,11 @@ pub(crate) fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 }
 
 #[inline]
-pub(crate) fn normalize3(v: [f32; 3]) -> [f32; 3] {
-    let len2 = dot3(v, v);
-    if len2 <= 1e-12 {
+pub(crate) fn normalize3_f64(v: [f64; 3]) -> [f64; 3] {
+    let len = v[0].hypot(v[1]).hypot(v[2]);
+    if !len.is_finite() || len <= 1e-12 {
         [0.0, 0.0, 1.0]
     } else {
-        let inv = len2.sqrt().recip();
-        [v[0] * inv, v[1] * inv, v[2] * inv]
+        [v[0] / len, v[1] / len, v[2] / len]
     }
-}
-
-/// DEM 격자 `(u, v) ∈ [0, 1]²`에서 표고(`18.5m ~ 142.0m`)와 하도 거리를 산출
-pub(crate) fn sample_dem_elevation_m(
-    dem: &[f64],
-    grid_w: usize,
-    grid_h: usize,
-    dem_min: f64,
-    dem_span: f64,
-    u: f64,
-    v: f64,
-) -> (f64, f64) {
-    let fx = u * (grid_w.saturating_sub(1) as f64);
-    let fy = v * (grid_h.saturating_sub(1) as f64);
-    let raw_z = sample_bilinear(dem, grid_w, grid_h, fx, fy);
-    let dem_t = if dem_span > 0.5 && raw_z.is_finite() {
-        ((raw_z - dem_min) / dem_span).clamp(0.0, 1.0)
-    } else {
-        0.22
-    };
-
-    // 사행 주하도 및 구하도 유로 (형산강·남천 수계)
-    let v_riv = 0.50 + 0.075 * (u * 5.8 - 0.4).sin() - 0.035 * (u - 0.5);
-    let d_riv = (v - v_riv).abs();
-    let channel_cut = if d_riv < 0.045 {
-        let t = (1.0 - d_riv / 0.045).clamp(0.0, 1.0);
-        -3.2 * t * t
-    } else {
-        0.0
-    };
-
-    // 북측 산지 봉우리·능선·계곡 (금장대·소금강산 줄기)
-    let peak_nw = ((-((u - 0.19).powi(2) / 0.032 + (v - 0.09).powi(2) / 0.022)).exp()) * 78.0;
-    let peak_nc = ((-((u - 0.54).powi(2) / 0.042 + (v - 0.07).powi(2) / 0.025)).exp()) * 96.0;
-    let peak_ne = ((-((u - 0.85).powi(2) / 0.030 + (v - 0.12).powi(2) / 0.028)).exp()) * 84.0;
-    let north_ridge_spurs = if v < 0.42 {
-        let env = ((0.42 - v) / 0.42).powf(1.55);
-        let spur = 0.55
-            + 0.45 * (u * 19.0 + v * 6.5).sin() * (u * 9.5 - v * 8.0).cos()
-            + 0.25 * (u * 34.0 + v * 14.0).cos();
-        env * spur.max(0.0) * 42.0
-    } else {
-        0.0
-    };
-
-    // 남측·동측 산지 봉우리·능선·계곡 (경주 남산·토함산 서록)
-    let peak_sw = ((-((u - 0.23).powi(2) / 0.038 + (v - 0.90).powi(2) / 0.026)).exp()) * 88.0;
-    let peak_sc = ((-((u - 0.61).powi(2) / 0.045 + (v - 0.89).powi(2) / 0.028)).exp()) * 108.0;
-    let peak_se = ((-((u - 0.88).powi(2) / 0.036 + (v - 0.82).powi(2) / 0.035)).exp()) * 114.0;
-    let peak_e = ((-((u - 0.93).powi(2) / 0.022 + (v - 0.44).powi(2) / 0.048)).exp()) * 68.0;
-    let south_ridge_spurs = if v > 0.58 {
-        let env = ((v - 0.58) / 0.42).powf(1.50);
-        let spur = 0.55
-            + 0.45 * (u * 17.5 - v * 7.2).cos() * (u * 8.5 + v * 9.0).sin()
-            + 0.25 * (u * 31.0 - v * 15.0).sin();
-        env * spur.max(0.0) * 46.0
-    } else {
-        0.0
-    };
-
-    // 선상지·구릉 단구 완경사 기복
-    let fan_relief = 9.5 * ((-((u - 0.72).powi(2) / 0.045 + (v - 0.28).powi(2) / 0.025)).exp())
-        + 8.5 * ((-((u - 0.26).powi(2) / 0.040 + (v - 0.72).powi(2) / 0.025)).exp());
-
-    let synth_rise = peak_nw
-        + peak_nc
-        + peak_ne
-        + north_ridge_spurs
-        + peak_sw
-        + peak_sc
-        + peak_se
-        + peak_e
-        + south_ridge_spurs
-        + fan_relief;
-
-    let elev_m = (21.5 + channel_cut + dem_t * 28.0 + synth_rise * 0.78).clamp(18.5, 142.0);
-    (elev_m, d_riv)
 }
