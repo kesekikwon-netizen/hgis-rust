@@ -1,10 +1,23 @@
 use std::collections::HashSet;
 
+use crate::terrain3d_camera::CameraBasis;
+use crate::terrain3d_dem::build_terrain_mesh;
 use crate::viewport3d_renderer::*;
 
 fn pixel_at(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
     let off = (y * w + x) * 4;
     [buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]
+}
+
+fn project_pt(
+    input: &TerrainSurfaceInput<'_>,
+    cam: &OrbitCamera3D,
+    w: u32,
+    h: u32,
+    pt: [f64; 3],
+) -> Option<[f64; 3]> {
+    let mesh = build_terrain_mesh(input, TERRAIN3D_MAX_EDGE, cam.z_exaggeration)?;
+    CameraBasis::from_mesh(&mesh, cam, w as usize, h as usize).project(pt)
 }
 
 fn make_quadrant_texture(size: usize) -> TerrainDrapeTexture {
@@ -44,10 +57,9 @@ fn flat_dem_produces_zero_synthetic_peaks_or_river_carving() {
     let Some(mesh) = build_terrain_mesh(&input, TERRAIN3D_MAX_EDGE, 2.0) else {
         panic!("flat valid DEM must build a mesh");
     };
-    assert!((mesh.z_min_m - 50.0).abs() < 1e-6 && (mesh.z_max_m - 50.0).abs() < 1e-6);
     assert!(mesh.mesh_z_max_m.abs() < 1e-6);
     for (i, &pos) in mesh.positions.iter().enumerate() {
-        assert!(mesh.valid[i] && (mesh.elevations_m[i] - 50.0).abs() < 1e-6 && pos[2].abs() < 1e-6);
+        assert!(mesh.valid[i] && pos[2].abs() < 1e-6);
     }
 
     let buf = render_real_terrain3d(&input, &OrbitCamera3D::default(), 200, 140);
@@ -103,7 +115,7 @@ fn partial_nodata_hole_skips_touching_triangles_and_exposes_background() {
     let (w, h) = (240_u32, 200_u32);
     let buf = render_real_terrain3d(&input, &cam, w, h);
 
-    let Some(c_proj) = project_surface_point(&input, &cam, w, h, [0.0, 0.0, 0.0]) else {
+    let Some(c_proj) = project_pt(&input, &cam, w, h, [0.0, 0.0, 0.0]) else {
         panic!("center point must project onto screen");
     };
     assert_eq!(
@@ -111,7 +123,7 @@ fn partial_nodata_hole_skips_touching_triangles_and_exposes_background() {
         TERRAIN3D_PAPER_BG_RGBA
     );
     for pt in [[-110.0, 0.0, 0.0], [110.0, 0.0, 0.0], [0.0, -110.0, 0.0], [0.0, 110.0, 0.0]] {
-        let Some(p) = project_surface_point(&input, &cam, w, h, pt) else {
+        let Some(p) = project_pt(&input, &cam, w, h, pt) else {
             panic!("valid ring point {pt:?} must project");
         };
         let px = pixel_at(&buf, w as usize, p[0].round() as usize, p[1].round() as usize);
@@ -130,7 +142,7 @@ fn perspective_correct_inv_z_drape_maps_quadrant_cross_on_pitched_plane() {
     let cam = OrbitCamera3D { yaw_deg: 0.0, pitch_deg: 25.0, zoom: 1.4, z_exaggeration: 1.0 };
     let (w, h) = (320_u32, 240_u32);
     let buf = render_real_terrain3d(&input, &cam, w, h);
-    let Some(center) = project_surface_point(&input, &cam, w, h, [0.0, 0.0, 0.0]) else {
+    let Some(center) = project_pt(&input, &cam, w, h, [0.0, 0.0, 0.0]) else {
         panic!("plane center (u=0.5, v=0.5) must project");
     };
     let (cx, cy, wu) = (center[0], center[1], w as usize);
@@ -162,7 +174,6 @@ fn perspective_correct_inv_z_drape_maps_quadrant_cross_on_pitched_plane() {
         .unwrap_or_else(|| panic!("expected Red->Green transition along y={y_north}"));
     assert!((x_rg as f64 - cx).abs() <= 1.5, "north seam x={x_rg} vs cx={cx:.1}");
 
-    // Verify all 4 projected quadrant centres [+-50, +-50, 0] (u,v in {0.25, 0.75}) on 64x64 and 2x2.
     let tex2 = make_quadrant_texture(2);
     let buf2 = render_real_terrain3d(&TerrainSurfaceInput { drape: Some(&tex2), ..input }, &cam, w, h);
     let quad_pts = [[-50.0, 50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, -50.0, 0.0], [50.0, -50.0, 0.0]];
@@ -170,7 +181,7 @@ fn perspective_correct_inv_z_drape_maps_quadrant_cross_on_pitched_plane() {
         let px: Vec<[u8; 4]> = quad_pts
             .iter()
             .map(|&pt| {
-                let p = project_surface_point(&input, &cam, w, h, pt)
+                let p = project_pt(&input, &cam, w, h, pt)
                     .unwrap_or_else(|| panic!("quad point {pt:?} must project"));
                 pixel_at(b, wu, p[0].round() as usize, p[1].round() as usize)
             })
@@ -206,8 +217,8 @@ fn max_edge_160_aspect_ratio_and_fov_50_deg_parity() {
     let cam = OrbitCamera3D { yaw_deg: 0.0, pitch_deg: 45.0, zoom: 1.0, z_exaggeration: 1.0 };
     let sq = surface(&[0.0_f32; 4], 2, 2, 200.0, 200.0, None, None);
     let (Some(p0), Some(px)) = (
-        project_surface_point(&sq, &cam, 200, 200, [0.0, 0.0, 0.0]),
-        project_surface_point(&sq, &cam, 200, 200, [50.0, 0.0, 0.0]),
+        project_pt(&sq, &cam, 200, 200, [0.0, 0.0, 0.0]),
+        project_pt(&sq, &cam, 200, 200, [50.0, 0.0, 0.0]),
     ) else {
         panic!("FOV test points must project");
     };

@@ -1,7 +1,12 @@
 //! DEM bilinear sampling, real DEM mesh construction, and 3D vector helpers
 //! (`target/cpp-ref/src/core/Terrain3dService.cpp:163-216`).
 
+use crate::terrain3d_camera::TERRAIN3D_MAX_EDGE_CAP;
+
 pub const HGIS_DEM_NODATA_VAL: f32 = -9999.0;
+
+const MIN_EXTENT_M: f64 = 1e-3;
+const MAX_EXTENT_M: f64 = 1e8;
 
 /// RGBA texture draped across a DEM surface (row-major, top-left = NW corner).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,19 +36,15 @@ pub struct TerrainSurfaceInput<'a> {
 /// Built 3D terrain mesh in local projected metres centered at the DEM midpoint
 /// (`target/cpp-ref/src/core/Terrain3dService.h:26-34`).
 #[derive(Debug, Clone)]
-pub struct TerrainMesh3D {
+pub(crate) struct TerrainMesh3D {
     pub cols: usize,
     pub rows: usize,
     /// `[mx, my, mz]` in local projected metres (+X east, +Y north, +Z exaggerated relative elevation).
     pub positions: Vec<[f64; 3]>,
-    /// True elevation in metres for each vertex (`f32::NAN` for NoData vertices).
-    pub elevations_m: Vec<f32>,
     /// Texture coordinates `[u, v]` in `[0, 1]^2` (`u`: W->E, `v`: N->S image top-down).
     pub uvs: Vec<[f32; 2]>,
     /// `true` when the vertex has valid finite elevation (not NoData).
     pub valid: Vec<bool>,
-    pub z_min_m: f32,
-    pub z_max_m: f32,
     pub mesh_z_max_m: f64,
     pub extent_w_m: f64,
     pub extent_h_m: f64,
@@ -52,7 +53,7 @@ pub struct TerrainMesh3D {
 /// Returns `true` when `v` is non-finite or matches the caller's explicit `no_data` sentinel
 /// (`Terrain3dService.cpp:103-104`).
 #[must_use]
-pub fn is_nodata_elevation(v: f32, no_data: Option<f32>) -> bool {
+pub(crate) fn is_nodata_elevation(v: f32, no_data: Option<f32>) -> bool {
     if !v.is_finite() {
         return true;
     }
@@ -65,13 +66,27 @@ pub fn is_nodata_elevation(v: f32, no_data: Option<f32>) -> bool {
     false
 }
 
+/// Compute aspect-preserving subsampled mesh dimensions capped at `max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP)`.
+pub(crate) fn subsample_dims(grid_w: usize, grid_h: usize, max_edge: usize) -> (usize, usize) {
+    let max_e = max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP);
+    let longest = grid_w.max(grid_h);
+    if longest <= max_e {
+        (grid_w, grid_h)
+    } else {
+        let scale = max_e as f64 / longest as f64;
+        let c = (grid_w as f64 * scale).round().clamp(2.0, max_e as f64) as usize;
+        let r = (grid_h as f64 * scale).round().clamp(2.0, max_e as f64) as usize;
+        (c, r)
+    }
+}
+
 /// Build a 3D mesh strictly from the caller's real DEM elevations (`Terrain3dService.cpp:163-216`).
 ///
-/// Subsamples proportionally when the longer edge exceeds `max_edge` (default 160), preserves
+/// Subsamples proportionally up to `max_edge.clamp(2, TERRAIN3D_MAX_EDGE_CAP)`, preserves
 /// NoData flags without clamping them to fake elevations, and returns `None` if fewer than 3
-/// valid vertices exist or inputs are degenerate.
+/// valid vertices exist or inputs violate finite/bounds/overflow guards.
 #[must_use]
-pub fn build_terrain_mesh(
+pub(crate) fn build_terrain_mesh(
     input: &TerrainSurfaceInput<'_>,
     max_edge: usize,
     z_exaggeration: f32,
@@ -80,30 +95,16 @@ pub fn build_terrain_mesh(
     if input.grid_w < 2
         || input.grid_h < 2
         || input.dem.len() < needed_cells
-        || !input.extent_w_m.is_finite()
-        || input.extent_w_m <= 0.0
-        || !input.extent_h_m.is_finite()
-        || input.extent_h_m <= 0.0
+        || !(input.extent_w_m.is_finite()
+            && (MIN_EXTENT_M..=MAX_EXTENT_M).contains(&input.extent_w_m))
+        || !(input.extent_h_m.is_finite()
+            && (MIN_EXTENT_M..=MAX_EXTENT_M).contains(&input.extent_h_m))
     {
         return None;
     }
 
-    let max_e = max_edge.max(2);
-    let longest = input.grid_w.max(input.grid_h);
-    let (cols, rows) = if longest <= max_e {
-        (input.grid_w, input.grid_h)
-    } else {
-        let scale = max_e as f64 / longest as f64;
-        let c = (input.grid_w as f64 * scale)
-            .round()
-            .clamp(2.0, max_e as f64) as usize;
-        let r = (input.grid_h as f64 * scale)
-            .round()
-            .clamp(2.0, max_e as f64) as usize;
-        (c, r)
-    };
-
-    let n_verts = cols * rows;
+    let (cols, rows) = subsample_dims(input.grid_w, input.grid_h, max_edge);
+    let n_verts = cols.checked_mul(rows)?;
     let mut elevations_m = vec![f32::NAN; n_verts];
     let mut valid = vec![false; n_verts];
     let mut z_min_m = f32::INFINITY;
@@ -133,10 +134,15 @@ pub fn build_terrain_mesh(
     }
 
     let zf = if z_exaggeration.is_finite() && z_exaggeration > 0.05 {
-        f64::from(z_exaggeration)
+        f64::from(z_exaggeration).clamp(0.05, 100.0)
     } else {
         1.0
     };
+    let mesh_z_max_m = (f64::from(z_max_m) - f64::from(z_min_m)) * zf;
+    if !mesh_z_max_m.is_finite() {
+        return None;
+    }
+
     let mut positions = vec![[0.0_f64; 3]; n_verts];
     let mut uvs = vec![[0.0_f32; 2]; n_verts];
     for r in 0..rows {
@@ -160,18 +166,15 @@ pub fn build_terrain_mesh(
         cols,
         rows,
         positions,
-        elevations_m,
         uvs,
         valid,
-        z_min_m,
-        z_max_m,
-        mesh_z_max_m: (f64::from(z_max_m) - f64::from(z_min_m)) * zf,
+        mesh_z_max_m,
         extent_w_m: input.extent_w_m,
         extent_h_m: input.extent_h_m,
     })
 }
 
-/// C++ `SectionProfileExtractor::sampleDemBilinear` — 2x2 bilinear elevation sampling with bounds and NoData guards.
+/// C++ `SectionProfileExtractor::sampleDemBilinear` — 2x2 bilinear elevation sampling with overflow, finite, and NoData guards.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn sample_dem_bilinear(
@@ -185,14 +188,26 @@ pub fn sample_dem_bilinear(
     target_y: f64,
     strict_nodata: bool,
 ) -> f32 {
-    if width < 2 || height < 2 || cell_size <= 0.0 || dem_grid.len() < width * height {
+    let Some(needed) = width.checked_mul(height) else {
+        return HGIS_DEM_NODATA_VAL;
+    };
+    if width < 2
+        || height < 2
+        || dem_grid.len() < needed
+        || !grid_min_x.is_finite()
+        || !grid_min_y.is_finite()
+        || !(cell_size.is_finite() && cell_size > 0.0)
+        || !target_x.is_finite()
+        || !target_y.is_finite()
+    {
         return HGIS_DEM_NODATA_VAL;
     }
     let gx = (target_x - grid_min_x) / cell_size;
     let gy = (target_y - grid_min_y) / cell_size;
     let max_x = (width - 1) as f64;
     let max_y = (height - 1) as f64;
-    if gx < 0.0 || gy < 0.0 || gx > max_x || gy > max_y {
+    if !(gx.is_finite() && gy.is_finite() && gx >= 0.0 && gy >= 0.0 && gx <= max_x && gy <= max_y)
+    {
         return HGIS_DEM_NODATA_VAL;
     }
     let c0 = (gx.floor() as usize).min(width - 2);
@@ -255,11 +270,10 @@ pub(crate) fn cross3_f64(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 #[inline]
 pub(crate) fn normalize3_f64(v: [f64; 3]) -> [f64; 3] {
-    let len2 = dot3_f64(v, v);
-    if len2 <= 1e-24 {
+    let len = v[0].hypot(v[1]).hypot(v[2]);
+    if !len.is_finite() || len <= 1e-12 {
         [0.0, 0.0, 1.0]
     } else {
-        let inv = len2.sqrt().recip();
-        [v[0] * inv, v[1] * inv, v[2] * inv]
+        [v[0] / len, v[1] / len, v[2] / len]
     }
 }
