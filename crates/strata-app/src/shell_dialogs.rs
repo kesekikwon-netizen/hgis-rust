@@ -1,7 +1,9 @@
 //! Dropped files (target/cpp-ref/src/app/MainWindowFiles.cpp:259-289) and close prompt
 //! (target/cpp-ref/src/app/KaClosePrompt.cpp).
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Color32, Vec2};
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Vec2};
 
 enum CloseAnswer {
     Save,
@@ -55,25 +57,27 @@ impl StrataAppState {
         }
         let mut answer = None;
         // target/cpp-ref/src/app/KaClosePrompt.cpp:52-56: the question blocks the underlying workspace.
-        egui::Modal::new(egui::Id::new("ka_close_prompt")).show(ctx, |ui| {
-            ui.set_width((ctx.screen_rect().width() - 64.0).min(420.0));
-            ui.label(egui::RichText::new("저장하지 않은 편집이 있습니다").size(14.0).strong());
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new("끝내기 전에 지금까지 그린 조사 내용을 저장할까요?").size(12.0).color(Color32::from_rgb(80, 79, 74)));
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                let save = egui::Button::new(egui::RichText::new("저장하고 끝내기").color(Color32::WHITE).strong().size(12.5)).fill(Color32::from_rgb(181, 87, 58)).corner_radius(6.0).min_size(Vec2::new(130.0, 30.0));
-                if ui.add(save).clicked() {
-                    answer = Some(CloseAnswer::Save);
-                }
-                if ui.add(egui::Button::new(egui::RichText::new("저장하지 않고 끝내기").size(12.0)).min_size(Vec2::new(150.0, 30.0))).clicked() {
-                    answer = Some(CloseAnswer::Discard);
-                }
-                if ui.add(egui::Button::new(egui::RichText::new("취소").size(12.0)).min_size(Vec2::new(70.0, 30.0))).clicked() {
-                    answer = Some(CloseAnswer::Cancel);
-                }
+        egui::Modal::new(egui::Id::new("ka_close_prompt"))
+            .frame(ui_colors::active_window_frame(&ctx.style()))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.screen_rect().width() - 64.0).min(420.0));
+                ui.label(egui::RichText::new("저장하지 않은 편집이 있습니다").size(14.0).strong().color(ui_colors::ink()));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("끝내기 전에 지금까지 그린 조사 내용을 저장할까요?").size(12.0).color(ui_colors::ink_muted()));
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    let save = primary_cta_button(egui::RichText::new("저장하고 끝내기").size(12.5)).min_size(Vec2::new(130.0, 30.0));
+                    if ui.add(save).clicked() {
+                        answer = Some(CloseAnswer::Save);
+                    }
+                    if ui.add(secondary_modal_button(egui::RichText::new("저장하지 않고 끝내기").size(12.0)).min_size(Vec2::new(150.0, 30.0))).clicked() {
+                        answer = Some(CloseAnswer::Discard);
+                    }
+                    if ui.add(secondary_modal_button(egui::RichText::new("취소").size(12.0)).min_size(Vec2::new(70.0, 30.0))).clicked() {
+                        answer = Some(CloseAnswer::Cancel);
+                    }
+                });
             });
-        });
         // target/cpp-ref/src/app/KaClosePrompt.cpp:28: Save is default; Escape cancels without reaching the canvas.
         let (escape, enter) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Escape), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
         if escape {

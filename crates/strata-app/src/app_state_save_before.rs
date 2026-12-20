@@ -4,10 +4,11 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Color32, Vec2};
+use eframe::egui::{self, Vec2};
 
 use crate::app_state::StrataAppState;
-use crate::dialogs_modal::ActiveModalDialog;
+use crate::dialogs_modal::{primary_cta_button, secondary_modal_button, ActiveModalDialog};
+use crate::gui_theme_fonts::ui_colors;
 
 /// What waits for the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,23 +88,25 @@ impl StrataAppState {
         let Some(words) = self.save_before_words() else { return };
         let mut answer = None;
         // target/cpp-ref/src/app/MainWindowSession.cpp:1186-1190: QMessageBox blocks the underlying workspace.
-        egui::Modal::new(egui::Id::new("ka_save_before")).show(ctx, |ui| {
-            ui.set_width((ctx.screen_rect().width() - 64.0).min(440.0));
-            ui.label(egui::RichText::new(words).size(13.0));
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                let save = egui::Button::new(egui::RichText::new("저장").color(Color32::WHITE).strong()).fill(Color32::from_rgb(181, 87, 58)).min_size(Vec2::new(88.0, 30.0));
-                if ui.add(save).clicked() {
-                    answer = Some(SaveBeforeAnswer::Save);
-                }
-                if ui.add(egui::Button::new("저장 안 함").min_size(Vec2::new(96.0, 30.0))).clicked() {
-                    answer = Some(SaveBeforeAnswer::Discard);
-                }
-                if ui.add(egui::Button::new("취소").min_size(Vec2::new(72.0, 30.0))).clicked() {
-                    answer = Some(SaveBeforeAnswer::Cancel);
-                }
+        egui::Modal::new(egui::Id::new("ka_save_before"))
+            .frame(ui_colors::active_window_frame(&ctx.style()))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.screen_rect().width() - 64.0).min(440.0));
+                ui.label(egui::RichText::new(words).size(13.0).color(ui_colors::ink()));
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    let save = primary_cta_button(egui::RichText::new("저장")).min_size(Vec2::new(88.0, 30.0));
+                    if ui.add(save).clicked() {
+                        answer = Some(SaveBeforeAnswer::Save);
+                    }
+                    if ui.add(secondary_modal_button(egui::RichText::new("저장 안 함")).min_size(Vec2::new(96.0, 30.0))).clicked() {
+                        answer = Some(SaveBeforeAnswer::Discard);
+                    }
+                    if ui.add(secondary_modal_button(egui::RichText::new("취소")).min_size(Vec2::new(72.0, 30.0))).clicked() {
+                        answer = Some(SaveBeforeAnswer::Cancel);
+                    }
+                });
             });
-        });
         // target/cpp-ref/src/app/MainWindowSession.cpp:1189-1193: Cancel owns Escape; Save is the default answer.
         let (escape, enter) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Escape), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
         if escape {

@@ -3,12 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::app_state::{MainTab, StrataAppState};
-use crate::gui_layer_panel::{
-    FILE_BTN_DESK_TIP, FILE_BTN_DOCS_TIP, FILE_BTN_DOWN_TIP, FILE_BTN_PC_TIP,
-    FILE_BTN_PICK_TIP, FILE_BTN_UP_TIP, FILE_LIST_TIP,
-};
+use crate::gui_layer_panel::{FILE_BTN_DESK_TIP, FILE_BTN_DOCS_TIP, FILE_BTN_DOWN_TIP, FILE_BTN_PC_TIP, FILE_BTN_PICK_TIP, FILE_BTN_UP_TIP, FILE_LIST_TIP};
 use crate::gui_ribbon_bar::{REGION_BOTTOM_HINT, REGION_LOT_HINT, REGION_LOT_PLACEHOLDER};
 use crate::gui_tab_map::{brightness_row_text, grid_band_rects, grid_label_text, grid_line_stride, is_raster_image_layer, nice_grid_step_meters, scale_bar_metres, scale_bar_tick_text, ShellGridConfig, GRID_BAND_BORDER, GRID_BAND_FILL, GRID_BAND_INK, GRID_BAND_PX};
+use crate::gui_theme_fonts::ui_colors;
 
 // D12 KaStatusBar.cpp:77-136 — 13단계 축척 프리셋, 직접 입력 칸, 지도갱신 토글
 // D21 — 지도 캔버스·레이어 트리 우클릭 메뉴 상태
@@ -112,9 +110,9 @@ fn test_d14_region_locator_and_canvas_grid_band() {
 
     // 도곽 띠: 위 18 px 가로 띠와 왼쪽 18 px 세로 띠, 그 안쪽 경계
     assert!((GRID_BAND_PX - 18.0).abs() < 1e-9);
-    assert_eq!(GRID_BAND_FILL, egui::Color32::from_rgb(0xF5, 0xF4, 0xED));
-    assert_eq!(GRID_BAND_BORDER, egui::Color32::from_rgb(0xDE, 0xDC, 0xD1));
-    assert_eq!(GRID_BAND_INK, egui::Color32::from_rgb(0x5E, 0x5D, 0x59));
+    assert_eq!(GRID_BAND_FILL, ui_colors::chrome());
+    assert_eq!(GRID_BAND_BORDER, ui_colors::border());
+    assert_eq!(GRID_BAND_INK, ui_colors::ink_muted());
     let map_r =
         egui::Rect::from_min_size(egui::Pos2::new(100.0, 60.0), egui::vec2(400.0, 300.0));
     let (top_band, left_band) = grid_band_rects(map_r);
@@ -243,16 +241,8 @@ fn test_d15_scale_bar_quarters_and_opacity_rail_vector_brightness() {
     let mut app = StrataAppState::new_startup();
     app.active_tab = MainTab::Map;
     let ctx = egui::Context::default();
-    let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1600.0, 900.0),
-        )),
-        ..Default::default()
-    };
-    let _ = ctx.run(raw, |ctx| {
-        let _ = app.render_workspace_egui(ctx);
-    });
+    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), ..Default::default() };
+    let _ = ctx.run(raw, |ctx| { let _ = app.render_workspace_egui(ctx); });
     let map_w = app.home_map.viewport.screen_size_px[0];
     assert!(
         (map_w - 954.0).abs() <= 4.0,
@@ -262,7 +252,7 @@ fn test_d15_scale_bar_quarters_and_opacity_rail_vector_brightness() {
 
 #[test]
 fn test_theme2_ash_gold_chrome_ribbon_subtoolbar_tabbar_and_status_bar() {
-    use crate::gui_theme_fonts::{apply_theme_tokens, ui_colors};
+    use crate::gui_theme_fonts::apply_theme_tokens;
     let mut app = StrataAppState::new_startup();
     app.active_tab = MainTab::Map;
     app.survey_path = Some(std::path::PathBuf::from("theme2_check.gpkg"));

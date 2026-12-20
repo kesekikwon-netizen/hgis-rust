@@ -42,7 +42,7 @@ pub(super) fn opacity_card_fill() -> Color32 {
     Color32::from_rgba_unmultiplied(s.r(), s.g(), s.b(), 246)
 }
 
-pub(super) fn slider_id(ui: &egui::Ui, kind: RailKind, row_i: usize) -> egui::Id {
+fn slider_id(ui: &egui::Ui, kind: RailKind, row_i: usize) -> egui::Id {
     match kind {
         RailKind::Map => ui.id().with(("ka_opacity_slider", row_i)),
         RailKind::Drawing => ui.id().with(("ka_drawing_opacity_slider", row_i)),

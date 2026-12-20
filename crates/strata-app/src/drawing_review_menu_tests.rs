@@ -1,4 +1,5 @@
 use super::*;
+use crate::gui_theme_fonts::ui_colors;
 
 #[test]
 fn review_context_rows_are_flat_full_width_and_hoverable() {
@@ -19,7 +20,7 @@ fn review_context_rows_are_flat_full_width_and_hoverable() {
             .iter()
             .find_map(|s| match &s.shape {
                 Shape::Rect(r)
-                    if r.fill == egui::Color32::from_rgb(232, 230, 222)
+                    if r.fill == ui_colors::hover()
                         && r.rect.contains(far_right) =>
                 {
                     Some(r.rect)
@@ -40,7 +41,7 @@ fn review_context_rows_are_flat_full_width_and_hoverable() {
             .iter()
             .find_map(|s| match &s.shape {
                 Shape::Rect(r)
-                    if r.fill == egui::Color32::from_rgb(232, 230, 222)
+                    if r.fill == ui_colors::hover()
                         && r.rect.contains(next) =>
                 {
                     Some(r.rect)
