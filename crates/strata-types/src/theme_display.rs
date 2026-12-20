@@ -28,15 +28,28 @@ impl SoundLevel {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DisplayOptions {
     pub high_contrast: bool,
     pub large_text: bool,
     pub bundled_fonts: bool,
     pub paper_look: bool,
     pub color_theme: ColorTheme,
-    #[serde(default)]
     pub sound_level: SoundLevel,
+}
+
+impl Default for DisplayOptions {
+    fn default() -> Self {
+        Self {
+            high_contrast: false,
+            large_text: false,
+            bundled_fonts: false,
+            paper_look: true,
+            color_theme: ColorTheme::Default,
+            sound_level: SoundLevel::Quiet,
+        }
+    }
 }
 
 pub const HGIS_FONT_BASE_PT: u32 = 12;

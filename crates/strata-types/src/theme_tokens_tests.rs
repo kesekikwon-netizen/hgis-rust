@@ -1,22 +1,102 @@
 use crate::theme_display::{
-    ButtonMetrics, DisplayOptions, HGIS_FONT_LARGE_RATIO, HGIS_WCAG_AA_MIN_CONTRAST,
+    ButtonMetrics, DisplayOptions, SoundLevel, HGIS_FONT_LARGE_RATIO, HGIS_WCAG_AA_MIN_CONTRAST,
     HGIS_WCAG_AAA_MIN_CONTRAST,
 };
 use crate::theme_era::{ArchaeologicalFeatureStyleRule, EraPreset};
 use crate::theme_splash::{calculate_clamped_popover_position, generate_procedural_strata_curves};
-use crate::theme_tokens_base::ThemeTokens;
+use crate::theme_tokens_base::{ColorTheme, ThemeTokens};
+
+/// Single Ash-Gold (`STRATA_ASH_GOLD`) palette RGB values and WCAG 2.1 contrast bounds.
+/// Bounds are derived from WCAG 2.1 sRGB relative luminance (`ThemeTokens::compute_wcag_contrast_ratio`):
+/// ink/surface ~16.60:1 (AAA), ink_muted/surface ~6.80:1 (AA+), primary_text/primary ~8.44:1 (AAA),
+/// accent/surface ~10.83:1 (AAA), ok/surface ~7.60:1 (AAA), warn/surface ~7.25:1 (AAA),
+/// danger/surface ~5.20:1 (AA).
+#[test]
+fn ash_gold_tokens_satisfy_wcag_contrast_and_exact_palette() {
+    let t = ThemeTokens::ash_gold();
+    assert_eq!(t.abyss, [11, 11, 15, 255]);
+    assert_eq!(t.chrome, [17, 17, 20, 255]);
+    assert_eq!(t.desk, [17, 17, 20, 255]);
+    assert_eq!(t.surface, [19, 19, 23, 255]);
+    assert_eq!(t.dialog_ground, [19, 19, 23, 255]);
+    assert_eq!(t.alt_row, [22, 22, 27, 255]);
+    assert_eq!(t.stripe, [22, 22, 27, 255]);
+    assert_eq!(t.tile, [27, 27, 33, 255]);
+    assert_eq!(t.hover, [35, 35, 43, 255]);
+    assert_eq!(t.disabled_surface, [21, 21, 25, 255]);
+    assert_eq!(t.border, [34, 34, 40, 255]);
+    assert_eq!(t.border_strong, [46, 46, 55, 255]);
+    assert_eq!(t.ink, [242, 242, 245, 255]);
+    assert_eq!(t.glyph, [242, 242, 245, 255]);
+    assert_eq!(t.ink_muted, [154, 154, 166, 255]);
+    assert_eq!(t.ink_disabled, [102, 102, 114, 255]);
+    assert_eq!(t.ok, [63, 185, 80, 255]);
+    assert_eq!(t.success_surface, [19, 38, 24, 255]);
+    assert_eq!(t.warn, [210, 153, 34, 255]);
+    assert_eq!(t.warn_surface, [41, 33, 18, 255]);
+    assert_eq!(t.danger, [248, 81, 73, 255]);
+    assert_eq!(t.danger_surface, [45, 22, 24, 255]);
+    assert_eq!(t.primary, [212, 168, 75, 255]);
+    assert_eq!(t.tile_on, [212, 168, 75, 255]);
+    assert_eq!(t.primary_text, [17, 17, 20, 255]);
+    assert_eq!(t.glyph_on, [17, 17, 20, 255]);
+    assert_eq!(t.accent, [232, 193, 106, 255]);
+    assert_eq!(t.accent_hover, [223, 180, 86, 255]);
+    assert_eq!(t.accent_deep, [194, 150, 59, 255]);
+    assert_eq!(t.selected, [36, 31, 20, 255]);
+    assert_eq!(t.chosen_fill, [36, 31, 20, 255]);
+    assert_eq!(t.pressed, [36, 31, 20, 255]);
+    assert_eq!(t.accent_wash, [36, 31, 20, 255]);
+
+    assert!(t.contrast_ratio(t.ink, t.surface) >= 16.0);
+    assert!(t.contrast_ratio(t.ink_muted, t.surface) >= 6.5);
+    assert!(t.contrast_ratio(t.primary_text, t.primary) >= 8.0);
+    assert!(t.contrast_ratio(t.accent, t.surface) >= 10.0);
+    assert!(t.contrast_ratio(t.ok, t.surface) >= 7.0);
+    assert!(t.contrast_ratio(t.warn, t.surface) >= 7.0);
+    assert!(t.contrast_ratio(t.danger, t.surface) >= 5.0);
+}
 
 #[test]
-fn paper_look_tokens_satisfy_wcag_contrast_and_clay_accent() {
-    let opts = DisplayOptions {
-        paper_look: true,
-        ..Default::default()
-    };
-    let t = ThemeTokens::for_options(&opts);
-    assert_eq!(t.accent, [0xB5, 0x57, 0x3A, 0xFF]);
-    assert_eq!(t.dialog_ground, [0xFA, 0xF9, 0xF5, 0xFF]);
-    assert!(t.contrast_ratio(t.ink_muted, t.surface) >= HGIS_WCAG_AA_MIN_CONTRAST);
-    assert!(t.contrast_ratio(t.primary_text, t.primary) >= HGIS_WCAG_AA_MIN_CONTRAST);
+fn for_options_and_legacy_palettes_lock_to_ash_gold() {
+    let ash = ThemeTokens::ash_gold();
+    assert_eq!(ThemeTokens::default(), ash);
+    for hc in [false, true] {
+        assert_eq!(ThemeTokens::stock_tokens(hc), ash);
+        assert_eq!(ThemeTokens::paper_tokens(hc), ash);
+        assert_eq!(ThemeTokens::sky_snow_tokens(hc), ash);
+        assert_eq!(ThemeTokens::bolt_yellow_tokens(hc), ash);
+        assert_eq!(ThemeTokens::blossom_pastel_tokens(hc), ash);
+    }
+    for color_theme in ColorTheme::ALL {
+        for high_contrast in [false, true] {
+            for paper_look in [false, true] {
+                let opts = DisplayOptions {
+                    color_theme,
+                    high_contrast,
+                    paper_look,
+                    ..DisplayOptions::default()
+                };
+                assert_eq!(ThemeTokens::for_options(&opts), ash);
+            }
+        }
+    }
+    // Legacy ColorTheme keys and serde strings still deserialize cleanly.
+    for ct in ColorTheme::ALL {
+        let json = serde_json::to_string(&ct).expect("serialize ColorTheme");
+        let back: ColorTheme = serde_json::from_str(&json).expect("deserialize ColorTheme");
+        assert_eq!(back, ct);
+        assert_eq!(ColorTheme::from_key(ct.key()), ct);
+    }
+}
+
+#[test]
+fn display_options_default_keeps_paper_look_true_and_sound_quiet() {
+    let opts = DisplayOptions::default();
+    assert!(opts.paper_look);
+    assert!(!opts.large_text);
+    assert!(!opts.high_contrast);
+    assert_eq!(opts.sound_level, SoundLevel::Quiet);
 }
 
 #[test]

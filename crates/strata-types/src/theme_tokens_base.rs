@@ -46,6 +46,8 @@ impl ColorTheme {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeTokens {
+    #[serde(default = "default_abyss")]
+    pub abyss: [u8; 4],
     pub accent: [u8; 4],
     pub accent_hover: [u8; 4],
     pub accent_deep: [u8; 4],
@@ -84,9 +86,16 @@ pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
     [r, g, b, 0xFF]
 }
 
+const fn default_abyss() -> [u8; 4] {
+    rgb(0x0B, 0x0B, 0x0F)
+}
+
+/// Single locked Ash-Gold theme palette (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2).
+pub const STRATA_ASH_GOLD: ThemeTokens = ThemeTokens::ash_gold();
+
 impl Default for ThemeTokens {
     fn default() -> Self {
-        Self::stock_tokens(false)
+        Self::ash_gold()
     }
 }
 

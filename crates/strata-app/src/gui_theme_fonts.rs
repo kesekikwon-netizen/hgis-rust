@@ -1,11 +1,14 @@
 use eframe::egui;
 use strata_types::theme_tokens::ThemeTokens;
 
+#[path = "ui_colors.rs"]
+pub mod ui_colors;
+
 pub fn configure_korean_fonts_and_theme(ctx: &egui::Context, tokens: &ThemeTokens) {
-    // C++ Qt6 와 동일하게 모니터의 OS DPI 배율(100% / 125% / 150% / 200%)을 그대로 따르며,
-    // 제목 표시줄(Title Bar)도 C++ 앱과 동일하게 밝은(Light) 테마로 고정한다.
-    ctx.set_theme(egui::Theme::Light);
-    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Light));
+    // Follow OS DPI scaling while locking egui and the native title bar to the single
+    // Ash-Gold dark theme (`Strata_잿빛_황금_단일테마_전환_계획서.md` §4 THEME-1).
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
     ctx.set_fonts(font_definitions());
     apply_theme_tokens(ctx, tokens);
 }
@@ -65,37 +68,170 @@ pub fn font_definitions() -> egui::FontDefinitions {
 }
 
 pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
-    let bg = tokens.desk;
-    let surf = tokens.surface;
-    let bdr = tokens.border;
-    let acc = tokens.accent;
+    let c = ui_colors::token_color;
+    let chrome = c(tokens.chrome);
+    let surface = c(tokens.surface);
+    let alt_row = c(tokens.alt_row);
+    let tile = c(tokens.tile);
+    let hover = c(tokens.hover);
+    let border = c(tokens.border);
+    let border_strong = c(tokens.border_strong);
+    let ink = c(tokens.ink);
+    let gold_bright = c(tokens.accent);
+    let gold_wash = c(tokens.chosen_fill);
+    let ctrl_radius = egui::CornerRadius::same(ui_colors::RADIUS_CTRL as u8);
+    let modal_radius = egui::CornerRadius::same(ui_colors::RADIUS_MODAL as u8);
+
+    ctx.set_theme(egui::Theme::Dark);
     ctx.all_styles_mut(|style| {
-        style.visuals = egui::Visuals::light();
-        style.visuals.panel_fill = egui::Color32::from_rgb(bg[0], bg[1], bg[2]);
-        style.visuals.window_fill = egui::Color32::from_rgb(surf[0], surf[1], surf[2]);
-        style.visuals.widgets.noninteractive.bg_stroke =
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(bdr[0], bdr[1], bdr[2]));
-        style.visuals.selection.bg_fill =
-            egui::Color32::from_rgba_unmultiplied(acc[0], acc[1], acc[2], 48);
-        style.visuals.selection.stroke =
-            egui::Stroke::new(1.2, egui::Color32::from_rgb(acc[0], acc[1], acc[2]));
-        let colour = |[r,g,b,a]: [u8;4]| egui::Color32::from_rgba_unmultiplied(r,g,b,a);
-        style.visuals.override_text_color = Some(colour(tokens.ink));
-        style.visuals.extreme_bg_color = colour(tokens.surface);
-        style.visuals.selection.bg_fill = colour(tokens.chosen_fill);
-        let widgets = &mut style.visuals.widgets;
-        for (visual, fill, border) in [
-            (&mut widgets.inactive, tokens.surface, tokens.border_strong),
-            (&mut widgets.hovered, tokens.hover, tokens.accent),
-            (&mut widgets.active, tokens.pressed, tokens.accent_deep),
-            (&mut widgets.open, tokens.chosen_fill, tokens.accent),
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = chrome;
+        visuals.window_fill = surface;
+        visuals.extreme_bg_color = surface;
+        visuals.faint_bg_color = alt_row;
+        visuals.code_bg_color = tile;
+        visuals.hyperlink_color = gold_bright;
+        visuals.warn_fg_color = c(tokens.warn);
+        visuals.error_fg_color = c(tokens.danger);
+        visuals.window_stroke = egui::Stroke::new(1.5, gold_bright);
+        visuals.window_corner_radius = modal_radius;
+        visuals.menu_corner_radius = ctrl_radius;
+        visuals.selection.bg_fill = gold_wash;
+        visuals.selection.stroke = egui::Stroke::new(1.5, gold_bright);
+        visuals.text_cursor.stroke = egui::Stroke::new(2.0, gold_bright);
+
+        let widgets = &mut visuals.widgets;
+        for (visual, fill, stroke, fg) in [
+            (&mut widgets.noninteractive, chrome, border, ink),
+            (&mut widgets.inactive, tile, border_strong, ink),
+            (&mut widgets.hovered, hover, gold_bright, ink),
+            (&mut widgets.active, gold_wash, gold_bright, gold_bright),
+            (&mut widgets.open, gold_wash, gold_bright, gold_bright),
         ] {
-            visual.bg_fill = colour(fill);
-            visual.weak_bg_fill = colour(fill);
-            visual.bg_stroke = egui::Stroke::new(1.0,colour(border));
-            visual.fg_stroke = egui::Stroke::new(1.0,colour(tokens.ink));
-            visual.corner_radius = egui::CornerRadius::same(5);
+            visual.bg_fill = fill;
+            visual.weak_bg_fill = fill;
+            visual.bg_stroke = egui::Stroke::new(1.0, stroke);
+            visual.fg_stroke = egui::Stroke::new(1.0, fg);
+            visual.corner_radius = ctrl_radius;
             visual.expansion = 0.0;
         }
+        style.visuals = visuals;
+
+        use egui::{FontId, TextStyle};
+        style.text_styles.insert(TextStyle::Small, FontId::proportional(ui_colors::TYPE_CAPTION));
+        style.text_styles.insert(TextStyle::Button, FontId::proportional(ui_colors::TYPE_LABEL));
+        style.text_styles.insert(TextStyle::Monospace, FontId::monospace(ui_colors::TYPE_LABEL));
+        style.text_styles.insert(TextStyle::Body, FontId::proportional(ui_colors::TYPE_BODY));
+        style.text_styles.insert(TextStyle::Heading, FontId::proportional(ui_colors::TYPE_HEADING));
+        for (name, pt) in [
+            ("key", ui_colors::TYPE_KEY),
+            ("caption", ui_colors::TYPE_CAPTION),
+            ("label", ui_colors::TYPE_LABEL),
+            ("body", ui_colors::TYPE_BODY),
+            ("lead", ui_colors::TYPE_LEAD),
+            ("heading", ui_colors::TYPE_HEADING),
+            ("title", ui_colors::TYPE_TITLE),
+        ] {
+            style.text_styles.insert(TextStyle::Name(name.into()), FontId::proportional(pt));
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{configure_korean_fonts_and_theme, ui_colors};
+    use eframe::egui::{self, Color32, Stroke, TextStyle};
+    use strata_types::theme_tokens::ThemeTokens;
+
+    #[test]
+    fn configure_and_apply_theme_tokens_lock_dark_ash_gold_visuals_and_type_scale() {
+        let ctx = egui::Context::default();
+        configure_korean_fonts_and_theme(&ctx, &ThemeTokens::ash_gold());
+
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+        let style = ctx.style();
+        let v = &style.visuals;
+        assert!(v.dark_mode);
+        assert_eq!(v.panel_fill, ui_colors::chrome());
+        assert_eq!(v.window_fill, ui_colors::surface());
+        assert_eq!(v.extreme_bg_color, ui_colors::surface());
+        assert_eq!(v.faint_bg_color, ui_colors::alt_row());
+        assert_eq!(v.override_text_color, None);
+        assert_eq!(v.text_color(), ui_colors::ink());
+        assert_eq!(v.window_stroke, Stroke::new(1.5, ui_colors::gold_bright()));
+        assert_eq!(v.selection.bg_fill, ui_colors::gold_wash());
+        assert_eq!(v.selection.stroke, Stroke::new(1.5, ui_colors::gold_bright()));
+
+        let w = &v.widgets;
+        assert_eq!(w.noninteractive.bg_fill, ui_colors::chrome());
+        assert_eq!(w.noninteractive.bg_stroke, Stroke::new(1.0, ui_colors::border()));
+        assert_eq!(w.noninteractive.fg_stroke, Stroke::new(1.0, ui_colors::ink()));
+        assert_eq!(w.inactive.bg_fill, ui_colors::tile());
+        assert_eq!(w.inactive.bg_stroke, Stroke::new(1.0, ui_colors::border_strong()));
+        assert_eq!(w.inactive.fg_stroke, Stroke::new(1.0, ui_colors::ink()));
+        assert_eq!(w.hovered.bg_fill, ui_colors::hover());
+        assert_eq!(w.hovered.bg_stroke, Stroke::new(1.0, ui_colors::gold_bright()));
+        assert_eq!(w.hovered.fg_stroke, Stroke::new(1.0, ui_colors::ink()));
+        assert_eq!(w.active.bg_fill, ui_colors::gold_wash());
+        assert_eq!(w.active.bg_stroke, Stroke::new(1.0, ui_colors::gold_bright()));
+        assert_eq!(w.active.fg_stroke, Stroke::new(1.0, ui_colors::gold_bright()));
+        assert_eq!(w.open.bg_fill, ui_colors::gold_wash());
+        assert_eq!(w.open.bg_stroke, Stroke::new(1.0, ui_colors::gold_bright()));
+        assert_eq!(w.open.fg_stroke, Stroke::new(1.0, ui_colors::gold_bright()));
+
+        assert_eq!(style.text_styles[&TextStyle::Small].size, ui_colors::TYPE_CAPTION);
+        assert_eq!(style.text_styles[&TextStyle::Button].size, ui_colors::TYPE_LABEL);
+        assert_eq!(style.text_styles[&TextStyle::Monospace].size, ui_colors::TYPE_LABEL);
+        assert_eq!(style.text_styles[&TextStyle::Body].size, ui_colors::TYPE_BODY);
+        assert_eq!(style.text_styles[&TextStyle::Heading].size, ui_colors::TYPE_HEADING);
+        assert_eq!(style.text_styles[&TextStyle::Name("key".into())].size, ui_colors::TYPE_KEY);
+        assert_eq!(style.text_styles[&TextStyle::Name("lead".into())].size, ui_colors::TYPE_LEAD);
+        assert_eq!(style.text_styles[&TextStyle::Name("title".into())].size, ui_colors::TYPE_TITLE);
+    }
+
+    #[test]
+    fn ui_colors_semantic_helpers_and_scale_match_ash_gold_tokens() {
+        let t = ThemeTokens::ash_gold();
+        let c = ui_colors::token_color;
+        assert_eq!(ui_colors::abyss(), c(t.abyss));
+        assert_eq!(ui_colors::chrome(), c(t.chrome));
+        assert_eq!(ui_colors::surface(), c(t.surface));
+        assert_eq!(ui_colors::alt_row(), c(t.alt_row));
+        assert_eq!(ui_colors::tile(), c(t.tile));
+        assert_eq!(ui_colors::hover(), c(t.hover));
+        assert_eq!(ui_colors::disabled_surface(), c(t.disabled_surface));
+        assert_eq!(ui_colors::border(), c(t.border));
+        assert_eq!(ui_colors::border_strong(), c(t.border_strong));
+        assert_eq!(ui_colors::ink(), c(t.ink));
+        assert_eq!(ui_colors::ink_muted(), c(t.ink_muted));
+        assert_eq!(ui_colors::ink_disabled(), c(t.ink_disabled));
+        assert_eq!(ui_colors::glyph_idle(), Color32::from_rgb(0xD2, 0xD3, 0xDB));
+        assert_eq!(ui_colors::gold_solid(), c(t.primary));
+        assert_eq!(ui_colors::gold_bright(), c(t.accent));
+        assert_eq!(ui_colors::gold_hover(), c(t.accent_hover));
+        assert_eq!(ui_colors::gold_deep(), c(t.accent_deep));
+        assert_eq!(ui_colors::gold_wash(), c(t.chosen_fill));
+        assert_eq!(ui_colors::gold_ink(), c(t.primary_text));
+        assert_eq!(ui_colors::ok(), c(t.ok));
+        assert_eq!(ui_colors::ok_bg(), c(t.success_surface));
+        assert_eq!(ui_colors::warn(), c(t.warn));
+        assert_eq!(ui_colors::warn_bg(), c(t.warn_surface));
+        assert_eq!(ui_colors::danger(), c(t.danger));
+        assert_eq!(ui_colors::danger_bg(), c(t.danger_surface));
+
+        assert_eq!(ui_colors::scaled(ui_colors::TYPE_BODY, false), 13.0);
+        assert!((ui_colors::scaled(ui_colors::TYPE_BODY, true) - 13.0 * 1.15).abs() < 1e-6);
+        let ctx = egui::Context::default();
+        ctx.set_zoom_factor(1.15);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        assert!((ui_colors::ui_font_pt(&ctx, ui_colors::TYPE_BODY, true) - 13.0).abs() < 1e-5);
+        assert_eq!(
+            [ui_colors::RADIUS_PAPER, ui_colors::RADIUS_MARK, ui_colors::RADIUS_CTRL, ui_colors::RADIUS_CARD, ui_colors::RADIUS_MODAL],
+            [0.0, 4.0, 6.0, 8.0, 10.0]
+        );
+        assert_eq!(
+            [ui_colors::ICON_SM, ui_colors::ICON_MD, ui_colors::ICON_LG, ui_colors::ICON_TAB],
+            [14.0, 16.0, 20.0, 16.0]
+        );
+    }
 }
