@@ -1,38 +1,9 @@
-//! 폴리곤 불리언(지우기·합치기·선분 분할)과 헬머트 2D 변환 타입.
+//! 폴리곤 불리언(지우기·합치기·선분 분할).
 //!
 //! C++ 대응은 각 항목 주석의 원본 함수명을 따른다.
 
 use geo::algorithm::bool_ops::BooleanOps;
 use geo::{Area, Coord, LineString, MultiPolygon, Polygon};
-
-/// C++ `GeorefHelmert::calculateTransform` 반환 상태 (`enum class HelmertStatus`)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HelmertStatus {
-    Ok,
-    InsufficientPoints,
-    SingularMatrix,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HelmertTransform2D {
-    pub scale: f64,
-    pub rotation_rad: f64,
-    pub tx: f64,
-    pub ty: f64,
-    pub rms_error_m: f64,
-}
-
-impl HelmertTransform2D {
-    #[must_use]
-    pub fn apply(&self, xy: [f64; 2]) -> [f64; 2] {
-        let c = self.rotation_rad.cos() * self.scale;
-        let s = self.rotation_rad.sin() * self.scale;
-        [
-            c * xy[0] - s * xy[1] + self.tx,
-            s * xy[0] + c * xy[1] + self.ty,
-        ]
-    }
-}
 
 pub fn erase_polygon(subject: &Polygon<f64>, cutter: &Polygon<f64>) -> MultiPolygon<f64> {
     subject.difference(cutter)

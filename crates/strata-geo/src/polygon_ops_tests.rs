@@ -1,19 +1,16 @@
-//! polygon_ops 회귀 시험 1/2 — 분할·헬머트·정점·MBR·슬리버.
+//! polygon_ops 회귀 시험 1/2 — 분할·정점·MBR·슬리버.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use geo::{Area, Coord, LineString, Polygon};
-use strata_types::error::StrataResult;
 
 use crate::boolean_split::*;
-use crate::helmert_solve::*;
 use crate::mbr_catalog::*;
 use crate::sliver_hole::*;
 use crate::snap_vertex_ops::*;
 
 #[test]
-fn polygon_split_and_helmert_georef_produce_two_pieces_and_submillimeter_rms(
-) -> StrataResult<()> {
+fn polygon_split_produces_two_pieces() {
     let rect = Polygon::new(
         LineString::from(vec![
             Coord { x: 0.0, y: 0.0 },
@@ -26,49 +23,6 @@ fn polygon_split_and_helmert_georef_produce_two_pieces_and_submillimeter_rms(
     );
     let pieces = split_polygon_by_line(&rect, [50.0, -10.0], [50.0, 110.0]);
     assert_eq!(pieces.len(), 2);
-
-    let src = [[0.0, 0.0], [100.0, 0.0], [0.0, 100.0]];
-    let dst = [
-        [200_000.0, 500_000.0],
-        [200_200.0, 500_000.0],
-        [200_000.0, 500_200.0],
-    ];
-    let tf = solve_helmert_georef(&src, &dst)?;
-    assert!((tf.scale - 2.0).abs() < 1e-6);
-    assert!(tf.rms_error_m < 1e-6);
-    let mapped = tf.apply([50.0, 50.0]);
-    assert!((mapped[0] - 200_100.0).abs() < 1e-5);
-    assert!((mapped[1] - 500_100.0).abs() < 1e-5);
-    Ok(())
-}
-
-#[test]
-fn test_georef_helmert_45deg_scale2_and_collinear_singular_matrix_detection() {
-    let rot = std::f64::consts::FRAC_PI_4; // 45 deg = 0.785398163...
-    let scale = 2.0_f64;
-    let tx = 100.0_f64;
-    let ty = 200.0_f64;
-    let c = scale * rot.cos();
-    let s = scale * rot.sin();
-
-    let src = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
-    let dst: Vec<[f64; 2]> = src
-        .iter()
-        .map(|&[x, y]| [c * x - s * y + tx, s * x + c * y + ty])
-        .collect();
-
-    let (status, tf_opt) = calculate_helmert_transform_checked(&src, &dst);
-    assert_eq!(status, HelmertStatus::Ok);
-    let tf = tf_opt.expect("helmert transform must exist");
-    assert!((tf.scale - 2.0).abs() < 1e-6);
-    assert!((tf.rotation_rad - rot).abs() < 1e-6);
-    assert!(tf.rms_error_m < 1e-9);
-
-    // 4 collinear points on y = 2x -> SingularMatrix
-    let collinear_src = [[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]];
-    let (col_status, col_tf) = calculate_helmert_transform_checked(&collinear_src, &dst);
-    assert_eq!(col_status, HelmertStatus::SingularMatrix);
-    assert!(col_tf.is_none());
 }
 
 #[test]

@@ -6,9 +6,6 @@
 pub use crate::boolean_split::*;
 pub use crate::cadastral_parcel::*;
 pub use crate::cluster_traverse::*;
-pub use crate::gcp_solve::*;
-pub use crate::georef_quality::*;
-pub use crate::helmert_solve::*;
 pub use crate::mbr_catalog::*;
 pub use crate::sliver_hole::*;
 pub use crate::snap_vertex_ops::*;
