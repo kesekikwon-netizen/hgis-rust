@@ -102,7 +102,7 @@ fn cp949_pair_to_char(b0: u8, b1: u8) -> Option<char> {
     match (b0, b1) {
         (0xB0..=0xC8, 0xA1..=0xFE) => kth_hangul(u32::from(b0 - 0xB0) * 94 + u32::from(b1 - 0xA1), true),
         (0x81..=0xA0, _) => uhc_col(b1, 0xFE).and_then(|c| kth_hangul(u32::from(b0 - 0x81) * 178 + c, false)),
-        (0xA1..=0xC5, _) => uhc_col(b1, 0xA0).and_then(|c| kth_hangul(32 * 178 + u32::from(b0 - 0xA1) * 84 + c, false)),
+        (0xA1..=0xC5, 0x41..=0xA0) => uhc_col(b1, 0xA0).and_then(|c| kth_hangul(32 * 178 + u32::from(b0 - 0xA1) * 84 + c, false)),
         (0xC6, 0x41..=0x52) => kth_hangul(32 * 178 + 37 * 84 + u32::from(b1 - 0x41), false),
         (0xA4, 0xA1..=0xD3) => char::from_u32(0x3131 + u32::from(b1 - 0xA1)),
         (0xA4, 0xD4) => Some('\u{3164}'),
@@ -201,7 +201,8 @@ fn curve_points(geom: &Geometry, scale: f64) -> Vec<[f64; 2]> {
             let mut out = Vec::new();
             for i in 0..geom.geometry_count() {
                 let seg = curve_points(&geom.get_geometry(i), scale);
-                out.extend(seg.into_iter().skip(usize::from(out.last().is_some() && out.last() == seg.first())));
+                let skip = usize::from(out.last().is_some() && out.last() == seg.first());
+                out.extend(seg.into_iter().skip(skip));
             }
             out
         }

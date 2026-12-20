@@ -1,16 +1,15 @@
 //! Rail and QMenu ownership, target/cpp-ref/src/app/KaLayerOpacityRail.cpp:18-28,229-260; KaDrawingStudio.cpp:318-350.
 use super::*;
+use crate::gui_theme_fonts::ui_colors;
 
 fn rail(h: &mut Harness) -> Rect {
+    let surf = ui_colors::surface();
+    let card_fill = egui::Color32::from_rgba_unmultiplied(surf.r(), surf.g(), surf.b(), 246);
     h.frame(vec![])
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Rect(r)
-                if r.fill == egui::Color32::from_rgba_unmultiplied(252, 251, 247, 248) =>
-            {
-                Some(r.rect)
-            }
+            Shape::Rect(r) if r.fill == card_fill => Some(r.rect),
             _ => None,
         })
         .expect("painted drawing rail")

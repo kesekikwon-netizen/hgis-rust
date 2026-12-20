@@ -1,10 +1,11 @@
 //! 지도 탭 HUD 문구와 색 변조.
 
+use crate::gui_theme_fonts::ui_colors;
 use eframe::egui::{Color32, Pos2, Rect, Vec2};
 pub const GRID_BAND_PX: f32 = 18.0;
-pub const GRID_BAND_FILL: Color32 = Color32::from_rgb(0xF5, 0xF4, 0xED);
-pub const GRID_BAND_BORDER: Color32 = Color32::from_rgb(0xDE, 0xDC, 0xD1);
-pub const GRID_BAND_INK: Color32 = Color32::from_rgb(0x5E, 0x5D, 0x59);
+pub const GRID_BAND_FILL: Color32 = ui_colors::chrome();
+pub const GRID_BAND_BORDER: Color32 = ui_colors::border();
+pub const GRID_BAND_INK: Color32 = ui_colors::ink_muted();
 
 pub fn grid_band_rects(rect: Rect) -> (Rect, Rect) {
     (
