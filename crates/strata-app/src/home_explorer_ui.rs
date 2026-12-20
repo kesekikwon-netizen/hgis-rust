@@ -199,13 +199,31 @@ impl StrataAppState {
     pub(super) fn activate_explorer_selection(&mut self) {
         let Some(path) = self.explorer.selected.clone() else { return };
         if self.explorer.location == Location::Recent {
+            self.explorer.notice = None;
             self.request_open_recent(path.display().to_string());
+            if self.active_tab == crate::app_state::MainTab::Home && self.save_before.is_none() {
+                self.explorer.notice = Some(self.status_left_message().to_owned());
+            }
         } else if self.explorer.entries.iter().any(|entry| entry.path == path && entry.directory) {
             self.explorer.navigate(Location::Folder(path));
         } else {
-            let before = self.left_layers.entries.len();
-            self.activate_drawer_file(&path);
-            if self.left_layers.entries.len() > before {
+            let before_layers = self.left_layers.entries.len();
+            let before_survey = self.survey_path.clone();
+            self.explorer.notice = None;
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("qgz") || e.eq_ignore_ascii_case("qgs")) {
+                self.request_open_survey(path);
+            } else {
+                self.activate_drawer_file(&path);
+            }
+            if self.save_before.is_some()
+                || self.active_tab == crate::app_state::MainTab::Map
+                || self.survey_path != before_survey
+            {
+                self.explorer.notice = None;
+            } else if self.left_layers.entries.len() > before_layers
+                || self.modals.active == Some(crate::dialogs_modal::ActiveModalDialog::CadImportNotice)
+            {
+                self.explorer.notice = None;
                 self.active_tab = crate::app_state::MainTab::Map;
             } else {
                 self.explorer.notice = Some(self.status_left_message().to_owned());

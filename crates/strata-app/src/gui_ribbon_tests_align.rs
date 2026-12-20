@@ -192,7 +192,7 @@ fn test_s3_7_align_button_opens_session_for_selected_user_vector_layer() {
     assert!(app.add_user_dxf(&dxf, crate::app_state::user_files::dxf::DxfCrsChoice::NoCoordinates).is_ok());
     // Left layer panel writes `label_ko` into `selected_layer_key` (gui_layer_panel_rows.rs:197).
     app.right_inspector.selected_layer_key = Some("plan_local".to_owned());
-    assert_eq!(app.alignable_layer_name().as_deref(), Some("user:plan_local"));
+    assert_eq!(app.alignable_layer_name().as_deref(), Some("plan_local"));
     app.handle_ribbon_click("정합");
     assert!(app.ribbon.sub_toolbar_visible, "vector layer must open align subtoolbar");
     assert_eq!(app.ribbon.sub_mode, SubToolsMode::Align);

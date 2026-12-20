@@ -157,3 +157,28 @@ fn split_crs_and_exit() {
     assert!(app.home_map.splitting.is_none(), "splitting must clear after line capture");
     assert_eq!(app.active_tool, MapToolKind::Pan, "tool must leave DrawLine after split");
 }
+
+#[test]
+fn split_and_explode_assign_distinct_uuid_v4_to_sibling_pieces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_survey(dir.path());
+    app.left_layers.ensure_domain_layer(strata_types::schema::DomainLayerKey::FeaturePoly);
+    let orig_uid = "11111111-1111-4111-8111-111111111111";
+    let t = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly").unwrap();
+    let fid = t.layer.add_unsaved_feature(
+        "MULTIPOLYGON (((200000 450000, 200010 450000, 200010 450010, 200000 450010, 200000 450000)), ((200020 450000, 200030 450000, 200030 450010, 200020 450010, 200020 450000)), ((200040 450000, 200050 450000, 200050 450010, 200040 450010, 200040 450000)))".to_owned(),
+        BTreeMap::from([("uid".to_owned(), orig_uid.to_owned()), ("feature_no".to_owned(), "2호".to_owned())]),
+    );
+    app.home_map.selected_shape = Some(("feature_poly".to_owned(), fid));
+    app.start_split_polygon_tool();
+    let features = &app.survey_tables.iter().find(|t| t.table == "feature_poly").unwrap().layer.features;
+    assert_eq!(features.len(), 3);
+    let uids: Vec<&str> = features.iter().map(|f| f.attributes.get("uid").map(String::as_str).expect("uid")).collect();
+    assert_eq!(uids[0], orig_uid, "primary feature keeps its uid");
+    assert_ne!(uids[1], orig_uid);
+    assert_ne!(uids[2], orig_uid);
+    assert_ne!(uids[1], uids[2], "each exploded sibling gets a distinct UUID v4");
+    for uid in &uids[1..] {
+        assert!(uuid::Uuid::parse_str(uid).is_ok_and(|u| u.get_version_num() == 4), "bad UUID v4: {uid}");
+    }
+}

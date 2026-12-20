@@ -205,7 +205,7 @@ impl StrataAppState {
     /// 파일이 없으면 C++ 처럼 새 조사 파일을 먼저 만든다(:1530-1545). 성공하면 저장된 상태를 다시
     /// 읽고 「*」를 지운다. 실패하면 편집·「*」·원본을 그대로 두고 알린다.
     pub(crate) fn write_survey_to(&mut self, path: &std::path::Path) -> bool {
-        use strata_storage::survey_gpkg_save::{save_survey, SaveFailure};
+        use strata_storage::survey_gpkg_save::{save_survey_with_buffers, SaveFailure};
 
         // 카드에 적던 글도 함께 쓴다(C++ 은 「저장」 단추를 누르면 칸을 떠나며 먼저 쓴다 — Ctrl+S 때도 잃지 않게).
         self.commit_card_typing();
@@ -219,7 +219,7 @@ impl StrataAppState {
                 return false;
             }
         }
-        let written = match save_survey(path, &self.survey_tables, &self.home_map.real_survey.distance_rings) {
+        let written = match save_survey_with_buffers(path, &self.survey_tables, Some(&self.home_map.real_survey.distance_rings)) {
             Ok(written) => written,
             Err(SaveFailure::Layer { table, .. }) => {
                 let title = crate::gui_tab_home::saved_gpkg_layer_title(&table);

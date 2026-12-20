@@ -233,14 +233,11 @@ impl StrataAppState {
 
     pub(crate) fn alignable_layer_name(&self) -> Option<String> {
         let sel = self.right_inspector.selected_layer_key.as_deref()?;
-        let key = self.left_layers.entries.iter().find(|r| r.layer_key == sel).or_else(|| self.left_layers.entries.iter().find(|r| r.label_ko == sel)).map_or(sel, |r| r.layer_key.as_str());
-        if self.pictures.layers.iter().any(|l| l.key == key) {
-            return Some(key.to_owned());
-        }
-        if key.starts_with(USER_PREFIX) && !key.starts_with("user:buffer_") && self.ref_vectors.spec_of(key).is_some_and(|s| matches!(s.look, Look::Points { .. } | Look::Lines { .. } | Look::Polygons { .. })) {
-            return Some(key.to_owned());
-        }
-        None
+        let row = self.left_layers.entries.iter().find(|r| r.layer_key == sel).or_else(|| self.left_layers.entries.iter().find(|r| r.label_ko == sel))?;
+        let key = row.layer_key.as_str();
+        let is_pic = self.pictures.layers.iter().any(|l| l.key == key);
+        let is_vec = key.starts_with(USER_PREFIX) && !key.starts_with("user:buffer_") && self.ref_vectors.spec_of(key).is_some_and(|s| matches!(s.look, Look::Points { .. } | Look::Lines { .. } | Look::Polygons { .. }));
+        (is_pic || is_vec).then(|| row.label_ko.clone())
     }
 
     pub(crate) fn start_align_session(&mut self, target: &str) {

@@ -22,6 +22,7 @@ impl StrataAppState {
             || self.field_error.is_some()
             || self.home_map.drawn_erase.is_some()
             || self.home_map.merge_ask.is_some()
+            || self.home_map.real_survey.trench_replace_ask.is_some()
             // target/cpp-ref/src/app/MainWindowEditing.cpp:365-404,1491-1497, MainWindowOffline.cpp:239-297:
             // layer context menu confirmation/picker dialogs are modal too.
             || self.layer_menu_overlay_open()

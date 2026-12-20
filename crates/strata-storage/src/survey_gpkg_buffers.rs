@@ -215,14 +215,47 @@ fn write_layer(conn: &Connection, table: &str, part: Part, meters: u32, ring: &D
     Ok(())
 }
 
-/// Apply only supplied radii inside the caller's generation transaction. Empty updates preserve saved buffers.
-pub(crate) fn write_buffers(conn: &Connection, updates: &BTreeMap<u32, DistanceRing>) -> Result<(), String> {
-    if updates.is_empty() {
+fn table_exists(conn: &Connection, name: &str) -> Result<bool, String> {
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [name], |r| r.get(0)).map_err(db)
+}
+
+fn drop_owned_table(conn: &Connection, table: &str) -> Result<(), String> {
+    let geom_col: String = conn
+        .query_row("SELECT column_name FROM gpkg_geometry_columns WHERE table_name=?1", [table], |r| r.get(0))
+        .unwrap_or_else(|_| "geom".to_owned());
+    // Drop main table first (removes its 9 triggers), then its exact R-tree virtual table (removes shadow tables).
+    conn.execute(&format!("DROP TABLE IF EXISTS {}", q(table)), []).map_err(db)?;
+    conn.execute(&format!("DROP TABLE IF EXISTS {}", q(&format!("rtree_{table}_{geom_col}"))), []).map_err(db)?;
+    conn.execute("DELETE FROM gpkg_geometry_columns WHERE table_name=?1", [table]).map_err(db)?;
+    for meta in ["gpkg_ogr_contents", "gpkg_extensions", "gpkg_metadata_reference"] {
+        if table_exists(conn, meta)? {
+            conn.execute(&format!("DELETE FROM {meta} WHERE table_name=?1"), [table]).map_err(db)?;
+        }
+    }
+    conn.execute("DELETE FROM gpkg_contents WHERE table_name=?1", [table]).map_err(db)?;
+    Ok(())
+}
+
+/// Apply supplied radii inside the caller's generation transaction.
+/// When `prune_missing` is `true`, owned buffer tables absent from `updates` are dropped;
+/// when `updates` is `None` (or empty with `prune_missing == false`), saved buffers are preserved.
+pub(crate) fn write_buffers(conn: &Connection, updates: Option<&BTreeMap<u32, DistanceRing>>, prune_missing: bool) -> Result<(), String> {
+    let Some(updates) = updates else {
+        return Ok(());
+    };
+    if !prune_missing && updates.is_empty() {
         return Ok(());
     }
     let owned = owned(conn)?;
-    let has_extensions: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='gpkg_extensions')", [], |r| r.get(0)).map_err(db)?;
-    if !has_extensions {
+    if prune_missing {
+        for layer in owned.iter().filter(|o| !updates.contains_key(&o.meters)) {
+            drop_owned_table(conn, &layer.table)?;
+        }
+    }
+    if updates.is_empty() {
+        return Ok(());
+    }
+    if !table_exists(conn, "gpkg_extensions")? {
         conn.execute_batch(GPKG_EXTENSIONS_DDL).map_err(db)?;
     }
     for (meters, ring) in updates {

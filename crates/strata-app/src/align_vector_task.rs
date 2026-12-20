@@ -82,10 +82,8 @@ pub(crate) struct VectorSession {
 
 impl VectorSession {
     pub(crate) fn capture(app: &StrataAppState, target: &str) -> Option<Self> {
-        let row = app.left_layers.entries.iter().find(|r| r.layer_key == target).or_else(|| app.left_layers.entries.iter().find(|r| r.label_ko == target))?;
-        if !row.layer_key.starts_with(USER_PREFIX) || row.layer_key.starts_with("user:buffer_") {
-            return None;
-        }
+        let user_vec = |r: &&crate::left_layer_panel::LayerTreeEntry| r.layer_key.starts_with(USER_PREFIX) && !r.layer_key.starts_with("user:buffer_");
+        let row = app.left_layers.entries.iter().find(|r| r.layer_key == target && user_vec(r)).or_else(|| app.left_layers.entries.iter().find(|r| r.label_ko == target && user_vec(r)))?;
         let spec = app.ref_vectors.spec_of(&row.layer_key)?.clone();
         if !matches!(spec.look, Look::Points { .. } | Look::Lines { .. } | Look::Polygons { .. }) {
             return None;

@@ -137,29 +137,7 @@ impl StrataAppState {
                         self.home_map.cad.push_measure_point(pt, hit.is_some(), &mut self.home_map.scene);
                     }
                     MapToolKind::TrenchPlace => {
-                        let len_m = self.modals.trench_length.meters();
-                        let ring_5 = strata_geo::trench_grid::create_trench_rectangle_polygon(
-                            wxy,
-                            2.0,
-                            len_m,
-                            self.modals.trench_azimuth_deg,
-                        );
-                        let next_no = self.home_map.real_survey.trenches.len() + 1;
-                        let name = format!("Tr-{next_no}");
-                        let area_m2 = 2.0 * len_m;
-                        self.home_map
-                            .real_survey
-                            .trenches
-                            .push(crate::real_survey::RealTrenchPoly {
-                                name: name.clone(),
-                                ring: ring_5.0,
-                                area_m2,
-                                center: wxy,
-                            });
-                        self.is_dirty = true;
-                        self.home_map.draw_guide_message = Some(format!(
-                            "시굴격자 {name} ({area_m2:.1} m²)을(를) 배치했습니다 — 화살표 키(Shift: 1 m)로 미세 이동할 수 있습니다."
-                        ));
+                        // Handled by `trench_place::origin::handle_origin_click` via `gui_tab_map_capture.rs`.
                     }
                     // 도형선택은 열어 둔 조사 표에서 C++ FeaturePick 차례로 고른다(feature_pick.rs). 못 고르면 Rust 의
                     // 메모리 시굴격자(아직 표가 아님)를 본다.

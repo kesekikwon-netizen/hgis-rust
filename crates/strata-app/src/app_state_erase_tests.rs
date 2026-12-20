@@ -156,7 +156,10 @@ fn a_shape_cut_in_two_becomes_two_shapes() {
     assert!((area(&app, "survey_area", outer) - 5000.0).abs() < 1e-6, "the larger piece stays the shape");
     let piece = app.survey_tables.iter().find(|t| t.table == "survey_area").unwrap().layer.features.iter().find(|f| f.fid != outer).unwrap();
     assert!((strata_engine::wkt_area(&piece.wkt_geom).unwrap() - 3000.0).abs() < 1e-6);
-    assert_eq!((piece.attributes.get("note").map(String::as_str), piece.attributes.get("uid")), (Some("바깥"), None));
+    assert_eq!(piece.attributes.get("note").map(String::as_str), Some("바깥"));
+    let piece_uid = piece.attributes.get("uid").map(String::as_str).expect("detached piece gets a fresh UUID v4");
+    assert_ne!(piece_uid, "uid-바깥", "detached piece must not duplicate original uid");
+    assert!(uuid::Uuid::parse_str(piece_uid).is_ok_and(|u| u.get_version_num() == 4), "invalid UUID v4: {piece_uid}");
     assert_eq!(app.status_left_message(), "「조사구역」 도형 1개에서 겹친 자리를 지웠습니다. 떨어진 조각 1개는 따로 도형이 되었습니다. 위에 그린 도형은 없앴습니다. Ctrl+Z로 되돌립니다.");
 
     assert!(app.save_survey_project());

@@ -7,6 +7,7 @@ use strata_types::schema::LegendGroup;
 
 use crate::app_state::{MainTab, StrataAppState};
 use crate::left_layer_panel::LayerTreeEntry;
+use crate::real_survey::DistanceRing;
 
 /// 되돌리기 한 단계 — 그 표의 편집 하나, 또는 레이어 삭제 하나(KaUndoAction::LayersRemoved).
 #[derive(Debug, Clone)]
@@ -28,23 +29,44 @@ pub(crate) struct RemovedLayer {
     index: usize,
     entry: LayerTreeEntry,
     table: Option<(usize, SurveyFileTable)>,
+    buffer_ring: Option<(u32, DistanceRing)>,
+}
+
+fn buffer_meters(key: &str) -> Option<u32> {
+    key.strip_prefix("user:buffer_ring_")
+        .or_else(|| key.strip_prefix("user:buffer_label_"))
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|&m| m > 0)
 }
 
 impl StrataAppState {
     /// 레이어 삭제 — `keys` 의 레이어를 목록·지도에서 뺀다(묶음 머리면 그 묶음의 레이어 모두).
     pub(crate) fn remove_layers(&mut self, keys: &[String]) -> bool {
+        // Distance-buffer ring and label rows form one stored pair; removing either removes both atomically.
+        let mut expanded: Vec<String> = Vec::with_capacity(keys.len());
+        for key in keys {
+            if let Some(m) = buffer_meters(key) {
+                for sibling in [format!("user:buffer_ring_{m}"), format!("user:buffer_label_{m}")] {
+                    if !expanded.contains(&sibling) {
+                        expanded.push(sibling);
+                    }
+                }
+            } else if !expanded.contains(key) {
+                expanded.push(key.clone());
+            }
+        }
         // 자리는 빼기 전에 모두 적어 둔다(목록 차례대로).
-        let picked: Vec<usize> = self.left_layers.entries.iter().enumerate().filter(|(_, e)| keys.contains(&e.layer_key)).map(|(i, _)| i).collect();
+        let picked: Vec<usize> = self.left_layers.entries.iter().enumerate().filter(|(_, e)| expanded.contains(&e.layer_key)).map(|(i, _)| i).collect();
         if picked.is_empty() {
             self.show_status_message("제거할 레이어를 먼저 클릭하세요.".to_owned());
             return false;
         }
-        if self.align.target_layer.as_deref().is_some_and(|t| keys.iter().any(|k| k == t)) {
+        if self.align.target_layer.as_deref().is_some_and(|t| expanded.iter().any(|k| k == t)) {
             self.stop_align_session();
         }
         let mut removed = Vec::with_capacity(picked.len());
         for &index in picked.iter().rev() {
-            let entry = self.left_layers.entries.remove(index);
+            let mut entry = self.left_layers.entries.remove(index);
             let key = entry.layer_key.clone();
             if self.edit_layer_key.as_deref() == Some(key.as_str()) {
                 self.stop_capture_tool();
@@ -57,7 +79,12 @@ impl StrataAppState {
                 self.right_inspector.selected_layer_key = None;
             }
             let table = self.survey_tables.iter().position(|t| t.table == key).map(|i| (i, self.survey_tables.remove(i)));
-            removed.push(RemovedLayer { index, entry, table });
+            let buffer_ring = buffer_meters(&key).and_then(|m| {
+                entry.visible = self.home_map.real_survey.is_layer_visible(&entry.label_ko);
+                self.home_map.real_survey.layer_visible.remove(&entry.label_ko);
+                self.home_map.real_survey.distance_rings.remove(&m).map(|ring| (m, ring))
+            });
+            removed.push(RemovedLayer { index, entry, table, buffer_ring });
         }
         removed.reverse();
         self.drop_card_if_gone();
@@ -71,15 +98,31 @@ impl StrataAppState {
     /// 되돌리기 — 뺀 자리에 다시 넣고 마지막 레이어를 현재로.
     pub(crate) fn restore_removed_layers(&mut self, removed: Vec<RemovedLayer>) {
         for r in removed {
-            // A reference map that was asked for again in the meantime already has its row: one row a map.
-            if (crate::ref_tile_layers::ref_tile_layer(&r.entry.layer_key).is_some() || self.ref_vectors.has(&r.entry.layer_key))
+            // A reference map or buffer regenerated in the meantime already has its row: one row per key.
+            if (crate::ref_tile_layers::ref_tile_layer(&r.entry.layer_key).is_some()
+                || self.ref_vectors.has(&r.entry.layer_key)
+                || r.entry.layer_key.starts_with("user:buffer_"))
                 && self.left_layers.entries.iter().any(|e| e.layer_key == r.entry.layer_key)
             {
                 continue;
             }
+            let is_buffer = r.entry.layer_key.starts_with("user:buffer_");
+            let label_ko = r.entry.label_ko.clone();
+            let visible = r.entry.visible;
             let at = r.index.min(self.left_layers.entries.len());
-            self.right_inspector.selected_layer_key = Some(r.entry.label_ko.clone());
+            self.right_inspector.selected_layer_key = Some(label_ko.clone());
             self.left_layers.entries.insert(at, r.entry);
+            if is_buffer {
+                self.home_map.real_survey.layer_visible.insert(label_ko, visible);
+            }
+            if let Some((meters, ring)) = r.buffer_ring {
+                if !self.home_map.real_survey.distance_rings.contains_key(&meters) {
+                    let one = std::collections::BTreeMap::from([(meters, ring)]);
+                    if let Ok(reprojected) = self.buffers_in_work_crs(one) {
+                        self.home_map.real_survey.distance_rings.extend(reprojected);
+                    }
+                }
+            }
             if let Some((i, t)) = r.table {
                 let at = i.min(self.survey_tables.len());
                 self.survey_tables.insert(at, t);
