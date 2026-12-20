@@ -119,11 +119,10 @@ fn main() {
         .with_min_inner_size([480.0, 320.0])
         .with_active(true)
         .with_visible(true)
-        .with_maximized(start_maximized);
-    // The startup notice comes first (KaApplication.cpp:764-771), not in a scripted run.
-    let notice = snap_dir.is_none();
-    let (viewport, centered) = gui_shell::startup_notice::first_window(notice, main_window);
-    let options = eframe::NativeOptions { viewport, centered, renderer: eframe::Renderer::Glow, ..Default::default() };
+        .with_maximized(start_maximized)
+        .with_transparent(false);
+    // Owner directive (2026-12-20): launch directly on Home with no startup splash or double set_fonts.
+    let options = eframe::NativeOptions { viewport: main_window, centered: false, renderer: eframe::Renderer::Glow, ..Default::default() };
     if let Err(err) = eframe::run_native(
         "Strata",
         options,
@@ -138,8 +137,6 @@ fn main() {
             } else {
                 state.attach_user_settings(ini);
                 state.load_rust_startup_settings();
-                cc.egui_ctx.set_fonts(gui_shell::startup_notice::paint::notice_fonts());
-                state.startup_notice = Some(gui_shell::startup_notice::StartupNotice::new(gui_shell::startup_notice::reduced_motion_requested()));
             }
             Ok(Box::new(state))
         }),

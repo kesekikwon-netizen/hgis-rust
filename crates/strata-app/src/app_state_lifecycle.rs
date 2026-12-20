@@ -42,7 +42,6 @@ impl StrataAppState {
             layer_context_menu_key: None,
             close_prompt_open: false,
             save_before: None,
-            startup_notice: None,
             closing_unsaved: false,
             cad_import_path: String::new(),
             status_bar_hint: String::new(),

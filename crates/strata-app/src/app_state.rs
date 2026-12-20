@@ -105,8 +105,6 @@ pub struct StrataAppState {
     pub close_prompt_open: bool,
     /// What waits for the answer to 「저장할까요?」 before unsaved work is left (새 조사, 열기).
     pub(crate) save_before: Option<app_state_save_before::SaveBefore>,
-    /// The startup notice, while it is read (`KaStartupSplash`); `None` in tests and scripted runs.
-    pub(crate) startup_notice: Option<crate::gui_shell::startup_notice::StartupNotice>,
     /// The user chose 「저장하지 않고 끝내기」: the window closes with its unsaved edits.
     pub(crate) closing_unsaved: bool,
     /// KaCadImportNotice.cpp — 끌어 놓은 CAD 도면 경로
