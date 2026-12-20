@@ -37,41 +37,34 @@ pub(crate) fn render_survey_contour(
             render_strata_modal_header(ui, "측량 등고선 - Strata", open);
             if !*open {
                 app.modals.contour_empty_rejected = false;
+                survey_contour_job::cancel();
             }
             ui.label(
-                egui::RichText::new(
-                    "엑셀·CSV·DXF의 측량 좌표(X, Y, Z)로 등고선과 표고점 레이어를 만듭니다.",
-                )
-                .size(12.0)
-                .color(ui_colors::ink_muted()),
+                egui::RichText::new("엑셀·CSV·DXF의 측량 좌표(X, Y, Z)로 등고선과 표고점 레이어를 만듭니다.")
+                    .size(12.0)
+                    .color(ui_colors::ink_muted()),
             );
             ui.add_space(6.0);
+            let mut path_changed = false;
             ui.horizontal(|ui| {
                 ui.add_sized([74.0, 26.0], egui::Label::new("좌표 파일"));
-                if ui
-                    .add_sized(
-                        [264.0, 26.0],
-                        egui::TextEdit::singleline(&mut app.modals.contour_file_path),
-                    )
-                    .changed()
-                {
-                    app.modals.contour_empty_rejected = false;
-                    app.modals.contour_build_note = None;
-                    survey_contour_sheet::invalidate_contour_preview(app.modals.contour_file_path.trim());
+                if ui.add_sized([264.0, 26.0], egui::TextEdit::singleline(&mut app.modals.contour_file_path)).changed() {
+                    path_changed = true;
                 }
                 // KaSurveyContourDialog.cpp:142-145 — 「측량 좌표」, filter dxf/xlsx/xls/csv.
-                if ui
-                    .add_sized([74.0, 26.0], egui::Button::new("찾기…"))
-                    .clicked()
-                {
+                if ui.add_sized([74.0, 26.0], egui::Button::new("찾기…")).clicked() {
                     if let Some(picked) = pick_contour_file() {
                         app.modals.contour_file_path = picked.display().to_string();
-                        app.modals.contour_empty_rejected = false;
-                        app.modals.contour_build_note = None;
-                        survey_contour_sheet::invalidate_contour_preview(app.modals.contour_file_path.trim());
+                        path_changed = true;
                     }
                 }
             });
+            if path_changed {
+                app.modals.contour_empty_rejected = false;
+                app.modals.contour_build_note = None;
+                survey_contour_job::cancel();
+                survey_contour_sheet::invalidate_contour_preview(app.modals.contour_file_path.trim());
+            }
             ui.horizontal(|ui| {
                 ui.add_sized([74.0, 26.0], egui::Label::new("등고선 간격"));
                 ui.add(
@@ -111,24 +104,15 @@ pub(crate) fn render_survey_contour(
                 app.modals.contour_advanced_open = !app.modals.contour_advanced_open;
             }
             if app.modals.contour_advanced_open {
-                const CRS_LABELS: [&str; 5] = [
-                    "작업 좌표계와 같음 (EPSG:5187)",
-                    "EPSG:5185 서부원점",
-                    "EPSG:5186 중부원점",
-                    "EPSG:5179 UTM-K",
-                    "EPSG:4326 경위도 WGS84",
-                ];
+                let crs_choices = survey_contour_make::file_crs_choices(app.work_crs.epsg_code());
                 ui.horizontal(|ui| {
                     ui.add_sized([86.0, 26.0], egui::Label::new("파일 좌표계"));
-                    let idx = app.modals.contour_file_crs_idx.min(4);
+                    let idx = app.modals.contour_file_crs_idx.min(crs_choices.len() - 1);
                     if ui
-                        .add_sized(
-                            [260.0, 26.0],
-                            egui::Button::new(format!("{}  ▼", CRS_LABELS[idx])),
-                        )
+                        .add_sized([260.0, 26.0], egui::Button::new(format!("{}  ▼", crs_choices[idx].0)))
                         .clicked()
                     {
-                        app.modals.contour_file_crs_idx = (idx + 1) % 5;
+                        app.modals.contour_file_crs_idx = (idx + 1) % crs_choices.len();
                     }
                 });
                 ui.horizontal(|ui| {
@@ -178,10 +162,13 @@ pub(crate) fn render_survey_contour(
             ui.add_space(6.0);
             let path = app.modals.contour_file_path.trim();
             let path_empty = path.is_empty();
+            let job_running = !path_empty && survey_contour_job::running_for(app, path);
             let summary = if path_empty && app.modals.contour_empty_rejected {
                 "좌표 파일을 고르세요.".to_owned()
             } else if path_empty {
                 "DXF·엑셀의 점번호, X(북), Y(동), 표고는 자동으로 읽습니다.".to_owned()
+            } else if job_running {
+                "측량점으로 등고선을 계산하고 있습니다.".to_owned()
             } else if let Some(note) = app.modals.contour_build_note.clone() {
                 note
             } else {
@@ -198,33 +185,25 @@ pub(crate) fn render_survey_contour(
                 }
             };
             let preview_pending = summary == survey_contour_sheet::READING;
-            let path_for_job = path.to_owned();
             egui::Frame::NONE
                 .fill(ui_colors::ok_bg())
                 .stroke(Stroke::new(1.0, ui_colors::ok()))
                 .corner_radius(ui_colors::RADIUS_CTRL)
                 .inner_margin(egui::Margin::symmetric(10, 6))
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(summary)
-                            .size(12.0)
-                            .color(ui_colors::ink()),
-                    );
+                    ui.label(egui::RichText::new(summary).size(12.0).color(ui_colors::ink()));
                 });
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add_sized([68.0, 30.0], secondary_modal_button(egui::RichText::new("취소")))
-                    .clicked()
-                {
+                if ui.add_sized([68.0, 30.0], secondary_modal_button(egui::RichText::new("취소"))).clicked() {
                     app.modals.contour_empty_rejected = false;
                     app.modals.active = None;
+                    survey_contour_job::cancel();
                 }
-                let make_btn = primary_cta_button(egui::RichText::new("등고선 만들기"))
-                    .min_size(Vec2::new(108.0, 30.0));
+                let make_btn = primary_cta_button(egui::RichText::new("등고선 만들기")).min_size(Vec2::new(108.0, 30.0));
                 // Empty path: KaSurveyContourDialog.cpp:126-131. A file runs the package write
                 // only after the worker has finished reading it.
-                let busy = preview_pending || survey_contour_job::running_for(&path_for_job);
+                let busy = preview_pending || job_running;
                 if busy {
                     ctx.request_repaint_after(std::time::Duration::from_millis(33));
                 }

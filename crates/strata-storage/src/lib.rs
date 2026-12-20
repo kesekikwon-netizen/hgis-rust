@@ -39,6 +39,7 @@ pub mod survey_gpkg_add_table;
 pub mod survey_gpkg_apply;
 pub mod survey_gpkg_create;
 pub mod survey_gpkg_ddl;
+pub mod survey_gpkg_layer_sets;
 pub mod survey_gpkg_migrate;
 pub mod survey_gpkg_read;
 pub mod survey_gpkg_save;

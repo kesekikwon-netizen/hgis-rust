@@ -81,37 +81,24 @@ fn format_points(points: &[Elev], interval_m: f64, exclude_suspicious: bool) -> 
 }
 
 fn read_sheet(path: &Path) -> Sheet {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return Sheet {
-                fatal: Some(OPEN_FAIL.to_owned()),
-                points: Vec::new(),
-            }
-        }
-    };
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext.eq_ignore_ascii_case("dxf") {
         return dxf_sheet(path);
     }
     if ext.eq_ignore_ascii_case("xls") {
-        return Sheet {
-            fatal: Some(LEGACY_XLS.to_owned()),
-            points: Vec::new(),
-        };
+        let fatal = if std::fs::metadata(path).is_ok() { LEGACY_XLS } else { OPEN_FAIL };
+        return Sheet { fatal: Some(fatal.to_owned()), points: Vec::new() };
     }
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => return Sheet { fatal: Some(OPEN_FAIL.to_owned()), points: Vec::new() },
+    };
     if ext.eq_ignore_ascii_case("xlsx") {
         return xlsx::read_xlsx_sheet(&bytes);
     }
     match read_table(&bytes) {
-        Ok(points) => Sheet {
-            fatal: None,
-            points,
-        },
-        Err(text) => Sheet {
-            fatal: Some(text.to_owned()),
-            points: Vec::new(),
-        },
+        Ok(points) => Sheet { fatal: None, points },
+        Err(text) => Sheet { fatal: Some(text.to_owned()), points: Vec::new() },
     }
 }
 

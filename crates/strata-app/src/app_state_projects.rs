@@ -20,20 +20,9 @@ const SAVE_AS_SAME_NAME_KO: &str = "같은 이름의 조사 파일 또는 작업
 /// C++ `MainWindowSession.cpp:1438-1462` — 고른 경로에서 실제로 쓸 .gpkg 를 정한다.
 /// .qgz 면 같은 폴더 같은 이름 .gpkg, .gpkg 로 끝나지 않으면 뒤에 .gpkg 를 붙인다.
 /// 열린 조사와 같은 파일이 아닌데 그 .gpkg 나 같은 이름 .qgz 가 있으면 거절한다.
-pub(crate) fn resolve_save_as_target(
-    picked: &Path,
-    current: Option<&Path>,
-) -> Result<PathBuf, &'static str> {
-    let has_ext = |p: &Path, ext: &str| {
-        p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
-    };
-    let mut target = if has_ext(picked, "qgz") {
-        picked.with_extension("gpkg")
-    } else {
-        picked.to_path_buf()
-    };
+pub(crate) fn resolve_save_as_target(picked: &Path, current: Option<&Path>) -> Result<PathBuf, &'static str> {
+    let has_ext = |p: &Path, ext: &str| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext));
+    let mut target = if has_ext(picked, "qgz") { picked.with_extension("gpkg") } else { picked.to_path_buf() };
     if !has_ext(&target, "gpkg") {
         let mut name = target.file_name().map(OsString::from).unwrap_or_default();
         name.push(".gpkg");
@@ -48,12 +37,7 @@ pub(crate) fn resolve_save_as_target(
 
 /// C++ 처럼 절대 경로를 대소문자 무시로 비교한다(대상 파일이 아직 없어도 된다).
 fn same_path_ignoring_case(a: &Path, b: &Path) -> bool {
-    let key = |p: &Path| {
-        std::path::absolute(p)
-            .unwrap_or_else(|_| p.to_path_buf())
-            .to_string_lossy()
-            .to_lowercase()
-    };
+    let key = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
     key(a) == key(b)
 }
 
@@ -140,7 +124,7 @@ impl StrataAppState {
         if !path.exists() {
             // C++ SurveyStorage.cpp:868-878 은 이때 복구 사본으로 다시 만든다(지시 2E). 그 전까지는
             // 없어진 자리에 아무 파일도 만들지 않고 실패한다.
-            self.report_save_failure("원래 조사 파일이 없어 새 조사 파일을 만들지 못했습니다.");
+            self.open_save_failure("원래 조사 파일이 없어 새 조사 파일을 만들지 못했습니다.");
             return false;
         }
         self.write_survey_to(&path)
@@ -148,86 +132,90 @@ impl StrataAppState {
 
     /// C++ `MainWindowSession.cpp:1420` `saveProjectAs` — 다른 이름으로 저장.
     /// .qgz 를 고르면 같은 이름의 .gpkg 로 쓴다. 취소하거나 기존 파일이라 거절하면
-    /// 아무 것도 바꾸지 않는다.
+    /// 아무 것도 바꾸지 않는다. 새 대상은 임시 세대 폴더에서 완성한 뒤 한 번에 옮겨
+    /// 실패 시 빈 파일이나 `-저장.gpkg` 잔여물을 남기지 않는다.
     pub fn save_survey_project_as(&mut self) -> bool {
-        let default_name = if let Some(cur) = self.survey_path.as_ref() {
-            let stem = cur
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("조사");
-            format!("{stem}_복사본.gpkg")
-        } else {
-            "새조사.gpkg".to_owned()
-        };
-        let mut dialog = rfd::FileDialog::new()
+        use strata_storage::survey_gpkg_save::SaveSource;
+        let default_name = self.survey_path.as_ref().map_or_else(
+            || "새조사.gpkg".to_owned(),
+            |cur| format!("{}_복사본.gpkg", cur.file_stem().and_then(|s| s.to_str()).unwrap_or("조사")),
+        );
+        let dir = self
+            .survey_path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map_or_else(|| self.preferred_survey_dir(), Path::to_path_buf);
+        let Some(picked) = rfd::FileDialog::new()
             .set_title("다른 이름으로 저장")
             .add_filter("고고학 조사 파일", &["gpkg", "qgz"])
             .add_filter("GeoPackage", &["gpkg"])
-            .set_file_name(&default_name);
-        // C++ :1425-1431 — 조사가 있으면 그 폴더, 없으면 preferredSurveyDir.
-        if let Some(dir) = self.survey_path.as_ref().and_then(|p| p.parent()) {
-            dialog = dialog.set_directory(dir);
-        } else {
-            dialog = dialog.set_directory(self.preferred_survey_dir());
-        }
-        let Some(picked) = dialog.save_file() else {
+            .set_file_name(&default_name)
+            .set_directory(dir)
+            .save_file()
+        else {
             return false;
         };
         let target = match resolve_save_as_target(&picked, self.survey_path.as_deref()) {
             Ok(target) => target,
             Err(msg) => {
-                self.home_map.draw_guide_message =
-                    Some(format!("다른 이름을 선택해 주세요. {msg}"));
+                self.home_map.draw_guide_message = Some(format!("다른 이름을 선택해 주세요. {msg}"));
                 return false;
             }
         };
         // C++ :1519-1545 — 지금 조사 파일이 있으면 그 사본에, 없으면 새 조사 파일에 편집을 쓴다.
         let current = self.survey_path.clone().filter(|p| p.exists());
         match &current {
-            Some(cur) if same_path_ignoring_case(cur, &target) => return self.write_survey_to(cur),
-            Some(cur) => {
-                if let Err(e) = strata_storage::survey_gpkg_save::copy_survey_snapshot(cur, &target) {
-                    self.report_save_failure(&format!("다른 이름으로 저장할 조사 파일을 만들지 못했습니다. {e}"));
-                    return false;
-                }
-            }
-            None => {}
+            Some(cur) if same_path_ignoring_case(cur, &target) => self.write_survey_to(cur),
+            Some(cur) => self.write_survey_to_with_source(&target, SaveSource::CopyFrom(cur)),
+            None => self.write_survey_to_with_source(&target, SaveSource::CreateNew(self.work_crs)),
         }
-        let saved = self.write_survey_to(&target);
-        if !saved && current.is_some() {
-            // 방금 만든 사본만 지운다 — 지금 조사는 그대로다.
-            let _ = fs::remove_file(&target);
-        }
-        saved
     }
 
     /// 조사 표의 편집을 `path` 에 저장한다 — C++ persistSurveyWork(`MainWindowSession.cpp:874-1000`).
-    /// 파일이 없으면 C++ 처럼 새 조사 파일을 먼저 만든다(:1530-1545). 성공하면 저장된 상태를 다시
-    /// 읽고 「*」를 지운다. 실패하면 편집·「*」·원본을 그대로 두고 알린다.
+    /// 파일이 없으면 C++ 처럼 새 조사 파일을 임시 세대에 먼저 만든다(:1530-1545). 성공하면 저장된
+    /// 상태를 다시 읽고 「*」를 지운다. 실패하면 편집·「*」·원본을 그대로 두고 알린다.
     pub(crate) fn write_survey_to(&mut self, path: &std::path::Path) -> bool {
-        use strata_storage::survey_gpkg_save::{save_survey_with_buffers, SaveFailure};
+        use strata_storage::survey_gpkg_save::SaveSource;
+        let source = if path.exists() { SaveSource::InPlace } else { SaveSource::CreateNew(self.work_crs) };
+        self.write_survey_to_with_source(path, source)
+    }
+
+    fn write_survey_to_with_source(
+        &mut self,
+        path: &std::path::Path,
+        source: strata_storage::survey_gpkg_save::SaveSource<'_>,
+    ) -> bool {
+        use strata_storage::survey_gpkg_layer_sets::{extract_layer_sets_via, LayerSetCatalog};
+        use strata_storage::survey_gpkg_save::{save_survey_full, SaveFailure};
 
         // 카드에 적던 글도 함께 쓴다(C++ 은 「저장」 단추를 누르면 칸을 떠나며 먼저 쓴다 — Ctrl+S 때도 잃지 않게).
         self.commit_card_typing();
-        if path.exists() {
-            if let Err(e) = crate::gui_layer_panel::layer_sets::persistence::read(path) { self.report_save_failure(&e); return false; }
-        }
-        if !path.exists() {
-            if let Err(e) = strata_storage::gpkg::GpkgRepository::create_new_survey(path, self.work_crs) {
-                let detail = crate::dlg_new_survey::new_survey_error_text(&e);
-                self.report_save_failure(&format!("새 조사 파일을 만들지 못했습니다. {detail}"));
-                return false;
+        let layer_sets = if self.layer_set_names().is_empty() {
+            LayerSetCatalog::new()
+        } else {
+            match extract_layer_sets_via(|p| crate::gui_layer_panel::layer_sets::persistence::write(&self.layer_sets, p)) {
+                Ok(sets) => sets,
+                Err(e) => {
+                    self.open_save_failure(&e);
+                    return false;
+                }
             }
-        }
-        let written = match save_survey_with_buffers(path, &self.survey_tables, Some(&self.home_map.real_survey.distance_rings)) {
+        };
+        let written = match save_survey_full(
+            path,
+            source,
+            &self.survey_tables,
+            Some(&self.home_map.real_survey.distance_rings),
+            Some(&layer_sets),
+        ) {
             Ok(written) => written,
             Err(SaveFailure::Layer { table, .. }) => {
                 let title = crate::gui_tab_home::saved_gpkg_layer_title(&table);
-                self.report_save_failure(&format!("{title}의 편집을 다음 세대 파일에 쓰지 못했습니다."));
+                self.open_save_failure(&format!("{title}의 편집을 다음 세대 파일에 쓰지 못했습니다."));
                 return false;
             }
             Err(SaveFailure::Message(m)) => {
-                self.report_save_failure(&m);
+                self.open_save_failure(&m);
                 return false;
             }
         };
@@ -255,7 +243,6 @@ impl StrataAppState {
         // The received maps of the legend and drawing sheets, for the next open.
         let maps_kept = self.write_survey_map_list(&written).is_ok();
         let sheets_kept = self.write_survey_sheet_sidecar(&written);
-        if let Err(e) = crate::gui_layer_panel::layer_sets::persistence::write(&self.layer_sets, &written) { self.report_save_failure(&e); return false; }
         self.survey_path = Some(written);
         self.is_dirty = false;
         self.home_map.draw_guide_message = Some(match (maps_kept, sheets_kept) {
@@ -264,11 +251,6 @@ impl StrataAppState {
             (_, Err(why)) => format!("조사 데이터를 저장했습니다: {name} · 도면 구성은 쓰지 못했습니다({why})."),
         });
         true
-    }
-
-    /// C++ `MainWindowSession.cpp:1006-1016` reportSaveFailure — the three-part window and the status sentence.
-    fn report_save_failure(&mut self, reason: &str) {
-        self.open_save_failure(reason);
     }
 
     /// C++ `CrashHandler::handleCrash` / `emergencyAutoSave` — 비정상 종료 시 현재 열려 있는 조사 버퍼를 `.crash_recovery.gpkg`로 즉시 직렬화 백업 1:1
