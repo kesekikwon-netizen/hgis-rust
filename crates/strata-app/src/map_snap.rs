@@ -81,6 +81,79 @@ fn segment_intersection(s1: &Seg, s2: &Seg) -> Option<[f64; 2]> {
     }
 }
 
+fn resolve_snap_from_candidates(
+    raw_xy: [f64; 2],
+    tol_m: f64,
+    verts: &[[f64; 2]],
+    segs: &[Seg],
+) -> Option<MapSnapHit> {
+    let search_bbox = [
+        raw_xy[0] - tol_m,
+        raw_xy[1] - tol_m,
+        raw_xy[0] + tol_m,
+        raw_xy[1] + tol_m,
+    ];
+    let mut best_v: Option<(f64, [f64; 2])> = None;
+    for &pt in verts {
+        if pt[0] < search_bbox[0]
+            || pt[0] > search_bbox[2]
+            || pt[1] < search_bbox[1]
+            || pt[1] > search_bbox[3]
+        {
+            continue;
+        }
+        let d = (pt[0] - raw_xy[0]).hypot(pt[1] - raw_xy[1]);
+        if d <= tol_m && best_v.is_none_or(|(bd, _)| d < bd) {
+            best_v = Some((d, pt));
+        }
+    }
+    // Any two segments intersecting within tol_m of raw_xy must each pass within tol_m of raw_xy.
+    let mut near_segs: Vec<(f64, [f64; 2], Seg)> = segs
+        .iter()
+        .copied()
+        .filter(|seg| box_overlaps(seg_bbox(seg.a, seg.b), search_bbox))
+        .filter_map(|seg| {
+            let proj = project_on_segment(raw_xy, seg.a, seg.b);
+            let d = (proj[0] - raw_xy[0]).hypot(proj[1] - raw_xy[1]);
+            (d <= tol_m).then_some((d, proj, seg))
+        })
+        .collect();
+    near_segs.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut best_i: Option<(f64, [f64; 2])> = None;
+    let cap = near_segs.len().min(64);
+    for i in 0..cap {
+        let bi = seg_bbox(near_segs[i].2.a, near_segs[i].2.b);
+        for j in (i + 1)..cap {
+            if !box_overlaps(bi, seg_bbox(near_segs[j].2.a, near_segs[j].2.b)) {
+                continue;
+            }
+            if let Some(pt) = segment_intersection(&near_segs[i].2, &near_segs[j].2) {
+                let d = (pt[0] - raw_xy[0]).hypot(pt[1] - raw_xy[1]);
+                if d <= tol_m && best_i.is_none_or(|(bd, _)| d < bd) {
+                    best_i = Some((d, pt));
+                }
+            }
+        }
+    }
+    match (best_v, best_i) {
+        (Some((dv, pv)), Some((di, pi))) => {
+            // Keep exact Vertex when two distinct features merely meet at a shared corner (within 1e-6 m).
+            let coincides_with_vertex = (pi[0] - pv[0]).hypot(pi[1] - pv[1]) <= 1e-6;
+            Some(if !coincides_with_vertex && di < dv {
+                MapSnapHit { point: pi, kind: MapSnapKind::Intersection }
+            } else {
+                MapSnapHit { point: pv, kind: MapSnapKind::Vertex }
+            })
+        }
+        (Some((_, pv)), None) => Some(MapSnapHit { point: pv, kind: MapSnapKind::Vertex }),
+        (None, Some((_, pi))) => Some(MapSnapHit { point: pi, kind: MapSnapKind::Intersection }),
+        (None, None) => near_segs
+            .first()
+            .map(|(_, point, _)| MapSnapHit { point: *point, kind: MapSnapKind::Segment }),
+    }
+}
+
 impl StrataAppState {
     /// Resolve snap hit at `raw_xy` (work CRS) using unified candidates & priority:
     /// nearest of {Vertex, Intersection} within `tol_m` (Intersection wins if strictly closer),
@@ -98,53 +171,7 @@ impl StrataAppState {
         let bbox = [raw_xy[0] - tol_m, raw_xy[1] - tol_m, raw_xy[0] + tol_m, raw_xy[1] + tol_m];
         let (mut verts, mut segs) = (Vec::new(), Vec::new());
         self.collect_snap_geometry(bbox, &mut verts, &mut segs, None);
-
-        let mut best_v: Option<(f64, [f64; 2])> = None;
-        for pt in verts {
-            let d = (pt[0] - raw_xy[0]).hypot(pt[1] - raw_xy[1]);
-            if d <= tol_m && best_v.is_none_or(|(bd, _)| d < bd) {
-                best_v = Some((d, pt));
-            }
-        }
-        // Any two segments intersecting within tol_m of raw_xy must each pass within tol_m of raw_xy.
-        let mut near_segs: Vec<(f64, [f64; 2], Seg)> = segs
-            .into_iter()
-            .filter_map(|seg| {
-                let proj = project_on_segment(raw_xy, seg.a, seg.b);
-                let d = (proj[0] - raw_xy[0]).hypot(proj[1] - raw_xy[1]);
-                (d <= tol_m).then_some((d, proj, seg))
-            })
-            .collect();
-        near_segs.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        let mut best_i: Option<(f64, [f64; 2])> = None;
-        let cap = near_segs.len().min(64);
-        for i in 0..cap {
-            for j in (i + 1)..cap {
-                if let Some(pt) = segment_intersection(&near_segs[i].2, &near_segs[j].2) {
-                    let d = (pt[0] - raw_xy[0]).hypot(pt[1] - raw_xy[1]);
-                    if d <= tol_m && best_i.is_none_or(|(bd, _)| d < bd) {
-                        best_i = Some((d, pt));
-                    }
-                }
-            }
-        }
-        match (best_v, best_i) {
-            (Some((dv, pv)), Some((di, pi))) => {
-                // Keep exact Vertex when two distinct features merely meet at a shared corner (within 1e-6 m).
-                let coincides_with_vertex = (pi[0] - pv[0]).hypot(pi[1] - pv[1]) <= 1e-6;
-                Some(if !coincides_with_vertex && di < dv {
-                    MapSnapHit { point: pi, kind: MapSnapKind::Intersection }
-                } else {
-                    MapSnapHit { point: pv, kind: MapSnapKind::Vertex }
-                })
-            }
-            (Some((_, pv)), None) => Some(MapSnapHit { point: pv, kind: MapSnapKind::Vertex }),
-            (None, Some((_, pi))) => Some(MapSnapHit { point: pi, kind: MapSnapKind::Intersection }),
-            (None, None) => near_segs
-                .first()
-                .map(|(_, point, _)| MapSnapHit { point: *point, kind: MapSnapKind::Segment }),
-        }
+        resolve_snap_from_candidates(raw_xy, tol_m, &verts, &segs)
     }
 
     #[must_use]
@@ -168,18 +195,31 @@ impl StrataAppState {
             self.clear_map_snap_state();
             return;
         };
-        let hit = self.resolve_map_snap(raw_xy);
-        self.home_map.snap_hit = hit;
-        self.home_map.scene.snap_marker_world = hit.map(|h| h.point);
-        if self.capture_active() && self.home_map.cad.snap_enabled && self.home_map.cad.snap_preview_enabled {
-            let mupp = self.home_map.viewport.meters_per_pixel.max(1e-6);
-            let r = 48.0 * mupp;
+        let mupp = self.home_map.viewport.meters_per_pixel;
+        let preview_active = self.capture_active()
+            && self.home_map.cad.snap_enabled
+            && self.home_map.cad.snap_preview_enabled
+            && raw_xy[0].is_finite()
+            && raw_xy[1].is_finite()
+            && mupp.is_finite()
+            && mupp > 0.0;
+        if preview_active {
+            // Single geometry collection pass covering max(snap tolerance, 48 px preview radius).
+            let tol_m = self.home_map.cad.snap_tolerance_px.clamp(1.0, 128.0) * mupp;
+            let preview_mupp = mupp.max(1e-6);
+            let r = tol_m.max(48.0 * preview_mupp);
             let bbox = [raw_xy[0] - r, raw_xy[1] - r, raw_xy[0] + r, raw_xy[1] + r];
             let (mut verts, mut segs, mut rings) = (Vec::new(), Vec::new(), Vec::new());
             self.collect_snap_geometry(bbox, &mut verts, &mut segs, Some(&mut rings));
+            let hit = resolve_snap_from_candidates(raw_xy, tol_m, &verts, &segs);
+            self.home_map.snap_hit = hit;
+            self.home_map.scene.snap_marker_world = hit.map(|h| h.point);
             self.home_map.cad.preview_markers_world =
-                nearby_vertices(raw_xy, self.home_map.scene.snap_marker_world, &rings, mupp, 48.0, 24);
+                nearby_vertices(raw_xy, self.home_map.scene.snap_marker_world, &rings, preview_mupp, 48.0, 24);
         } else {
+            let hit = self.resolve_map_snap(raw_xy);
+            self.home_map.snap_hit = hit;
+            self.home_map.scene.snap_marker_world = hit.map(|h| h.point);
             self.home_map.cad.preview_markers_world.clear();
         }
     }

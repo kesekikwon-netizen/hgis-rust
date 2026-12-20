@@ -3,13 +3,26 @@
 //! `BufferAnalysis::addDistanceRing`(BufferAnalysis.cpp). 도형 셈은 strata-engine(GEOS), 좌표계는 PROJ.
 //! Source edits stay in memory; explicit save bakes the result (target/cpp-ref/tests/test_buffer.cpp:166-198).
 
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::TryRecvError;
+use std::sync::Arc;
+use std::time::Duration;
+
+use eframe::egui;
+use strata_engine::Transformer;
 use strata_storage::gpkg_wkt::wkt_to_parts;
 use strata_storage::survey_gpkg_read::SurveyFileTable;
+use strata_storage::wkb_codec::WkbGeometry;
+use strata_types::crs::CrsCode;
 use strata_types::schema::LegendGroup;
 
 use crate::app_state::StrataAppState;
 use crate::left_layer_panel::LayerTreeEntry;
-use crate::real_survey::DistanceRing;
+use crate::real_survey::{
+    detect_heritage_dataset_name, spawn_buffer_heritage_worker, BufferHeritageJob, DistanceRing,
+    HeritageLayerRef,
+};
 
 fn is_polygon_table(t: &SurveyFileTable) -> bool {
     t.geometry_type.to_ascii_uppercase().contains("POLYGON")
@@ -105,18 +118,122 @@ impl StrataAppState {
         }
     }
 
+    fn buffer_site_polygons(&self, work_epsg: u32) -> Option<Vec<Vec<Vec<[f64; 2]>>>> {
+        let src = self.buffer_source()?;
+        let source_epsg = u32::try_from(src.srs_id).ok()?;
+        let tr = if source_epsg == work_epsg {
+            None
+        } else {
+            Some(Transformer::new(source_epsg, work_epsg).ok()?)
+        };
+        let mut polygons = Vec::new();
+        for feat in &src.layer.features {
+            let Ok(parts) = wkt_to_parts(&feat.wkt_geom) else { continue };
+            let moved = match &tr {
+                Some(tr) => match crate::checklist_state_geometry::moved(&parts, tr) {
+                    Some(m) => m,
+                    None => continue,
+                },
+                None => parts,
+            };
+            for part in moved {
+                if let WkbGeometry::Polygon(rings) = part {
+                    polygons.push(rings);
+                }
+            }
+        }
+        (!polygons.is_empty()).then_some(polygons)
+    }
+
+    fn buffer_heritage_layers(&self) -> Vec<HeritageLayerRef> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for entry in &self.left_layers.entries {
+            if !seen.insert(entry.layer_key.clone()) {
+                continue;
+            }
+            let Some(spec) = self.ref_vectors.spec_of(&entry.layer_key) else {
+                continue;
+            };
+            let Some(ds_name) = detect_heritage_dataset_name(&entry.layer_key, &entry.label_ko) else {
+                continue;
+            };
+            out.push((ds_name, entry.label_ko.clone(), spec.file.clone(), spec.table.clone()));
+        }
+        out
+    }
+
+    /// Cancels any in-flight `run_site_buffer` heritage-count worker without blocking the UI thread.
+    pub(crate) fn cancel_buffer_heritage(&mut self) {
+        if let Some(job) = self.drawing.pdf.1.buffer_heritage.take() {
+            job.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    /// Non-blocking per-frame poll for the async heritage count started by `run_site_buffer`.
+    pub(crate) fn poll_buffer_heritage(&mut self, ctx: &egui::Context) {
+        let Some(job) = self.drawing.pdf.1.buffer_heritage.take() else {
+            return;
+        };
+        match job.rx.try_recv() {
+            Ok(result) => {
+                if self.status_left_message() == job.pending_status.as_str() {
+                    let msg = match result {
+                        Ok(count) => format!(
+                            "주변 {}m 경계를 그렸습니다 — 포함 주변유적 {count}곳 (「엑셀 내보내기」로 저장)",
+                            job.meters
+                        ),
+                        Err(_) => format!("주변 {}m 경계를 그렸습니다", job.meters),
+                    };
+                    self.show_status_message(msg);
+                }
+                ctx.request_repaint();
+            }
+            Err(TryRecvError::Empty) => {
+                self.drawing.pdf.1.buffer_heritage = Some(job);
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                if self.status_left_message() == job.pending_status.as_str() {
+                    self.show_status_message(format!("주변 {}m 경계를 그렸습니다", job.meters));
+                }
+            }
+        }
+    }
+
     /// 버퍼 줄 「500m」·「1000m」 — runSiteBuffer500/1000 (`MainWindowRibbon.cpp:816-839`).
+    /// Spatial heritage counting runs off the UI thread so large 500m/1km rings never stall frames.
     pub(crate) fn run_site_buffer(&mut self, meters: u32) {
+        self.cancel_buffer_heritage();
         match self.add_distance_ring(meters) {
             Ok(()) => {
-                let msg = match self.collect_nearby_heritage(Some(f64::from(meters))) {
-                    Ok(near) => format!(
-                        "주변 {meters}m 경계를 그렸습니다 — 포함 주변유적 {}곳 (「엑셀 내보내기」로 저장)",
-                        near.items.len()
-                    ),
-                    Err(_) => format!("주변 {meters}m 경계를 그렸습니다"),
+                let layers = self.buffer_heritage_layers();
+                if layers.is_empty() {
+                    self.show_status_message(format!("주변 {meters}m 경계를 그렸습니다"));
+                    return;
+                }
+                let work_epsg = CrsCode::from(self.work_crs).epsg_number();
+                let Some(site_polygons) = self.buffer_site_polygons(work_epsg) else {
+                    self.show_status_message(format!("주변 {meters}m 경계를 그렸습니다"));
+                    return;
                 };
-                self.show_status_message(msg);
+                let pending_status = format!("주변 {meters}m 경계를 그렸습니다 — 주변유적 확인 중…");
+                self.show_status_message(pending_status.clone());
+                let cancel = Arc::new(AtomicBool::new(false));
+                let rx = spawn_buffer_heritage_worker(
+                    site_polygons,
+                    layers,
+                    work_epsg,
+                    f64::from(meters),
+                    Arc::clone(&cancel),
+                    self.drawing.pdf.1.ui_ctx.clone(),
+                );
+                self.drawing.pdf.1.buffer_heritage = Some(Box::new(BufferHeritageJob {
+                    meters,
+                    pending_status,
+                    cancel,
+                    rx,
+                }));
             }
             // C++ 은 알림 창(「주변유적경계」)이다 — 창이 생기기 전까지 상태줄에.
             Err(why) => self.show_status_message(format!("{meters}m 경계를 그리지 못했습니다. {why}")),

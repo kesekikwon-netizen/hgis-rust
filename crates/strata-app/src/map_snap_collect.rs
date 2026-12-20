@@ -131,7 +131,15 @@ impl StrataAppState {
                     let Some((sb, tr)) = transform_bbox_and_forward(work, src, bbox) else { continue };
                     (sb, Some(tr))
                 };
-                for f in &table.layer.features {
+                // Pre-filter features by cached per-table WKT bounding boxes before parsing WKT geometry.
+                let pad = 1e-6_f64;
+                let candidates = self.feature_bbox_cache.candidate_indices(
+                    table,
+                    [src_bbox[0] - pad, src_bbox[1] - pad],
+                    [src_bbox[2] + pad, src_bbox[3] + pad],
+                );
+                for idx in candidates {
+                    let Some(f) = table.layer.features.get(idx) else { continue };
                     let Ok(parts) = wkt_to_parts(&f.wkt_geom) else { continue };
                     for part in parts {
                         if part_bbox(&part).is_none_or(|pb| !box_overlaps(pb, src_bbox)) {
