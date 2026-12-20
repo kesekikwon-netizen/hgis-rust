@@ -3,10 +3,13 @@
 //! whole under a name with the layers checked then, opened again in place of the working sheet, or taken out
 //! of the list. Every step asks first with the C++ words.
 
-use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 use crate::tab_drawing::StoredSheet;
+
+use super::gui_tab_drawing_right::drawing_primary_gold_button;
 
 /// What the sheet list asks: a name to keep the sheet under, or whether to replace, open or take out the
 /// kept sheet of that name.
@@ -111,7 +114,11 @@ impl StrataAppState {
         let mut chosen: Option<SheetAsk> = None;
         let area = egui::Area::new(egui::Id::new("ka_sheet_set_menu")).order(egui::Order::Foreground).fixed_pos(at);
         let shown = area.show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui_colors::active_window_frame(ui.style())
+                .fill(ui_colors::surface())
+                .corner_radius(ui_colors::RADIUS_CTRL)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
                 ui.set_min_width(280.0);
                 let keep = ui.button("지금 도면 보관…").on_hover_text("지금 용지를 이름 붙여 따로 둡니다. 레이어 켜짐도 같은 이름의 세트로 둡니다.");
                 if keep.clicked() {
@@ -181,6 +188,12 @@ impl StrataAppState {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .frame(
+                ui_colors::active_window_frame(&ctx.style())
+                    .fill(ui_colors::surface())
+                    .corner_radius(ui_colors::RADIUS_MODAL)
+                    .inner_margin(egui::Margin::same(14)),
+            )
             .show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 ui.label(words);
@@ -200,15 +213,9 @@ impl StrataAppState {
                     } else {
                         ("예", "아니요")
                     };
-                    let primary =
-                        egui::Button::new(egui::RichText::new(agree).color(Color32::WHITE))
-                            .fill(Color32::from_rgb(181, 87, 58));
-                    yes |= ui.add(primary).clicked();
+                    yes |= drawing_primary_gold_button(ui, None, egui::Button::new(agree)).clicked();
                     no |= ui
-                        .add(
-                            egui::Button::new(refuse)
-                                .stroke(Stroke::new(1.0, Color32::from_rgb(155, 152, 142))),
-                        )
+                        .add(egui::Button::new(refuse).corner_radius(ui_colors::RADIUS_CTRL))
                         .clicked();
                 });
                 no |= ui.input(|i| i.key_pressed(egui::Key::Escape));

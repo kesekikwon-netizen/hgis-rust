@@ -6,6 +6,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::gui_tab_drawing_frame::SheetFrame;
 
@@ -21,7 +22,8 @@ impl StrataAppState {
         }
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 0.0, Color32::from_rgb(245, 243, 236));
+        // Ash-Gold deep charcoal outer desk (`#0B0B0F`); printed sheet interior stays white (§1.3).
+        p.rect_filled(rect, 0.0, ui_colors::abyss());
         // The card replaces the fixed hint. Own the press before the sheet map can pan (`KaDrawingStudio.cpp:1191-1197`).
         self.sync_drawing_rail_layer(ui.ctx());
         let rail_owns = self.handle_drawing_opacity_pointer(ui, rect);
@@ -50,9 +52,9 @@ impl StrataAppState {
             Pos2::new(raw_sheet_rect.left().max(rect.left()), raw_sheet_rect.top().max(rect.top())),
             Pos2::new(raw_sheet_rect.right().min(rect.right()), raw_sheet_rect.bottom().min(bottom_bound.min(rect.bottom()))),
         );
-        p.rect_filled(sheet_rect.translate(Vec2::new(4.0, 5.0)), 1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 38));
+        p.rect_filled(sheet_rect.translate(Vec2::new(4.0, 5.0)), 1.0, Color32::from_black_alpha(120));
         p.rect_filled(sheet_rect, 1.0, Color32::WHITE);
-        p.rect_stroke(sheet_rect, 1.0, Stroke::new(1.0, Color32::from_rgb(185, 182, 172)), egui::StrokeKind::Middle);
+        p.rect_stroke(sheet_rect, 1.0, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Middle);
 
         let chrome = self.drawing.sheet.standard_chrome();
         let map_frame = if self.drawing.sheet.map_frame.is_valid() {

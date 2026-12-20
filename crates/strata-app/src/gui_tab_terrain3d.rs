@@ -2,12 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32};
+use eframe::egui::{self, Stroke};
 use strata_engine::picture_info;
 use strata_types::crs::CrsCode;
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::map_geotiff_export::{build_map_export_snapshot, canonical_cmp_key};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ref_vector::data::Look;
 use crate::topo_download::dem::{self, DEM_KEY};
 
@@ -114,6 +115,22 @@ pub(crate) fn capture_scene_build_request(app: &StrataAppState) -> Result<SceneB
     })
 }
 
+/// Primary Ash-Gold CTA button (`#D4A84B` fill + `#111114` ink; disabled-safe without `.strong()`).
+fn primary_gold_cta(ui: &mut egui::Ui, enabled: bool, label: &str, h: f32) -> egui::Response {
+    let btn = egui::Button::new(label).corner_radius(ui_colors::RADIUS_CTRL).min_size(egui::vec2(ui.available_width(), h));
+    if !enabled || !ui.is_enabled() {
+        return ui.add_enabled(enabled, btn);
+    }
+    let saved = ui.visuals().widgets.clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for (v, f, s) in [(&mut w.inactive, ui_colors::gold_solid(), 1.0), (&mut w.hovered, ui_colors::gold_hover(), 1.0), (&mut w.active, ui_colors::gold_deep(), 1.5)] {
+        (v.bg_fill, v.weak_bg_fill, v.bg_stroke, v.fg_stroke) = (f, f, Stroke::new(s, ui_colors::gold_bright()), Stroke::new(1.0, ui_colors::gold_ink()));
+    }
+    let resp = ui.add(btn);
+    ui.visuals_mut().widgets = saved;
+    resp
+}
+
 impl StrataAppState {
     fn auto_fill_key(&self) -> String {
         let bb = self.home_map.viewport.world_bbox();
@@ -182,7 +199,7 @@ impl StrataAppState {
         ui.add_space(6.0);
         let busy = self.modals.strata3d.busy;
         let open_resp = ui
-            .add_enabled(!busy, egui::Button::new(strata3d_link::OPEN_BTN_LABEL).min_size(egui::vec2(ui.available_width(), 28.0)))
+            .add_enabled(!busy, egui::Button::new(strata3d_link::OPEN_BTN_LABEL).corner_radius(ui_colors::RADIUS_CTRL).min_size(egui::vec2(ui.available_width(), 28.0)))
             .on_hover_text(strata3d_link::OPEN_BTN_TIP)
             .on_disabled_hover_text(strata3d_link::OPEN_BTN_TIP);
         if open_resp.clicked() {
@@ -190,7 +207,7 @@ impl StrataAppState {
             self.modals.strata3d.start_open_with(survey.as_deref(), pipe, exe, std::sync::Arc::new(strata3d_link::WindowsPipeTransport));
         }
         let sheet_resp = ui
-            .add_enabled(!busy, egui::Button::new(strata3d_link::SHEET_BTN_LABEL).min_size(egui::vec2(ui.available_width(), 28.0)))
+            .add_enabled(!busy, egui::Button::new(strata3d_link::SHEET_BTN_LABEL).corner_radius(ui_colors::RADIUS_CTRL).min_size(egui::vec2(ui.available_width(), 28.0)))
             .on_hover_text(strata3d_link::SHEET_BTN_TIP)
             .on_disabled_hover_text(strata3d_link::SHEET_BTN_TIP);
         if sheet_resp.clicked() {
@@ -211,7 +228,7 @@ impl StrataAppState {
         }
         if !self.modals.strata3d.status.is_empty() {
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(&self.modals.strata3d.status).size(11.5).color(Color32::from_rgb(70, 68, 62)));
+            ui.label(egui::RichText::new(&self.modals.strata3d.status).size(11.5).color(ui_colors::ink_muted()));
         }
     }
 
@@ -234,54 +251,41 @@ impl StrataAppState {
             }
         }
         egui::SidePanel::left("ka_terrain3d_left_panel")
-            .resizable(true)
-            .default_width(230.0)
-            .width_range(200.0..=260.0)
-            .frame(egui::Frame::NONE.fill(Color32::from_rgb(244, 246, 248)).inner_margin(egui::Margin::same(10)))
+            .resizable(true).default_width(230.0).width_range(200.0..=260.0)
+            .frame(egui::Frame::NONE.fill(ui_colors::chrome()).inner_margin(egui::Margin::same(10)))
             .show_inside(ui, |ui| {
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:91-100 — caption and empty hint.
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new("입체지형").size(15.0).strong().color(Color32::from_rgb(28, 25, 23)));
+                ui.label(egui::RichText::new("입체지형").size(ui_colors::TYPE_LEAD).strong().color(ui_colors::ink()));
                 if !self.home_map.terrain3d.has_scene() {
                     ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new("지금 지도에 보이는 화면을 고해상 입체로 만듭니다. 탭을 열면 자동으로 시작합니다.")
-                            .size(12.0)
-                            .color(Color32::from_rgb(94, 93, 89)),
-                    );
+                    ui.label(egui::RichText::new("지금 지도에 보이는 화면을 고해상 입체로 만듭니다. 탭을 열면 자동으로 시작합니다.").size(ui_colors::TYPE_LABEL).color(ui_colors::ink_muted()));
                 }
                 ui.add_space(8.0);
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:102-110 — action buttons.
                 let building = self.home_map.terrain3d.is_building();
                 let exporting = self.home_map.terrain3d.is_exporting();
-                let btn_fill = egui::Button::new(egui::RichText::new("화면을 입체로").color(Color32::WHITE).strong())
-                    .fill(Color32::from_rgb(181, 87, 58))
-                    .min_size(egui::vec2(ui.available_width(), 30.0));
-                if ui.add_enabled(!building, btn_fill).on_disabled_hover_text("지도 화면을 입체로 만드는 중…").clicked() {
+                if primary_gold_cta(ui, !building, "화면을 입체로", 30.0).on_disabled_hover_text("지도 화면을 입체로 만드는 중…").clicked() {
                     self.trigger_terrain3d_autofill(ctx);
                 }
-                if ui.add_enabled(!exporting, egui::Button::new("이미지 저장").min_size(egui::vec2(ui.available_width(), 28.0))).clicked() {
+                if ui.add_enabled(!exporting, egui::Button::new("이미지 저장").corner_radius(ui_colors::RADIUS_CTRL).min_size(egui::vec2(ui.available_width(), 28.0))).clicked() {
                     self.handle_terrain3d_export_click(ctx, false);
                 }
-                if ui.add_enabled(!exporting, egui::Button::new("입체지형 도면출력").min_size(egui::vec2(ui.available_width(), 28.0))).clicked() {
+                if ui.add_enabled(!exporting, egui::Button::new("입체지형 도면출력").corner_radius(ui_colors::RADIUS_CTRL).min_size(egui::vec2(ui.available_width(), 28.0))).clicked() {
                     self.handle_terrain3d_export_click(ctx, true);
                 }
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:111-119 — height exaggeration spin box.
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("높이 과장").size(12.5).strong().color(Color32::from_rgb(41, 37, 36)));
+                ui.label(egui::RichText::new("높이 과장").size(12.5).strong().color(ui_colors::ink()));
                 let z_resp = ui.add_sized(
                     [ui.available_width(), 24.0],
-                    egui::DragValue::new(&mut self.terrain3d_z_exaggeration)
-                        .range(0.2..=12.0)
-                        .speed(0.1)
-                        .fixed_decimals(1)
-                        .suffix(" 배"),
+                    egui::DragValue::new(&mut self.terrain3d_z_exaggeration).range(0.2..=12.0).speed(0.1).fixed_decimals(1).suffix(" 배"),
                 );
                 self.home_map.terrain3d.z_dragging = z_resp.dragged();
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:120-123 — status label.
                 if !self.home_map.terrain3d.status.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(egui::RichText::new(&self.home_map.terrain3d.status).size(12.0).color(Color32::from_rgb(94, 93, 89)));
+                    ui.label(egui::RichText::new(&self.home_map.terrain3d.status).size(ui_colors::TYPE_LABEL).color(ui_colors::ink_muted()));
                 }
                 self.render_strata3d_bridge_buttons(ui);
             });

@@ -1,7 +1,8 @@
 //! Window-width bounded file rows, target/cpp-ref/src/app/KaFileBrowserPanel.cpp:289-357 and KaHomeRecentCard.cpp:121-191.
 use super::explorer::Location;
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Color32, Pos2, Vec2};
+use crate::gui_theme_fonts::ui_colors;
+use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 
 struct Row {
     path: std::path::PathBuf,
@@ -23,10 +24,11 @@ fn bytes(value: Option<u64>) -> String {
     }
 }
 fn text(ui: &egui::Ui, at: Pos2, width: f32, value: String, strong: bool) {
-    let rich = egui::RichText::new(value).size(if strong { 14.0 } else { 11.5 }).color(if strong { ui.visuals().text_color() } else { Color32::from_rgb(115, 111, 101) });
+    let color = if strong { ui_colors::ink() } else { ui_colors::ink_muted() };
+    let rich = egui::RichText::new(value).size(if strong { 14.0 } else { 11.5 }).color(color);
     let rich = if strong { rich.strong() } else { rich };
     let galley = egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Truncate), width.max(1.0), egui::TextStyle::Body);
-    ui.painter().galley(at, galley, ui.visuals().text_color());
+    ui.painter().galley(at, galley, color);
 }
 
 impl StrataAppState {
@@ -115,18 +117,16 @@ impl StrataAppState {
                 let row = self.explorer_row(indices[index], recent);
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), egui::Sense::click());
                 let selected = self.explorer.selected.as_ref() == Some(&row.path);
-                let fill = if selected {
-                    ui.visuals().selection.bg_fill
+                let (fill, stroke) = if selected {
+                    (ui_colors::gold_wash(), Stroke::new(1.0, ui_colors::gold_bright()))
                 } else if response.hovered() {
-                    let [r, g, b, a] = self.theme.hover;
-                    Color32::from_rgba_unmultiplied(r, g, b, a)
+                    (ui_colors::hover(), Stroke::NONE)
                 } else if index % 2 == 0 {
-                    let [r, g, b, a] = self.theme.alt_row;
-                    Color32::from_rgba_unmultiplied(r, g, b, a)
+                    (ui_colors::alt_row(), Stroke::NONE)
                 } else {
-                    Color32::TRANSPARENT
+                    (Color32::TRANSPARENT, Stroke::NONE)
                 };
-                ui.painter().rect_filled(rect, 4.0, fill);
+                ui.painter().rect(rect, ui_colors::RADIUS_MARK, fill, stroke, egui::StrokeKind::Inside);
                 text(ui, rect.min + Vec2::new(12.0, 6.0), name_width, row.name.clone(), true);
                 text(ui, rect.min + Vec2::new(12.0, 27.0), name_width, if wide { row.detail.clone() } else { format!("{} · {} · {}", row.kind, row.bytes, row.modified) }, false);
                 if wide {
