@@ -46,6 +46,8 @@ impl StrataAppState {
         } else if item.contains("등고선") {
             self.active_tab = MainTab::Map;
             self.modals.active = Some(ActiveModalDialog::SurveyContour);
+        } else if item.contains("지형분류도") {
+            self.start_dem_landform();
         }
     }
 }

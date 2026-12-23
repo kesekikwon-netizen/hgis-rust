@@ -1,7 +1,8 @@
 //! Polygon hatch tiles, target/cpp-ref/src/core/FeatureRecordStyle.cpp:29-94.
 use crate::feature_style::Pattern;
 use crate::survey_style::{mm_to_points, qt_premultiplied};
-use eframe::egui::{self, Color32, Pos2, Shape};
+use eframe::egui::{self, Color32, Pos2, Rect, Shape};
+use strata_canvas2d::viewport::ViewportTransform;
 
 // O(64^2) per pattern, one texture lookup per fragment; target/cpp-ref/src/core/FeatureRecordStyle.cpp:36-57.
 fn tile(pattern: Pattern) -> egui::ColorImage {
@@ -49,9 +50,13 @@ fn tile_mm(pattern: Pattern) -> f32 {
 }
 
 // Reuses cached polygon triangulation vertices/indices without a second earcut or mesh.clone()
-// (target/cpp-ref/src/core/FeatureRecordStyle.cpp:49-57).
+// (target/cpp-ref/src/core/FeatureRecordStyle.cpp:49-57). Anchors UV phase to world origin [0, 0]
+// in `f64` modulo `span` so panning moves hatches rigidly with terrain (zero swimming/Moiré).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn hatch_projected(
     p: &egui::Painter,
+    rect: Rect,
+    vp: &ViewportTransform,
     screen_verts: &[Pos2],
     indices: &[u32],
     pattern: Pattern,
@@ -77,12 +82,16 @@ pub(super) fn hatch_projected(
     let a = (opacity * 255.0).round() as u8;
     let color = Color32::from_rgba_premultiplied(a, a, a, a);
     let span = mm_to_points(tile_mm(pattern)) * zoom;
+    let [ox, oy] = vp.world_to_screen([0.0, 0.0]);
+    let span_f64 = f64::from(span);
+    let base_x = rect.left() + if ox.is_finite() { ox.rem_euclid(span_f64) as f32 } else { 0.0 };
+    let base_y = rect.top() + if oy.is_finite() { oy.rem_euclid(span_f64) as f32 } else { 0.0 };
     let mut mesh = egui::Mesh::with_texture(texture.id());
     mesh.vertices.reserve(screen_verts.len());
     for &pos in screen_verts {
         mesh.vertices.push(egui::epaint::Vertex {
             pos,
-            uv: Pos2::new(pos.x / span, pos.y / span),
+            uv: Pos2::new((pos.x - base_x) / span, (pos.y - base_y) / span),
             color,
         });
     }

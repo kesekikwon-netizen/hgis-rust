@@ -4,12 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32, Pos2};
+use eframe::egui::{self, Pos2};
 use strata_refmap::cadastral::{JIBUN_COLUMN, TABLE};
 use strata_types::crs::CrsCode;
 
 use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_modal::{render_strata_modal_header, ActiveModalDialog};
+use crate::gui_theme_fonts::ui_colors;
 use crate::ref_vector::data::{LabelLook, LoadSpec, Look, PolygonFill};
 
 #[cfg(test)]
@@ -142,7 +143,7 @@ pub(crate) fn render_cadastral_style(app: &mut StrataAppState, ctx: &egui::Conte
             ui.label(egui::RichText::new(format!("#{red:02x}{green:02x}{blue:02x}")).size(12.0));
         });
         ui.checkbox(&mut app.cadastral.style.labels, "지번 표시");
-        ui.label(egui::RichText::new("지번은 1:10,000보다 확대했을 때 표시됩니다.").size(11.5).color(Color32::from_rgb(0x47, 0x55, 0x69)));
+        ui.label(egui::RichText::new("지번은 1:10,000보다 확대했을 때 표시됩니다.").size(11.5).color(ui_colors::ink_muted()));
         ui.add_space(8.0);
         ui.separator();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

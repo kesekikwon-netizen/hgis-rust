@@ -142,7 +142,7 @@ fn table_driven_wheel_zoom_only_ignores_cpp_modals_menus_and_address_popup() {
         // 3 additional modal prompts
         ("ka_close_prompt", Want::Ignore, |a| a.close_prompt_open = true),
         ("위치 선택 (search_results_modal)", Want::Ignore, |a| {
-            a.ribbon.app_bar.search_results_modal = vec![LocationHit { title: "경주".to_owned(), detail: String::new(), lon: 129.2, lat: 35.8, bbox: None, pnu: String::new() }];
+            a.ribbon.app_bar.search_results_modal = vec![LocationHit { title: "경주".to_owned(), detail: String::new(), lon: 129.2, lat: 35.8, bbox: None, pnu: String::new(), ring_wgs84: Vec::new() }];
         }),
         ("위치 검색 (search_error_modal)", Want::Ignore, |a| {
             a.ribbon.app_bar.search_error_modal = Some("결과 없음".to_owned());

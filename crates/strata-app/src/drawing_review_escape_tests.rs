@@ -98,7 +98,10 @@ fn second_review_export_escape_clears_phase_and_keeps_real_sheet_history() {
     move_legend(&mut h);
     let moved = h.app.drawing.item_offsets_mm.clone();
     let before = map_history(&h);
-    key(&mut h, Key::E, Modifiers::CTRL);
+    // Ctrl+E now runs direct merged-survey EPSG:5179 export without opening the complex review modal;
+    // open the dormant ExportSubmitPackage modal directly to verify its Escape/phase-clearing path.
+    h.app.modals.active = Some(Modal::ExportSubmitPackage);
+    h.frame(vec![]);
     h.app.submit_phase = Some(SubmitPhase::Errors {
         errors: 1,
         summary: String::new(),

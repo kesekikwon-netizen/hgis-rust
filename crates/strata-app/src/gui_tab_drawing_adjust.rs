@@ -15,14 +15,19 @@ impl StrataAppState {
     /// The map frame under the pointer while 「지도 조정」 is on: a drag moves the map under the frame, the
     /// wheel zooms around the pointer by the steps of the map (a fifth to the notch, a third of that with
     /// Ctrl). `map_rect` is the frame on the screen, which shows the paper at `px_per_mm`.
-    pub(crate) fn adjust_sheet_map(&mut self, ui: &egui::Ui, map_rect: Rect, px_per_mm: f32) {
-        if !self.drawing.map_adjust_active || self.drawing.context_menu_pos.is_some() {
+    pub(crate) fn adjust_sheet_map(&mut self, ui: &egui::Ui, map_rect: Rect, hit_rect: Rect, px_per_mm: f32) {
+        self.drawing.map_adjust_dragging = false;
+        if !self.drawing.map_adjust_active
+            || self.drawing.context_menu_pos.is_some()
+            || self.drawing.sheet_middle_panning
+            || !hit_rect.is_positive()
+        {
             return;
         }
         // The rail is a child raised over the desk (`KaDrawingStudio.cpp:1196`, `:1236`). It eats the
         // pointer only while it has it. The map tool stays registered: egui 0.31 hit-tests the previous
         // pass, so skipping `interact` here makes the press that leaves the card miss the frame.
-        let response = ui.interact(map_rect, ui.scope_id().with("drawing_map_adjust"), egui::Sense::click_and_drag());
+        let response = ui.interact(hit_rect, ui.scope_id().with("drawing_map_adjust"), egui::Sense::click_and_drag());
         if self.drawing.rail_pointer_owns {
             return;
         }
@@ -34,6 +39,7 @@ impl StrataAppState {
         let metres_per_px = scale / 1000.0 / f64::from(px_per_mm);
         let mut centre = self.sheet_map_center();
         if response.dragged_by(egui::PointerButton::Primary) {
+            self.drawing.map_adjust_dragging = true;
             let moved = response.drag_delta();
             centre = [centre[0] - f64::from(moved.x) * metres_per_px, centre[1] + f64::from(moved.y) * metres_per_px];
             self.drawing.sheet_center = Some(centre);
@@ -76,6 +82,7 @@ impl StrataAppState {
     /// `endActivateMap`: after an adjustment the scale becomes the next standard scale that still holds what
     /// the frame shows (`snapMapScaleToNice`, KaDrawingStudio.cpp:2830-2854).
     pub(crate) fn end_sheet_map_adjust(&mut self) {
+        self.drawing.map_adjust_dragging = false;
         if std::mem::take(&mut self.drawing.map_adjust_active) {
             let nice = strata_layout::standard_scales::snap_up(f64::from(self.drawing.sheet.scale_denominator));
             if nice > 0 {

@@ -7,15 +7,14 @@
 use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 
 use super::gui_tab_drawing_frame::SheetFrame;
-use super::sheet_coord_points::{callout_shape, free_box_rect, inside_map_frame, nearest_on, tag_for, xy_text, BoxMm};
+use super::sheet_coord_points::{callout_shape, free_box_rect_in_paper, inside_map_frame, nearest_on, tag_for, xy_text, BoxMm};
 use crate::app_state::StrataAppState;
 use crate::tab_drawing::CoordCallout;
 
 /// The magnet reaches 18 screen points (`snapMm = 18.0 / viewPx`, :1704-1705).
 const MAGNET_PX: f64 = 18.0;
-/// The ink of the arrows and the words, and the orange of the frame through the points (`:115`, `:1873`).
+/// The ink of the arrows and the words (`KaDrawingCoordCallout.cpp:115`).
 const INK: Color32 = Color32::from_rgb(0x1C, 0x19, 0x17);
-const FRAME: Color32 = Color32::from_rgb(0xC2, 0x41, 0x0C);
 /// Millimetres in a typographic point.
 const MM_PER_PT: f32 = 25.4 / 72.0;
 
@@ -71,10 +70,15 @@ impl StrataAppState {
         if !self.drawing.coord_callout_mode
             || self.drawing.context_menu_pos.is_some()
             || self.drawing.rail_pointer_owns
+            || self.drawing.sheet_middle_panning
         {
             return;
         }
-        let response = ui.interact(f.sheet_rect, ui.scope_id().with("drawing_callout_pick"), egui::Sense::click());
+        let hit = f.sheet_rect.intersect(f.interact_rect);
+        if !hit.is_positive() {
+            return;
+        }
+        let response = ui.interact(hit, ui.scope_id().with("drawing_callout_pick"), egui::Sense::click());
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
@@ -86,20 +90,25 @@ impl StrataAppState {
         }
     }
 
-    /// The points where their ground is now (`relayoutCoordCallouts`, :1823-1839): the orange frame through
-    /// them, then for each its arrow, its box with the words and its letter (`add`, KaDrawingCoordCallout.cpp:71-134).
+    /// The points where their ground is now (`relayoutCoordCallouts`, :1823-1839): each visible point draws
+    /// only its arrow, coordinate box, and tag letter (no inter-point connecting polygon), clipped to the sheet.
     pub(crate) fn paint_sheet_coord_points(&self, f: &SheetFrame) {
-        let (p, mm) = (&f.sheet_p, f.px_per_mm);
-        let tips: Vec<[f64; 2]> = self.drawing.coord_callouts.iter().map(|point| paper_mm(f, f.w2m(point.ground))).collect();
-        if tips.len() >= 2 {
-            let pts: Vec<Pos2> = tips.iter().map(|tip| screen(f, *tip)).collect();
-            p.add(crate::gui_tab_map::beveled_stroke::beveled_closed_line(&pts, Stroke::new(0.45 * mm, FRAME)));
+        if self.drawing.coord_callouts.is_empty() {
+            return;
         }
+        let (p, mm) = (f.sheet_p.with_clip_rect(f.sheet_rect.intersect(f.rect)), f.px_per_mm);
+        let [mx, my] = paper_mm(f, f.map_rect.min);
+        let map_frame = BoxMm { x: mx, y: my, w: f64::from(f.map_rect.width() / mm), h: f64::from(f.map_rect.height() / mm) };
+        let paper_wh = [self.drawing.sheet.width_mm, self.drawing.sheet.height_mm];
         let mut used: Vec<BoxMm> = Vec::new();
-        for (index, (point, tip)) in self.drawing.coord_callouts.iter().zip(&tips).enumerate() {
-            let box_mm = free_box_rect(*tip, &used);
+        for (index, point) in self.drawing.coord_callouts.iter().enumerate() {
+            let tip = paper_mm(f, f.w2m(point.ground));
+            if !inside_map_frame(tip, map_frame) {
+                continue;
+            }
+            let box_mm = free_box_rect_in_paper(tip, &used, paper_wh);
             used.push(box_mm);
-            let shape = callout_shape(*tip, box_mm);
+            let shape = callout_shape(tip, box_mm);
             p.line_segment([screen(f, shape.shaft[0]), screen(f, shape.shaft[1])], Stroke::new(0.22 * mm, INK));
             p.add(egui::Shape::convex_polygon(shape.head.iter().map(|corner| screen(f, *corner)).collect(), INK, Stroke::NONE));
             let size = |w: f64, h: f64| Vec2::new(w as f32, h as f32) * mm;
@@ -107,9 +116,9 @@ impl StrataAppState {
             p.rect_filled(frame, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 235));
             p.rect_stroke(frame, 0.0, Stroke::new(0.3 * mm, Color32::BLACK), egui::StrokeKind::Inside);
             let words = xy_text(point.ground[0], point.ground[1]);
-            p.text(Pos2::new(frame.left() + 0.4 * mm, frame.center().y), egui::Align2::LEFT_CENTER, words, FontId::proportional(6.0 * MM_PER_PT * mm), INK);
+            p.text(Pos2::new(frame.left() + 0.4 * mm, frame.center().y), egui::Align2::LEFT_CENTER, words, FontId::proportional(f.font_px(6.0 * MM_PER_PT * mm)), INK);
             let letter = Rect::from_min_size(screen(f, [shape.letter.x, shape.letter.y]), size(shape.letter.w, shape.letter.h));
-            p.text(letter.center(), egui::Align2::CENTER_CENTER, tag_for(index).to_string(), FontId::new(8.0 * MM_PER_PT * mm, bold(p)), INK);
+            p.text(letter.center(), egui::Align2::CENTER_CENTER, tag_for(index).to_string(), FontId::new(f.font_px(8.0 * MM_PER_PT * mm), bold(&p)), INK);
         }
     }
 }

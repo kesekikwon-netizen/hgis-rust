@@ -20,6 +20,7 @@ fn gyeongju_hit() -> LocationHit {
         lat: 35.8347,
         bbox: None,
         pnu: "4713010100100760000".to_owned(),
+        ring_wgs84: Vec::new(),
     }
 }
 
@@ -136,6 +137,7 @@ fn async_location_search_discards_stale_generation_response() {
             lat: 37.5665,
             bbox: None,
             pnu: String::new(),
+            ring_wgs84: Vec::new(),
         }])
     });
 
@@ -147,6 +149,7 @@ fn async_location_search_discards_stale_generation_response() {
         lat: 35.8347,
         bbox: None,
         pnu: String::new(),
+        ring_wgs84: Vec::new(),
     };
     app.start_async_location_search_with("신검색", move |_cancel| Ok(vec![newest_hit]));
 

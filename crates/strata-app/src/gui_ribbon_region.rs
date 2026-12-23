@@ -1,130 +1,160 @@
-//! 지역 찾기 팝업 — 17개 시·도 격자와 주소 팝업 (`KaRegionLocator.cpp:38-286`).
-//! 한 함수가 300줄을 넘어 둘로 나눴고, 갈래가 배타적이라 차례로 불러도 결과가 같다.
+//! Unified large interactive Korea 4-level boundary map + exact Jibun search popup (`지역`).
+//! Left pane: zoomable filled `전국 → 시·도 → 시·군·구 → 읍·면 → 리` map (`region_map_paint.rs`).
+//! Right pane: synced filterable list + exact jibun form (`gui_ribbon_region_b.rs`).
 
-use eframe::egui::{self, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Pos2, Rect, Vec2};
 
 use crate::app_state::StrataAppState;
 use crate::gui_theme_fonts::ui_colors;
-use crate::ribbon::PENINSULA_REGION_TILES;
+
+use super::region_map_paint::{paint_region_map_pane, RegionMapAction};
+use super::region_map_worker::poll_region_map_loader;
+
+fn list_hover_id() -> egui::Id {
+    egui::Id::unique("ka_region_list_hover_name")
+}
 
 impl StrataAppState {
-    /// 지역 팝업 — 시·도 격자와 주소 팝업.
+    /// Unified `지역` popup: interactive Korea boundary map + synced list + exact jibun search,
+    /// followed by top-bar result-picker and error modals (`gui_ribbon_region_modals.rs`).
     pub(crate) fn render_region_locator_popup(&mut self, ctx: &egui::Context) {
         let screen_r = ctx.content_rect();
-        let [btn_min_x, _btn_min_y, _btn_max_x, btn_max_y] =
-            self.ribbon.app_bar.region_button_rect.unwrap_or([
-                screen_r.right() - 252.0,
-                34.0,
-                screen_r.right() - 176.0,
-                70.0,
-            ]);
-
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.ribbon.app_bar.region_popup_open = false;
-            self.ribbon.app_bar.address_popup_open = false;
+        let popup_open = self.ribbon.app_bar.region_popup_open || self.ribbon.app_bar.address_popup_open;
+        if popup_open {
+            poll_region_map_loader(ctx);
+            // Consume Escape only while this popup is open and no modal/combo popup sits above it
+            // (`popup_escape_tests.rs`: preserves an unfinished map polygon sketch).
+            if !self.modal_window_open()
+                && !egui::Popup::is_any_open(ctx)
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.close_region_popup();
+            } else {
+                self.paint_unified_region_popup(ctx, screen_r);
+            }
         }
+        self.render_region_locator_popup_b(ctx);
+    }
 
-        // 1단계: 「지역」 드롭다운 메뉴 (17개 광역 시·도 칩 격자만 표시 — media_1794135047748_487cba62.png 1:1)
-        if self.ribbon.app_bar.region_popup_open {
-            let menu_w = 214.0_f32;
-            let menu_x = btn_min_x.clamp(8.0, (screen_r.right() - menu_w - 8.0).max(8.0));
-            let menu_pos = Pos2::new(menu_x, btn_max_y + 1.0);
-            let mut clicked_sido: Option<String> = None;
+    fn paint_unified_region_popup(&mut self, ctx: &egui::Context, screen_r: Rect) {
+        // Full-screen overlay inside the app window so dense urban dongs have ample room for labels,
+        // while staying safely clamped on narrow viewports down to min_inner_size (480x320).
+        let margin = 12.0_f32;
+        let max_w = (screen_r.width() - 8.0).max(240.0);
+        let max_h = (screen_r.height() - 8.0).max(220.0);
+        let popup_w = (screen_r.width() - margin * 2.0).clamp(320.0_f32.min(max_w), max_w);
+        let popup_h = (screen_r.height() - margin * 2.0).clamp(240.0_f32.min(max_h), max_h);
+        let form_w = (popup_w * 0.24).clamp(220.0, 360.0).min((popup_w - 36.0) * 0.48);
+        let map_w = (popup_w - 36.0 - form_w).max(160.0);
+        let map_h = (popup_h - 80.0).max(150.0);
+        let popup_pos = Pos2::new(
+            (screen_r.left() + (screen_r.width() - popup_w) * 0.5).max(screen_r.left() + 4.0),
+            (screen_r.top() + (screen_r.height() - popup_h) * 0.5).max(screen_r.top() + 4.0),
+        );
 
-            let area_resp = egui::Area::new(egui::Id::unique("ka_app_bar_region_menu"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(menu_pos)
-                .show(ctx, |ui| {
-                    ui_colors::active_window_frame(ui.style())
-                        .fill(ui_colors::surface())
-                        .corner_radius(ui_colors::RADIUS_CARD)
-                        .inner_margin(egui::Margin::symmetric(12, 10))
-                        .show(ui, |ui| {
-                            egui::Grid::new("ka_peninsula_17_grid")
-                                .spacing([6.0, 6.0])
-                                .show(ui, |ui| {
-                                    for r in 0..6 {
-                                        for c in 0..4 {
-                                            if let Some(tile) = PENINSULA_REGION_TILES
-                                                .iter()
-                                                .find(|t| t.row == r && t.col == c)
-                                            {
-                                                let (chip_rect, chip_resp) = ui
-                                                    .allocate_exact_size(
-                                                        Vec2::new(42.0, 26.0),
-                                                        egui::Sense::click(),
-                                                    );
-                                                let is_checked =
-                                                    self.ribbon.app_bar.address_popup_open
-                                                        && self.ribbon.app_bar.selected_sido
-                                                            == tile.name;
-                                                let pressed = chip_resp.is_pointer_button_down_on();
-                                                let hovered = chip_resp.hovered();
-                                                let (bg, border, fg) = if is_checked {
-                                                    let fill = if pressed {
-                                                        ui_colors::gold_deep()
-                                                    } else if hovered {
-                                                        ui_colors::gold_hover()
-                                                    } else {
-                                                        ui_colors::gold_solid()
-                                                    };
-                                                    (fill, Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_ink())
-                                                } else if pressed {
-                                                    (ui_colors::gold_wash(), Stroke::new(1.5, ui_colors::gold_bright()), ui_colors::gold_bright())
-                                                } else if hovered {
-                                                    (ui_colors::hover(), Stroke::new(1.0, ui_colors::border_hover()), ui_colors::ink())
-                                                } else {
-                                                    (ui_colors::tile(), Stroke::new(1.0, ui_colors::border_strong()), ui_colors::ink())
-                                                };
-                                                let cp = ui.painter_at(chip_rect);
-                                                cp.rect(chip_rect, ui_colors::RADIUS_CTRL, bg, border, egui::StrokeKind::Inside);
-                                                cp.text(
-                                                    chip_rect.center(),
-                                                    egui::Align2::CENTER_CENTER,
-                                                    tile.name,
-                                                    egui::FontId::proportional(ui_colors::TYPE_LABEL),
-                                                    fg,
-                                                );
-                                                if chip_resp
-                                                    .on_hover_text(
-                                                        "시·도를 누르면 시·동·번지로 찾습니다",
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    clicked_sido = Some(tile.name.to_owned());
-                                                }
-                                            } else {
-                                                ui.allocate_space(Vec2::new(42.0, 26.0));
-                                            }
-                                        }
-                                        ui.end_row();
-                                    }
+        // Capture BEFORE Area::show so clicking an ephemeral child popup doesn't dismiss this panel.
+        let popup_was_open = egui::Popup::is_any_open(ctx);
+        let prev_list_hover: Option<String> = ctx.data(|d| d.get_temp(list_hover_id()));
+
+        let mut map_action: Option<RegionMapAction> = None;
+        let mut list_action: Option<RegionMapAction> = None;
+        let mut next_list_hover: Option<String> = None;
+        let mut run_search = false;
+        let mut close_popup = false;
+
+        let has_key = !self.accounts.vworld_key.trim().is_empty();
+        let selected_sido = self.ribbon.app_bar.selected_sido.clone();
+        let city_input = self.ribbon.app_bar.city_input.clone();
+        let selected_emd = self.ribbon.app_bar.selected_emd_name.clone();
+        let dong_input = self.ribbon.app_bar.dong_input.clone();
+        let map_level = self.ribbon.app_bar.region_map_level;
+
+        let area_resp = egui::Area::new(egui::Id::unique("ka_app_bar_region_menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(popup_pos)
+            .default_size(Vec2::new(popup_w, popup_h))
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui_colors::active_window_frame(ui.style())
+                    .fill(ui_colors::surface())
+                    .corner_radius(ui_colors::RADIUS_MODAL)
+                    .inner_margin(egui::Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(popup_w - 24.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            let mut pane_out = None;
+                            ui.vertical(|ui| {
+                                ui.set_width(map_w);
+                                let out = paint_region_map_pane(
+                                    ui,
+                                    map_level,
+                                    &selected_sido,
+                                    &city_input,
+                                    &selected_emd,
+                                    &dong_input,
+                                    prev_list_hover.as_deref(),
+                                    has_key,
+                                    Vec2::new(map_w, map_h),
+                                );
+                                map_action = out.action.clone();
+                                pane_out = Some(out);
+                            });
+                            if let Some(out) = pane_out {
+                                ui.vertical(|ui| {
+                                    ui.set_width(form_w);
+                                    let form_res = self.paint_region_address_form(
+                                        ctx,
+                                        ui,
+                                        form_w,
+                                        map_h,
+                                        &out.items,
+                                        out.hovered_name.as_deref(),
+                                        out.ri_empty,
+                                    );
+                                    list_action = form_res.action;
+                                    next_list_hover = form_res.hovered_name;
+                                    run_search |= form_res.run_search;
+                                    close_popup |= form_res.close_popup;
                                 });
+                            }
                         });
-                });
+                    });
+            });
 
-            if let Some(sido_short) = clicked_sido {
-                self.ribbon.app_bar.selected_sido = sido_short.clone();
-                self.ribbon.app_bar.city_input.clear();
-                self.ribbon.app_bar.dong_input.clear();
-                self.ribbon.app_bar.lot_input.clear();
-                self.ribbon.app_bar.region_popup_open = false;
-                self.ribbon.app_bar.address_popup_open = true;
-                self.zoom_to_sido_overview(&sido_short);
-            } else if ctx.input(|i| i.pointer.any_pressed()) {
-                if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
-                    let btn_rect =
-                        self.ribbon.app_bar.region_button_rect.map(|b| {
-                            Rect::from_min_max(Pos2::new(b[0], b[1]), Pos2::new(b[2], b[3]))
-                        });
-                    let in_btn = btn_rect.is_some_and(|r| r.contains(pos));
-                    if !area_resp.response.rect.contains(pos) && !in_btn {
-                        self.ribbon.app_bar.region_popup_open = false;
-                    }
+        if next_list_hover != prev_list_hover {
+            ctx.request_repaint();
+        }
+        ctx.data_mut(|d| {
+            if let Some(name) = next_list_hover {
+                d.insert_temp(list_hover_id(), name);
+            } else {
+                d.remove::<String>(list_hover_id());
+            }
+        });
+
+        if let Some(act) = map_action.or(list_action) {
+            self.apply_region_map_action(act);
+        }
+        if close_popup {
+            self.close_region_popup();
+        }
+        if run_search {
+            self.run_region_popup_search();
+        } else if !close_popup
+            && !popup_was_open
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input(|i| i.pointer.any_pressed())
+        {
+            if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                let btn_rect = self.ribbon.app_bar.region_button_rect.map(|b| {
+                    Rect::from_min_max(Pos2::new(b[0], b[1]), Pos2::new(b[2], b[3]))
+                });
+                let in_btn = btn_rect.is_some_and(|r| r.contains(pos));
+                if !area_resp.response.rect.contains(pos) && !in_btn {
+                    self.close_region_popup();
                 }
             }
         }
-        self.paint_region_address_popup(ctx, screen_r, btn_min_x, btn_max_y);
-        self.render_region_locator_popup_b(ctx);
     }
 }

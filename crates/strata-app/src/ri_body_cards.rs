@@ -1,17 +1,30 @@
 //! Tab body dispatch for the right inspector (`속성` vs `스타일`).
-//! Wraps the `스타일` tab in a vertical scroll area (`target/cpp-ref/src/app/KaInspectorPanel.cpp:96-104`).
+//! Wraps both tabs in vertical scroll areas (`target/cpp-ref/src/app/KaInspectorPanel.cpp:96-104`).
 use eframe::egui;
 use crate::app_state::StrataAppState;
+use crate::feature_card::CardView;
 
 impl StrataAppState {
-    pub(crate) fn render_ri_body_cards(&mut self, ui: &mut egui::Ui, is_attr: bool) {
+    pub(crate) fn render_ri_body_cards(&mut self, ui: &mut egui::Ui, is_attr: bool, card_view: Option<CardView>) {
+        let max_h = ui.available_height().max(80.0);
+        let no_drag = egui::scroll_area::ScrollSource {
+            drag: egui::scroll_area::DragScroll::Never,
+            ..Default::default()
+        };
         if is_attr {
-            self.render_ri_attribute_card(ui);
+            egui::ScrollArea::vertical()
+                .id_salt("inspector_attr_scroll")
+                .scroll_source(no_drag)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .auto_shrink([false, false])
+                .max_height(max_h)
+                .show(ui, |ui| self.render_ri_attribute_card_with(ui, card_view));
         } else {
-            let max_h = (ui.available_height() - 72.0).max(60.0);
             egui::ScrollArea::vertical()
                 .id_salt("inspector_style_scroll")
-                .auto_shrink([false, true])
+                .scroll_source(no_drag)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .auto_shrink([false, false])
                 .max_height(max_h)
                 .show(ui, |ui| self.render_ri_layer_card(ui));
         }

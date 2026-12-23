@@ -47,6 +47,7 @@ impl StrataAppState {
         let wants_kb = ctx.egui_wants_keyboard_input();
         let mut save_requested: Option<bool> = None;
         let mut open_requested = false;
+        let mut export_survey_5179_requested = false;
         let mut paper_requested = false;
         let mut fullscreen: Option<bool> = None;
         let history = ctx.input(|i| {
@@ -94,7 +95,7 @@ impl StrataAppState {
                     // MainWindowExport.cpp:186-194 + KaPrintDialog.cpp:124 — Ctrl+P 도 같은 인쇄 창.
                     self.open_studio_tab(MainTab::Print);
                 } else if i.key_pressed(egui::Key::E) {
-                    self.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
+                    export_survey_5179_requested = true;
                 } else if !wants_kb && i.key_pressed(egui::Key::Z) {
                     return Some(escape::HistoryAction::Undo);
                 } else if !wants_kb && i.key_pressed(egui::Key::Y) {
@@ -115,6 +116,9 @@ impl StrataAppState {
         let pending = pending.with_history(self, ctx, history).with_parcel(parcel);
         if open_requested {
             self.open_survey_file_dialog();
+        }
+        if export_survey_5179_requested {
+            self.request_export_merged_survey_5179();
         }
         // C++ Ctrl+S = saveProject, Ctrl+Shift+S = saveProjectAs(리본 「저장」·「다른 이름」과 같은 길).
         match save_requested {
@@ -147,6 +151,7 @@ impl eframe::App for StrataAppState {
         self.drive_topographic_download(frame, now);
         self.drive_topographic_post(ctx);
         self.drive_reference_maps(ctx, now);
+        self.drive_dem_landform(ctx, now);
         self.drive_cadastral(ctx, now);
         self.drive_heritage(ctx, frame, now);
     }
@@ -188,6 +193,7 @@ impl eframe::App for StrataAppState {
         // C++ KaThemeOptions.cpp — 「테마」에서 고른 4대 테마·고대비가 화면 전체에
         // 즉시 반영되도록, 테마가 바뀐 프레임에 스타일을 다시 적용한다.
         if self.theme_dirty {
+            crate::gui_theme_fonts::ui_colors::set_active_theme(self.display_options.app_theme);
             crate::gui_theme_fonts::apply_theme_tokens(ctx, &self.theme);
             self.theme_dirty = false;
         }

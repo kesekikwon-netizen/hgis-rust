@@ -40,6 +40,7 @@ const STOPS: [(f64, u32); 16] = [
 ];
 
 /// Colours on a grid of square cells, row by row from the north; premultiplied RGBA.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Cells {
     pub(crate) left: f64,
@@ -150,18 +151,33 @@ pub(crate) fn height_colour(height: f32, ramp: HeightRamp) -> [u8; 3] {
     [mix(low[0], high[0]), mix(low[1], high[1]), mix(low[2], high[2])]
 }
 
-/// The cells of an elevation layer: opaque colours of the heights (`Look::Heights`), or black that covers
-/// as much as light is missing (`Look::Relief`). A cell without height is clear.
-pub(crate) fn cells_of(grid: &ElevationGrid, look: &Look) -> Cells {
-    let colour = |(height, light): (&f32, &u8)| match (height.is_nan(), look) {
-        (true, _) => [0; 4],
-        (false, Look::Heights { ramp }) => {
-            let [red, green, blue] = height_colour(*height, *ramp);
+/// Colour of one DEM/relief grid cell (`Look::Heights` or `Look::Relief`); NaN stays clear.
+#[inline]
+fn cell_colour(height: f32, light: u8, look: &Look) -> [u8; 4] {
+    if height.is_nan() {
+        return [0; 4];
+    }
+    match look {
+        Look::Heights { ramp } => {
+            let [red, green, blue] = height_colour(height, *ramp);
             [red, green, blue, 255]
         }
-        (false, _) => [0, 0, 0, 255 - *light],
-    };
-    Cells { left: grid.left, top: grid.top, cell: grid.cell, width: grid.width, height: grid.height, rgba: grid.heights.iter().zip(&grid.shade).map(colour).collect() }
+        _ => [0, 0, 0, 255 - light],
+    }
+}
+
+/// The cells of an elevation layer: opaque colours of the heights (`Look::Heights`), or black that covers
+/// as much as light is missing (`Look::Relief`). A cell without height is clear.
+#[cfg(test)]
+pub(crate) fn cells_of(grid: &ElevationGrid, look: &Look) -> Cells {
+    Cells {
+        left: grid.left,
+        top: grid.top,
+        cell: grid.cell,
+        width: grid.width,
+        height: grid.height,
+        rgba: grid.heights.iter().zip(&grid.shade).map(|(&h, &s)| cell_colour(h, s, look)).collect(),
+    }
 }
 
 /// Reads what the layer draws.
@@ -204,26 +220,51 @@ fn between(first: f64, step: f64, count: u32, cells: usize) -> Vec<Option<(usize
     (0..count).map(place).collect()
 }
 
-/// Lays the cells into the picture of a view: bilinear between the centres of the cells.
-fn laid(cells: &Cells, view: RasterView) -> Option<Raster> {
+/// Shades ONLY the grid cells referenced by `view` and bilinearly lays them into a `Raster`.
+/// Bit-identical to `laid(&cells_of(grid, look), view)` while avoiding full-grid shading on pan/zoom.
+fn laid_grid(grid: &ElevationGrid, look: &Look, view: RasterView) -> Option<Raster> {
     if !view.metres_per_pixel.is_finite() || view.metres_per_pixel <= 0.0 || view.width == 0 || view.height == 0 {
         return None;
     }
-    let step = view.metres_per_pixel / cells.cell;
-    let across = between((view.left - cells.left) / cells.cell + step / 2.0, step, view.width, cells.width);
-    let down = between((cells.top - view.top) / cells.cell + step / 2.0, step, view.height, cells.height);
+    let step = view.metres_per_pixel / grid.cell;
+    let across = between((view.left - grid.left) / grid.cell + step / 2.0, step, view.width, grid.width);
+    let down = between((grid.top - view.top) / grid.cell + step / 2.0, step, view.height, grid.height);
     let mut rgba = vec![0_u8; view.width as usize * view.height as usize * 4];
+    let (mut col_min, mut col_max) = (usize::MAX, 0usize);
+    for &(w, e, _) in across.iter().flatten() {
+        col_min = col_min.min(w);
+        col_max = col_max.max(e);
+    }
+    let (mut row_min, mut row_max) = (usize::MAX, 0usize);
+    for &(n, s, _) in down.iter().flatten() {
+        row_min = row_min.min(n);
+        row_max = row_max.max(s);
+    }
+    if col_min > col_max || row_min > row_max {
+        return Some(Raster { view, rgba });
+    }
+    let sub_w = col_max - col_min + 1;
+    let sub_h = row_max - row_min + 1;
+    let mut sub_rgba = Vec::with_capacity(sub_w * sub_h);
+    for r in row_min..=row_max {
+        let base = r * grid.width;
+        for c in col_min..=col_max {
+            sub_rgba.push(cell_colour(grid.heights[base + c], grid.shade[base + c], look));
+        }
+    }
     let mix = |a: u8, b: u8, share: f32| f32::from(a) + (f32::from(b) - f32::from(a)) * share;
     for (row, out) in down.iter().zip(rgba.chunks_exact_mut(view.width as usize * 4)) {
         let Some((north, south, share_down)) = *row else {
             continue;
         };
-        let (upper, lower) = (&cells.rgba[north * cells.width..][..cells.width], &cells.rgba[south * cells.width..][..cells.width]);
+        let upper = &sub_rgba[(north - row_min) * sub_w..][..sub_w];
+        let lower = &sub_rgba[(south - row_min) * sub_w..][..sub_w];
         for (column, pixel) in across.iter().zip(out.chunks_exact_mut(4)) {
             let Some((west, east, share_across)) = *column else {
                 continue;
             };
-            let corners = [upper[west], upper[east], lower[west], lower[east]];
+            let (wl, el) = (west - col_min, east - col_min);
+            let corners = [upper[wl], upper[el], lower[wl], lower[el]];
             if corners.iter().all(|corner| corner[3] == 0) {
                 continue;
             }
@@ -244,6 +285,6 @@ fn laid(cells: &Cells, view: RasterView) -> Option<Raster> {
 pub(crate) fn render(data: &Drawn, look: &Look, view: RasterView) -> Option<Raster> {
     match data {
         Drawn::Shapes(shapes) => crate::ref_vector::raster::render(shapes, view),
-        Drawn::Heights(grid) => laid(&cells_of(grid, look), view),
+        Drawn::Heights(grid) => laid_grid(grid, look, view),
     }
 }

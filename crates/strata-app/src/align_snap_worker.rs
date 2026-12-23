@@ -138,6 +138,7 @@ mod tests {
                 runs: vec![],
                 items: vec![],
                 paints: vec![],
+                categories: vec![],
                 closed: false,
                 points: false,
                 rows: 0,

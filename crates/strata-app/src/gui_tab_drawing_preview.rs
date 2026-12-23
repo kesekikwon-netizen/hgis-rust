@@ -34,13 +34,20 @@ impl StrataAppState {
     pub(crate) fn paint_sheet_on(&mut self, painter: Painter, paper: Rect, px_per_mm: f32) {
         painter.rect_filled(paper, 0.0, Color32::WHITE);
         let screen_items = std::mem::take(&mut self.drawing.item_rects);
+        let screen_base_mm = std::mem::take(&mut self.drawing.item_base_mm);
+        let screen_rows = std::mem::take(&mut self.drawing.legend_row_rects);
+        let screen_rows_mm = std::mem::take(&mut self.drawing.legend_row_rects_mm);
         let f = self.sheet_frame_for(paper, paper, px_per_mm, painter, false);
-        self.paint_sheet_map_layers(&f);
+        let resolved = self.resolve_sheet_legend(&f);
+        self.paint_sheet_map_layers_with(&f, Some(&resolved));
         self.paint_sheet_grid(&f);
-        self.paint_sheet_legend(&f);
+        self.paint_sheet_legend_with(&f, Some(&resolved));
         self.paint_sheet_chrome(&f);
         self.paint_sheet_coord_points(&f);
         self.drawing.item_rects = screen_items;
+        self.drawing.item_base_mm = screen_base_mm;
+        self.drawing.legend_row_rects = screen_rows;
+        self.drawing.legend_row_rects_mm = screen_rows_mm;
     }
 
     /// Backdrop-only offscreen paint for vector PDF export (`PdfExportSettings.cpp:25`): renders
@@ -54,13 +61,15 @@ impl StrataAppState {
     pub(crate) fn paint_sheet_backdrop_on(&mut self, painter: Painter, paper: Rect, px_per_mm: f32) {
         painter.rect_filled(paper, 0.0, Color32::WHITE);
         let screen_items = std::mem::take(&mut self.drawing.item_rects);
+        let screen_base_mm = std::mem::take(&mut self.drawing.item_base_mm);
         let f = self.sheet_frame_for(paper, paper, px_per_mm, painter, false);
         let (view, paper_zoom) =
             sheet_reference_view(f.map_rect, f.m2w(f.map_rect.center()), f.px_per_meter, f.px_per_mm);
         let ctx = f.map_p.ctx().clone();
-        self.paint_sheet_tile_layers(&f, view, paper_zoom);
+        self.paint_sheet_tile_layers(&f, f.map_rect, view, paper_zoom);
         self.paint_reference_vector_layers_in(&ctx, &f.map_p, f.map_rect, &view, paper_zoom, sheet_writes_labels_of);
         self.paint_sheet_heritage_badges(&f);
         self.drawing.item_rects = screen_items;
+        self.drawing.item_base_mm = screen_base_mm;
     }
 }

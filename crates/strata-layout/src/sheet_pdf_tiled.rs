@@ -10,7 +10,8 @@ use strata_types::error::{StrataError, StrataResult};
 
 use crate::sheet_pdf_export::mm_to_pdf_points;
 use crate::sheet_pdf_vector::{
-    append_runs, encode, font, sheet_runs_and_body_styled, style, Run, StyledSheetRing, VectorSheetPdf,
+    append_runs, append_runs_with_widths, encode, font, sheet_streams_styled, style, Run,
+    StyledSheetRing, VectorSheetPdf,
 };
 
 #[path = "sheet_pdf_tiled_marks.rs"]
@@ -106,7 +107,7 @@ pub fn render_tiled_vector_sheet_pdf_styled_with_cancel(
     }
     let total = plan.pages.len() + usize::from(plan.overview);
     let mut done = 0usize;
-    let (sheet_runs, mut sheet_body) = sheet_runs_and_body_styled(doc, styled_rings);
+    let streams = sheet_streams_styled(doc, styled_rings);
     let ext_gstate = style::collect_ext_gstate(styled_rings);
     let mut page_parts: Vec<(String, Vec<Run>)> = Vec::with_capacity(total);
     if plan.overview {
@@ -128,8 +129,10 @@ pub fn render_tiled_vector_sheet_pdf_styled_with_cancel(
     }
     // Include '…' so TrueType metrics and glyph outline are always embedded for right-elided text.
     let Some(face) = font::embed_face(
-        sheet_runs
+        streams
+            .map_runs
             .iter()
+            .chain(&streams.overlay_runs)
             .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
             .flat_map(|r| r.text.chars())
             .chain(std::iter::once('…')),
@@ -145,13 +148,18 @@ pub fn render_tiled_vector_sheet_pdf_styled_with_cancel(
     if is_cancelled(cancel) {
         return Err(StrataError::Export(TILED_CANCELLED.to_owned()));
     }
-    let all_runs: Vec<Run> = sheet_runs
+    let all_runs: Vec<Run> = streams
+        .map_runs
         .iter()
+        .chain(&streams.overlay_runs)
         .chain(page_parts.iter().flat_map(|(_, runs)| runs.iter()))
         .cloned()
         .collect();
     let (cids, cmap) = encode::unicode_map(&all_runs, &face.cid);
-    append_runs(&mut sheet_body, &sheet_runs, &cids);
+    let mut sheet_body = streams.map_body;
+    append_runs_with_widths(&mut sheet_body, &streams.map_runs, &cids, Some(&face.width));
+    sheet_body.push_str(&streams.overlay_body);
+    append_runs_with_widths(&mut sheet_body, &streams.overlay_runs, &cids, Some(&face.width));
     let image = doc.map_jpeg.filter(|bytes| !bytes.is_empty());
     if image.is_some() {
         let f = &doc.sheet.map_frame;

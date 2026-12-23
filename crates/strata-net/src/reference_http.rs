@@ -18,6 +18,8 @@ mod tests;
 pub enum ReferenceFailure {
     /// No byte for the idle time, or the total time ran out.
     Timeout,
+    /// The remote service returned HTTP 503 (maintenance / temporary outage).
+    ServiceUnavailable,
     /// Not reached, refused, an HTTP error status, or the network is switched off.
     Network,
     /// The caller gave the request up while it ran.
@@ -34,14 +36,40 @@ fn command(user_agent: &str, idle_secs: u64, total_secs: u64) -> Command {
     cmd.args(["-sS", "--fail", "--connect-timeout"]).arg(idle_secs.to_string());
     cmd.args(["--speed-limit", "1", "--speed-time"]).arg(idle_secs.to_string());
     cmd.arg("--max-time").arg(total_secs.to_string());
+    // Follow HTTPS/HTTP redirects only while online; offline local curl refuses redirect flags (NET0c3).
+    if crate::network::is_allowed() {
+        cmd.args(["--location", "--max-redirs", "5", "--proto-redir", "=http,https"]);
+    }
+    if cfg!(target_os = "windows") {
+        // Avoid Windows Schannel failing on unreachable government CRL/OCSP responders while keeping checks when reachable.
+        cmd.arg("--ssl-revoke-best-effort");
+    }
     cmd.args(["-A", user_agent]);
     cmd
 }
 
-/// curl ends with 28 when a time limit ran out ("Operation timeout", also for --speed-time).
-fn failure_of(exit_code: Option<i32>) -> ReferenceFailure {
+/// True when curl `--fail` stderr reports HTTP 503 (`returned error: 503`), anchored against `5030` etc.
+fn is_http_503_stderr(stderr: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stderr);
+    let needle = "error: 503";
+    let mut rest = text.as_ref();
+    while let Some(pos) = rest.find(needle) {
+        let after = &rest[pos + needle.len()..];
+        if after.as_bytes().first().is_none_or(|b| !b.is_ascii_digit()) {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
+/// curl ends with 28 when a time limit ran out ("Operation timeout", also for --speed-time),
+/// and 22 with `error: 503` when the service returns HTTP 503 Service Unavailable.
+fn failure_of(exit_code: Option<i32>, stderr: &[u8]) -> ReferenceFailure {
     if exit_code == Some(28) {
         ReferenceFailure::Timeout
+    } else if exit_code == Some(22) && is_http_503_stderr(stderr) {
+        ReferenceFailure::ServiceUnavailable
     } else {
         ReferenceFailure::Network
     }
@@ -74,6 +102,6 @@ pub fn reference_get_from(url: &str, user_agent: &str, referer: Option<&str>, id
     if output.status.success() {
         Ok(output.stdout)
     } else {
-        Err(failure_of(output.status.code()))
+        Err(failure_of(output.status.code(), &output.stderr))
     }
 }

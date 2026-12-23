@@ -1,6 +1,6 @@
 //! 리본 우클릭 팝업 메뉴(뒷부분) — 더보기·화면/소리 설정 팝업·바깥 클릭 닫기.
 
-use eframe::egui::{self, Color32, Pos2};
+use eframe::egui::{self, Pos2};
 
 use super::gui_ribbon_menus_a::{menu_popup_frame, paint_popup_menu_row};
 use crate::app_state::StrataAppState;
@@ -11,6 +11,8 @@ use crate::gui_theme_fonts::ui_colors;
 mod basemaps;
 #[path = "more_menu_csv_gcp.rs"]
 mod csv_gcp;
+#[path = "gui_ribbon_menus_display.rs"]
+mod display;
 #[path = "more_menu_extract.rs"]
 mod extract;
 #[path = "more_menu_hygiene.rs"]
@@ -45,13 +47,13 @@ impl StrataAppState {
         &mut self,
         ctx: &egui::Context,
         anchor: Pos2,
-        old_map_rect: Option<egui::Rect>,
+        mut active_menu_rect: Option<egui::Rect>,
     ) {
         let mut display_sound_just_opened = false;
         // ── 더보기 (MainWindowRibbon.cpp:628-710 — 불러오기·배경 / 화면 / 계정과 키 / 상태와 정보)
         if self.ribbon.more_menu_open {
             let mut picked: Option<&'static str> = None;
-            egui::Window::new("ka_more_menu")
+            let shown = egui::Window::new("ka_more_menu")
                 .title_bar(false)
                 .resizable(false)
                 .fixed_pos(anchor)
@@ -118,6 +120,7 @@ impl StrataAppState {
                         }
                     }
                 });
+            active_menu_rect = shown.map(|r| r.response.rect).or(active_menu_rect);
             if let Some(item) = picked {
                 self.ribbon.more_menu_open = false;
                 let was_open = self.theme_menu_open;
@@ -136,9 +139,9 @@ impl StrataAppState {
         let just_opened = std::mem::take(&mut self.ribbon.context_menu_just_opened);
         let outside = ctx.input(|i| {
             !just_opened
-                && i.pointer.any_click()
+                && (i.pointer.any_pressed() || i.pointer.any_click())
                 && i.pointer.interact_pos().is_some_and(|p| {
-                    old_map_rect.map_or_else(
+                    active_menu_rect.map_or_else(
                         || {
                             !(anchor.x - 16.0 <= p.x
                                 && p.x <= anchor.x + 450.0
@@ -159,73 +162,12 @@ impl StrataAppState {
         }
     }
 
-    /// Display & Sound settings popup (`ka_theme_menu_popup`) opened via More menu
-    /// (「화면·소리 설정 (큰 글씨·효과음)…」, `Strata_잿빛_황금_단일테마_전환_계획서.md` §1.2, §4 THEME-2).
-    pub(super) fn render_display_sound_popup(
-        &mut self,
-        ctx: &egui::Context,
-        anchor: Pos2,
-        just_opened: bool,
-    ) {
-        if !self.theme_menu_open {
-            return;
-        }
-        let screen = ctx.content_rect();
-        let pos = Pos2::new(
-            anchor.x.clamp(screen.left() + 8.0, (screen.right() - 224.0).max(screen.left() + 8.0)),
-            anchor.y.clamp(screen.top() + 8.0, (screen.bottom() - 160.0).max(screen.top() + 8.0)),
-        );
-        let id = egui::Id::unique("ka_theme_menu_popup");
-        let area = egui::Area::new(id)
-            .kind(egui::UiKind::Modal)
-            .sense(egui::Sense::hover())
-            .fixed_pos(pos)
-            .order(egui::Order::Foreground);
-        let shown = egui::Modal::new(id)
-            .area(area)
-            .backdrop_color(Color32::TRANSPARENT)
-            .frame(menu_popup_frame(ctx).inner_margin(egui::Margin::symmetric(10, 8)))
-            .show(ctx, |ui| {
-                ui.set_min_width(198.0);
-                if ui.checkbox(&mut self.display_options.large_text, "큰 글씨 (1.15배)").changed() {
-                    self.large_font_mode = self.display_options.large_text;
-                    ctx.set_zoom_factor(if self.large_font_mode { 1.15 } else { 1.0 });
-                }
-                ui.separator();
-                for sl in strata_types::theme_display::SoundLevel::ALL {
-                    let changed = ui
-                        .radio_value(&mut self.display_options.sound_level, sl, sl.label_ko())
-                        .changed();
-                    if changed && self.snap.is_none() {
-                        if let Some(rust_ini) = self
-                            .settings_ini
-                            .as_deref()
-                            .and_then(crate::user_settings::rust_settings_ini_from_shared)
-                        {
-                            crate::rust_settings::save_sound_level(
-                                &rust_ini,
-                                self.display_options.sound_level,
-                            );
-                        }
-                    }
-                }
-                ui.min_rect().expand2(egui::vec2(12.0, 10.0))
-            });
-        let outside_click = ctx.input(|i| {
-            (i.pointer.any_pressed() || i.pointer.any_click())
-                && i.pointer.interact_pos().is_some_and(|p| !shown.inner.contains(p))
-        });
-        if !just_opened && (shown.should_close() || outside_click) {
-            self.theme_menu_open = false;
-        }
-    }
-
     /// One row, one action. Unmatched text does not open the account window.
     fn apply_more_menu_item(&mut self, item: &str) {
         match item {
             "참조 벡터를 조사 파일 밖으로…" => extract::open_dialog(self),
             "조사 폴더 임시 자료 정리…" => hygiene::open_dialog(self),
-            "토양도 SHP 불러오기" => self.open_soil_shapefile(),
+            "토양도 SHP 불러오기" => self.pick_local_soil_file(),
             "CSV 기준점" => csv_gcp::open_dialog(self),
             "자료 준비 상태" => {
                 self.modals.active = Some(ActiveModalDialog::ReferenceStatus);
@@ -247,16 +189,6 @@ impl StrataAppState {
             }
             "정보" => self.modals.active = Some(ActiveModalDialog::About),
             _ => {}
-        }
-    }
-
-    fn open_soil_shapefile(&mut self) {
-        let picked = rfd::FileDialog::new()
-            .set_title("토양도 SHP 불러오기")
-            .add_filter("Shapefile (*.shp)", &["shp"])
-            .pick_file();
-        if let Some(path) = picked {
-            self.open_vector_file(&path);
         }
     }
 }

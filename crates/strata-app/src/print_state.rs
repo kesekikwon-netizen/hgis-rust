@@ -132,11 +132,14 @@ impl PrintTabState {
             .unwrap_or_else(|| DevicePaper::default_with_margins(self.paper))
     }
 
-    /// True when `drawing_mm` fits on a single sheet at actual size (100%) (`KaPrintDialog.cpp:221-223`).
+    /// True when `drawing_mm` fits on a single sheet without tiling (`KaPrintDialog.cpp:221-223`).
     pub(crate) fn default_single_sheet_for(&self, drawing_mm: [f64; 2]) -> bool {
-        let paper = self.effective_paper();
-        build_plan(drawing_mm, &paper, PrintMode::Single)
-            .is_ok_and(|plan| (plan.ratio - 1.0).abs() < 1e-6)
+        if drawing_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+            return false;
+        }
+        let landscape = drawing_mm[0] > drawing_mm[1];
+        let (paper_mm, _) = self.effective_paper().clamped_printable(landscape);
+        drawing_mm[0] <= paper_mm[0] + 0.5 && drawing_mm[1] <= paper_mm[1] + 0.5
     }
 
     /// Toggles 0-based sheet index in `skipped`, always preserving at least 1 sheet (`KaPrintDialog.cpp:327-333`).

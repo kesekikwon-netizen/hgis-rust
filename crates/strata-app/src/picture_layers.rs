@@ -21,6 +21,8 @@ pub(crate) const UNREFERENCED: &str = "좌표 없는 그림입니다. 더보기 
 
 #[cfg(test)]
 pub(crate) use pixels::knock_out_paper;
+#[cfg(test)]
+pub(crate) use mesh::outer_minus_inner_strips;
 pub(crate) use read::PictureCacheSet;
 
 /// The part of the picture a view needs: `window` is `[col, row, cols, rows]` of the file, read at `size`.
@@ -278,6 +280,9 @@ mod tests_b;
 #[cfg(test)]
 #[path = "picture_layers_c05_tests.rs"]
 mod c05_tests;
+
+#[path = "picture_layers_mesh.rs"]
+mod mesh;
 
 #[path = "picture_layers_paint.rs"]
 mod paint;

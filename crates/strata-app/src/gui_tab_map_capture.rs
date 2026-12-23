@@ -136,7 +136,10 @@ impl StrataAppState {
     }
 
     fn paint_one_selected_shape(&self, p: &egui::Painter, rect: Rect, table: &str, fid: i64) {
-        use strata_storage::wkb_codec::WkbGeometry;
+        use crate::survey_paint_layers::{
+            cache::{fill_shape_from_projected, project_triangulation},
+            PaintPart,
+        };
         let sel = Color32::from_rgba_unmultiplied(255, 235, 59, 45);
         let vp = &self.home_map.viewport;
         let to = |pts: &[[f64; 2]]| pts.iter().map(|xy| w2s(rect, vp, *xy)).collect::<Vec<Pos2>>();
@@ -147,31 +150,30 @@ impl StrataAppState {
             }
             return;
         }
-        let fid = &fid;
-        let Some(t) = self.survey_tables.iter().find(|t| t.table == table) else { return };
-        let Some(f) = t.layer.features.iter().find(|f| f.fid == *fid) else { return };
-        let Ok(parts) = strata_storage::gpkg_wkt::wkt_to_parts(&f.wkt_geom) else { return };
-        let work = strata_types::crs::CrsCode::from(self.work_crs).epsg_number();
-        let Ok(src) = u32::try_from(t.srs_id).map(|s| (s > 0).then_some(s)) else { return };
-        let Some(src) = src else { return };
-        let parts = if src == work {
-            parts
-        } else {
-            match strata_engine::Transformer::new(src, work).ok().and_then(|tr| crate::checklist_state_geometry::moved(&parts, &tr)) {
-                Some(moved) => moved,
-                None => return,
-            }
-        };
-        for part in &parts {
+        // Reuse pre-reprojected & pre-triangulated survey paint cache (0 WKT/PROJ/Earcut per frame).
+        let cached = super::gui_tab_map_survey::cached_layers(
+            p.ctx(),
+            &self.survey_tables,
+            self.work_crs.into(),
+            &self.home_map.real_survey.label_views,
+        );
+        let Some(layer) = cached.1.iter().find(|l| l.table == table) else { return };
+        let Some(f) = layer.features.iter().find(|f| f.fid == fid) else { return };
+        for (idx, part) in f.parts.iter().enumerate() {
             match part {
-                WkbGeometry::Polygon(rings) => {
-                    let screen: Vec<Vec<Pos2>> = rings.iter().map(|r| to(r)).collect();
-                    p.add(fill_mesh(&screen, sel));
+                PaintPart::Polygon(rings) => {
+                    if let Some(tri) = f.part_tris.get(idx).and_then(Option::as_ref) {
+                        let verts = project_triangulation(rect, vp, tri);
+                        p.add(fill_shape_from_projected(&verts, &tri.indices, sel));
+                    } else {
+                        let screen: Vec<Vec<Pos2>> = rings.iter().map(|r| to(r)).collect();
+                        p.add(fill_mesh(&screen, sel));
+                    }
                 }
-                WkbGeometry::LineString(l) => {
+                PaintPart::Line(l) => {
                     p.add(egui::Shape::line(to(l), Stroke::new(3.0, sel)));
                 }
-                WkbGeometry::Point(xy) => {
+                PaintPart::Point(xy) => {
                     p.circle_filled(w2s(rect, vp, *xy), 5.0, sel);
                 }
             }

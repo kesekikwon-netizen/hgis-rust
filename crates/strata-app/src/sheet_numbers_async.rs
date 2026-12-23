@@ -8,7 +8,7 @@ use std::sync::Arc;
 use eframe::egui;
 use strata_refmap::heritage_numbers::{number_sites, numbered_area, read_sites, SheetLayer};
 
-use super::{place_badges, Asked, Badge, PlacedCache, ReadSiteEntry, SharedBadges, SheetNumbers, SheetPaper, Sites};
+use super::{place_badges, survey_wkts_in_work_crs, Asked, Badge, PlacedCache, ReadSiteEntry, SharedBadges, SheetNumbers, SheetPaper, Sites};
 use crate::app_state::StrataAppState;
 use crate::heritage_run::dataset_of_key;
 
@@ -38,7 +38,7 @@ pub(super) struct QueuedPlaced {
     pub(super) wake: egui::Context,
 }
 
-fn same_badges(a: &SharedBadges, b: &SharedBadges) -> bool {
+pub(super) fn same_badges(a: &SharedBadges, b: &SharedBadges) -> bool {
     Arc::ptr_eq(a, b) || a == b
 }
 
@@ -62,9 +62,9 @@ pub(super) fn compute_badges(asked: &Asked, known_read: &[ReadSiteEntry]) -> (Ve
             layers.push(SheetLayer { kind: dataset.name, epsg: *epsg, sites });
         }
     }
-    let numbered = numbered_area(&asked.survey, asked.sheet_box)
+    let numbered = survey_wkts_in_work_crs(&asked.survey, asked.work_epsg)
         .ok()
-        .flatten()
+        .and_then(|survey_wkts| numbered_area(&survey_wkts, asked.sheet_box).ok().flatten())
         .and_then(|area| number_sites(&layers, &area, asked.work_epsg).ok())
         .unwrap_or_default();
     let badges: Vec<Badge> = numbered
@@ -113,6 +113,32 @@ impl SheetNumbers {
         self.placed = None;
         self.pending_placed = None;
         self.queued_placed = None;
+        self.placed_debounce = None;
+    }
+
+    pub(super) fn queue_placed(&mut self, numbered: SharedBadges, paper: SheetPaper, wake: egui::Context) {
+        self.queued_placed = Some(QueuedPlaced { numbered, paper, wake });
+    }
+
+    pub(super) fn clear_queued_placed(&mut self) {
+        self.queued_placed = None;
+    }
+
+    pub(super) fn request_placed(&mut self, ctx: &egui::Context, numbered: SharedBadges, paper: SheetPaper) -> SharedBadges {
+        if let Some(pending) = &self.pending_placed {
+            if same_badges(&pending.numbered, &numbered) && pending.paper == paper {
+                self.queued_placed = None;
+            } else {
+                self.queued_placed = Some(QueuedPlaced { numbered: Arc::clone(&numbered), paper, wake: ctx.clone() });
+            }
+        } else {
+            self.queued_placed = None;
+            self.spawn_placed(Arc::clone(&numbered), paper, ctx.clone());
+        }
+        self.placed
+            .as_ref()
+            .filter(|(known, ..)| same_badges(known, &numbered))
+            .map_or(numbered, |(_, _, placed)| Arc::clone(placed))
     }
 
     fn spawn_badges(&mut self, asked: Asked, wake: egui::Context) {
@@ -210,6 +236,19 @@ impl SheetNumbers {
 }
 
 impl StrataAppState {
+    /// Non-blocking cache lookup for `sheet_box` (returns `None` on miss; zero UI-thread I/O).
+    pub(crate) fn cached_sheet_heritage_badges(&mut self, sheet_box: [f64; 4]) -> Option<Arc<[Badge]>> {
+        self.sheet_numbers.poll_pending();
+        let asked = self.build_sheet_badges_asked(sheet_box)?;
+        self.sheet_numbers.last.as_ref().and_then(|(k, b)| (*k == asked).then(|| Arc::clone(b)))
+    }
+    pub(crate) fn sheet_badges_worker_inputs(&self, sheet_box: [f64; 4]) -> Option<(super::Asked, Vec<super::ReadSiteEntry>)> {
+        Some((self.build_sheet_badges_asked(sheet_box)?, self.sheet_numbers.read.clone()))
+    }
+    pub(crate) fn compute_badges_for_worker(asked: &super::Asked, read: &[super::ReadSiteEntry]) -> Arc<[Badge]> {
+        compute_badges(asked, read).1
+    }
+
     /// Non-blocking UI-thread badge lookup: returns shared `Arc<[Badge]>` immediately on cache hit,
     /// or coalesces background work to a single in-flight worker plus one `queued_latest` slot.
     pub(crate) fn sheet_heritage_badges_async(&mut self, ctx: &egui::Context, sheet_box: [f64; 4]) -> Arc<[Badge]> {
@@ -241,12 +280,13 @@ impl StrataAppState {
         self.sheet_numbers
             .last
             .as_ref()
-            .filter(|(known, _)| known.rows == asked.rows && known.work_epsg == asked.work_epsg)
+            .filter(|(known, _)| known.rows == asked.rows && known.work_epsg == asked.work_epsg && known.survey == asked.survey)
             .map_or_else(|| Arc::from([]), |(_, badges)| Arc::clone(badges))
     }
 
     /// Non-blocking UI-thread badge placement: shares `Arc<[Badge]>` and coalesces `place_badges`
-    /// to a single in-flight worker plus one `queued_latest` slot.
+    /// to a single in-flight worker plus one `queued_latest` slot (immediate mode).
+    #[cfg(test)]
     pub(crate) fn sheet_heritage_badges_placed_async(
         &mut self,
         ctx: &egui::Context,
@@ -254,33 +294,6 @@ impl StrataAppState {
         paper: SheetPaper,
     ) -> Arc<[Badge]> {
         let numbered = self.sheet_heritage_badges_async(ctx, sheet_box);
-        if numbered.is_empty() {
-            return numbered;
-        }
-        if let Some((known, on, placed)) = &self.sheet_numbers.placed {
-            if same_badges(known, &numbered) && *on == paper {
-                if self.sheet_numbers.pending_placed.as_ref().is_some_and(|p| !(same_badges(&p.numbered, &numbered) && p.paper == paper)) {
-                    self.sheet_numbers.queued_placed = Some(QueuedPlaced { numbered: Arc::clone(&numbered), paper, wake: ctx.clone() });
-                } else {
-                    self.sheet_numbers.queued_placed = None;
-                }
-                return Arc::clone(placed);
-            }
-        }
-        if let Some(pending) = &self.sheet_numbers.pending_placed {
-            if same_badges(&pending.numbered, &numbered) && pending.paper == paper {
-                self.sheet_numbers.queued_placed = None;
-            } else {
-                self.sheet_numbers.queued_placed = Some(QueuedPlaced { numbered: Arc::clone(&numbered), paper, wake: ctx.clone() });
-            }
-        } else {
-            self.sheet_numbers.queued_placed = None;
-            self.sheet_numbers.spawn_placed(Arc::clone(&numbered), paper, ctx.clone());
-        }
-        self.sheet_numbers
-            .placed
-            .as_ref()
-            .filter(|(known, ..)| same_badges(known, &numbered))
-            .map_or(numbered, |(_, _, placed)| Arc::clone(placed))
+        self.sheet_heritage_badges_placed_with_numbered(ctx, numbered, paper, super::BadgePlaceMode::Immediate)
     }
 }

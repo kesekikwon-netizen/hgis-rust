@@ -163,6 +163,7 @@ pub struct StrataAppState {
     pub(crate) pictures: picture_layers::PictureLayers,
     /// Reference maps being fetched by a ribbon button (`ref_map.rs`).
     pub(crate) ref_maps: crate::ref_vector::map::run::RefMapJobs,
+    pub(crate) dem_landform: crate::ref_vector::map::dem_landform::DemLandformJobs,
     /// The digital cadastral map being received by the 지적 button (`cadastral_run.rs`).
     pub(crate) cadastral: crate::ref_vector::cadastral::CadastralJobs,
     /// 마지막 프레임에 칠한 타일 수(진단·시험용).

@@ -40,7 +40,7 @@ fn rgba(c: [u8; 4]) -> Color32 {
 }
 
 /// Rebuilds paint layers only when CRS, label rules, table metadata, or monotonic row revision changes (O(tables)).
-fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>) -> Cached {
+pub(super) fn cached_layers(ctx: &egui::Context, tables: &[SurveyFileTable], work: CrsCode, views: &std::collections::BTreeMap<String, crate::real_survey::LabelView>) -> Cached {
     let mut h = DefaultHasher::new();
     work.auth_id().hash(&mut h);
     // Only `rule` affects baked label strings in `PaintLayer`; size/color/halo apply at paint time.
@@ -88,7 +88,7 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                             p.add(fill_shape_from_projected(&verts, &tri.indices, rgba(s.fill)));
                         }
                         if need_hatch {
-                            super::survey_pattern::hatch_projected(p, &verts, &tri.indices, pattern, zoom, hatch_opacity);
+                            super::survey_pattern::hatch_projected(p, rect, vp, &verts, &tri.indices, pattern, zoom, hatch_opacity);
                         }
                     }
                 }

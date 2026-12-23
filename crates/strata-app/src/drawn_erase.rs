@@ -6,6 +6,7 @@
 use eframe::egui::{self, RichText};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 /// The menu waiting at the cursor (`drawnShapeEraseMenu`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,17 +87,18 @@ impl StrataAppState {
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                egui::Frame::popup(&ctx.global_style())
-                    .fill(egui::Color32::WHITE)
+                ui_colors::active_window_frame(&ctx.global_style())
+                    .fill(ui_colors::surface())
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         ui.set_min_width(160.0);
                         let row = |ui: &mut egui::Ui, label: &str| {
                             ui.add(
                                 egui::Button::new(
-                                    RichText::new(label).color(egui::Color32::from_rgb(30, 30, 28)),
+                                    RichText::new(label).color(ui_colors::ink()),
                                 )
-                                .fill(egui::Color32::WHITE),
+                                .fill(ui_colors::tile()),
                             )
                             .clicked()
                         };

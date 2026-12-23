@@ -10,17 +10,23 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect};
 use strata_engine::Transformer;
+#[cfg(test)]
 use strata_geo::crs_transform::TmParams;
+#[cfg(test)]
 use strata_types::crs::WorkCrs;
 
 use crate::basemap_paint::TileView;
-use crate::basemap_tiles::{
-    korea_grid_point_5179, korea_tile_of_5179, lon_lat_to_tile, tile_point_lon_lat, TileGrid,
-};
+use crate::basemap_tiles::{korea_tile_of_5179, lon_lat_to_tile, TileGrid};
+
+#[path = "basemap_mesh_cache.rs"]
+mod cache;
+#[cfg(test)]
+pub(crate) use cache::tile_work_points_cached;
 
 /// 타일 한 변을 나누는 칸 수. 넓은 타일(낮은 줌)에서도 TM 곡률을 따라가게 한다.
 pub const TILE_MESH_STEPS: usize = 4;
 
+#[cfg(test)]
 const fn grid_src_epsg(grid: TileGrid) -> u32 {
     match grid {
         TileGrid::WebMercator => 4326,
@@ -30,6 +36,7 @@ const fn grid_src_epsg(grid: TileGrid) -> u32 {
 
 /// Verifies the legacy `&TmParams` compatibility parameter matches `view.work_crs` so mismatched
 /// or non-finite parameters fail closed instead of silently projecting in the wrong belt.
+#[cfg(test)]
 pub(crate) fn params_match_work_crs(params: &TmParams, crs: WorkCrs) -> bool {
     let Some(expected) = TmParams::for_crs(crs.into()) else {
         return false;
@@ -42,6 +49,7 @@ pub(crate) fn params_match_work_crs(params: &TmParams, crs: WorkCrs) -> bool {
 }
 
 /// 타일 (z, tx, ty) 의 메시 꼭짓점(화면 좌표). 북→남 행, 서→동 열 순서로 (STEPS+1)² 개.
+#[cfg(test)]
 #[must_use]
 pub fn tile_mesh_points(
     view: &TileView,
@@ -55,6 +63,7 @@ pub fn tile_mesh_points(
 }
 
 /// The same grid with `n` cells along a side (a tile on the rim of a clip circle uses a finer one).
+#[cfg(test)]
 #[must_use]
 pub fn tile_grid_points(
     view: &TileView,
@@ -69,7 +78,7 @@ pub fn tile_grid_points(
 }
 
 /// Projects a tile grid (`WebMercator`: EPSG:4326 -> work CRS, `Korea5179`: EPSG:5179 -> work CRS)
-/// using a caller-hoisted PROJ `Transformer`.
+/// using cached work-CRS PROJ vertices + pure affine `meters_to_screen` (0 PROJ calls on hit).
 #[must_use]
 pub(crate) fn tile_grid_points_with(
     grid: TileGrid,
@@ -79,35 +88,14 @@ pub(crate) fn tile_grid_points_with(
     tile: (u8, u32, u32),
     n: usize,
 ) -> Option<Vec<Pos2>> {
-    if n == 0 {
-        return None;
-    }
-    let (z, tx, ty) = tile;
-    let mut pts = Vec::with_capacity((n + 1) * (n + 1));
-    for j in 0..=n {
-        for i in 0..=n {
-            let fx = f64::from(tx) + i as f64 / n as f64;
-            let fy = f64::from(ty) + j as f64 / n as f64;
-            let src = match grid {
-                TileGrid::WebMercator => {
-                    let (lon, lat) = tile_point_lon_lat(z, fx, fy);
-                    if !lon.is_finite() || !lat.is_finite() {
-                        return None;
-                    }
-                    [lon, lat]
-                }
-                TileGrid::Korea5179 => korea_grid_point_5179(z, fx, fy)?,
-            };
-            let m = to_work.transform(src).ok()?;
-            if !m[0].is_finite() || !m[1].is_finite() {
-                return None;
-            }
-            let pos = view.meters_to_screen(rect, m);
-            if !pos.x.is_finite() || !pos.y.is_finite() {
-                return None;
-            }
-            pts.push(pos);
+    let work_pts = cache::tile_work_points_cached(grid, view.work_crs.epsg_code(), to_work, tile, n)?;
+    let mut pts = Vec::with_capacity(work_pts.len());
+    for &m in work_pts.iter() {
+        let pos = view.meters_to_screen(rect, m);
+        if !pos.x.is_finite() || !pos.y.is_finite() {
+            return None;
         }
+        pts.push(pos);
     }
     Some(pts)
 }
@@ -115,6 +103,7 @@ pub(crate) fn tile_grid_points_with(
 /// The mesh of a tile of any grid (`tile`: level, column, row), `n` cells along a side.
 /// Uses PROJ (`strata_engine::Transformer`, thread-local cached); `params` is checked against
 /// `view.work_crs` to preserve compatibility with out-of-scope callers.
+#[cfg(test)]
 #[must_use]
 pub fn tile_grid_points_in(
     grid: TileGrid,
@@ -177,6 +166,7 @@ pub fn paint_tile_overlay(painter: &egui::Painter, pts: &[Pos2], color: Color32)
 }
 
 /// 화면이 걸치는 타일 번호 범위 `(x0, y0, x1, y1)`.
+#[cfg(test)]
 #[must_use]
 pub fn screen_tile_range(
     view: &TileView,
@@ -240,6 +230,7 @@ pub(crate) fn screen_tile_range_with(
 
 /// The same for any grid. A grid that stands askew to longitude and latitude (EPSG:5179) is asked at all
 /// four corners of the box, so that no tile of the screen is left out.
+#[cfg(test)]
 #[must_use]
 pub fn screen_tile_range_in(
     grid: TileGrid,
@@ -257,6 +248,7 @@ pub fn screen_tile_range_in(
 
 /// 화면 가운데의 위도(EPSG:4326, 지적 줌 고르기에 쓴다). Returns `f64::NAN` on CRS/transform failure
 /// so `cadastral_zoom_for` fails closed (`None`).
+#[cfg(test)]
 #[must_use]
 pub fn screen_center_lat(view: &TileView, params: &TmParams, rect: Rect) -> f64 {
     if !params_match_work_crs(params, view.work_crs) {

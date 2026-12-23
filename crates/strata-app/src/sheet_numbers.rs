@@ -15,6 +15,10 @@ use crate::heritage_run::KEY_PREFIX;
 
 #[path = "sheet_numbers_async.rs"]
 mod async_worker;
+#[path = "sheet_numbers_debounce.rs"]
+mod debounce;
+
+pub(crate) use debounce::BadgePlaceMode;
 
 #[cfg(test)]
 #[path = "sheet_numbers_tests.rs"]
@@ -93,6 +97,7 @@ pub(crate) fn legend_kinds(badges: &[Badge]) -> Vec<(&'static str, [u8; 3])> {
 
 /// How many rows the sites take in the legend: one for each site, or with names one for each kind. The
 /// legend and the placing of the badges both count by this (the badges keep off the legend's card).
+#[cfg(test)]
 pub(crate) fn legend_site_rows(badges: &[Badge], names: bool) -> usize {
     if names {
         legend_kinds(badges).len()
@@ -149,17 +154,43 @@ pub(super) type ReadSiteEntry = (PathBuf, u32, Sites);
 pub(super) type PlacedCache = (SharedBadges, SheetPaper, SharedBadges);
 
 /// What the numbers were asked for: the checked rows with their files in the order of the legend, the map
-/// of the sheet, the survey areas and the work CRS.
+/// frame of the sheet, the raw survey-area `(srs_id, wkt_geom)` records (reprojected off-thread), and the work CRS.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Asked {
     pub(super) rows: Vec<(String, PathBuf)>,
     pub(super) sheet_box: [f64; 4],
-    pub(super) survey: Vec<String>,
+    pub(super) survey: Vec<(i32, String)>,
     pub(super) work_epsg: u32,
 }
 
+/// Converts raw survey-area `(srs_id, wkt)` records into work-CRS WKT polygons off the UI thread.
+/// Returns `Ok(Vec::new())` when no survey area exists, and `Err(())` when a survey area has an
+/// unknown/invalid CRS so callers fail closed rather than falling back to the whole sheet.
+pub(super) fn survey_wkts_in_work_crs(raw: &[(i32, String)], work_epsg: u32) -> Result<Vec<String>, ()> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    use strata_engine::Transformer;
+    use strata_storage::{gpkg_wkt::wkt_to_parts, wkb_codec::WkbGeometry};
+    let mut out = Vec::with_capacity(raw.len());
+    for (srs_id, wkt) in raw {
+        let source = u32::try_from(*srs_id).ok().filter(|s| *s > 0).ok_or(())?;
+        let carry = if source == work_epsg { None } else { Some(Transformer::new(source, work_epsg).map_err(|_| ())?) };
+        for part in wkt_to_parts(wkt).unwrap_or_default() {
+            let WkbGeometry::Polygon(rings) = part else { continue };
+            let rings = match &carry {
+                None => rings,
+                Some(tr) => rings.iter().map(|r| tr.transform_all(r)).collect::<Result<Vec<_>, _>>().map_err(|_| ())?,
+            };
+            let ring_s = |r: &Vec<[f64; 2]>| format!("({})", r.iter().map(|p| format!("{} {}", p[0], p[1])).collect::<Vec<_>>().join(", "));
+            out.push(format!("POLYGON ({})", rings.iter().map(ring_s).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    if out.is_empty() { return Err(()); }
+    Ok(out)
+}
+
 /// What the sheet remembers between frames.
-#[derive(Default)]
 pub(crate) struct SheetNumbers {
     /// The sites of the copies read so far, with the CRS of their shapes.
     read: Vec<ReadSiteEntry>,
@@ -170,42 +201,14 @@ pub(crate) struct SheetNumbers {
     queued_badges: Option<async_worker::QueuedBadges>,
     pending_placed: Option<async_worker::PendingPlaced>,
     queued_placed: Option<async_worker::QueuedPlaced>,
+    placed_debounce: Option<debounce::PlacedDebounce>,
+    clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
     #[cfg(test)]
     badges_spawns: usize,
     #[cfg(test)]
     placed_spawns: usize,
     #[cfg(test)]
     worker_gate: Option<async_worker::TestGate>,
-}
-
-impl std::fmt::Debug for SheetNumbers {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SheetNumbers")
-            .field("cached_files", &self.read.len())
-            .field("has_last", &self.last.is_some())
-            .field("busy", &self.is_busy())
-            .finish()
-    }
-}
-
-impl Clone for SheetNumbers {
-    fn clone(&self) -> Self {
-        Self {
-            read: self.read.clone(),
-            last: self.last.clone(),
-            placed: self.placed.clone(),
-            pending_badges: None,
-            queued_badges: None,
-            pending_placed: None,
-            queued_placed: None,
-            #[cfg(test)]
-            badges_spawns: 0,
-            #[cfg(test)]
-            placed_spawns: 0,
-            #[cfg(test)]
-            worker_gate: None,
-        }
-    }
 }
 
 /// The name the switch 「번호」 of a legend row is kept under, beside the row's other switches.
@@ -236,13 +239,18 @@ impl StrataAppState {
             .left_layers
             .entries
             .iter()
-            .filter(|entry| entry.layer_key.starts_with(KEY_PREFIX) && visible.is_layer_visible(&entry.label_ko) && visible.is_label_visible(&numbers_switch(&entry.label_ko)))
+            .filter(|entry| entry.layer_key.starts_with(KEY_PREFIX) && entry.visible && visible.is_layer_visible(&entry.label_ko) && visible.is_label_visible(&numbers_switch(&entry.label_ko)))
             .filter_map(|entry| Some((entry.layer_key.clone(), self.ref_vectors.file_of(&entry.layer_key)?.to_path_buf())))
             .collect();
         if rows.is_empty() {
             return None;
         }
-        let survey = crate::ref_vector::map::survey_area_wkts(self).unwrap_or_default();
+        let survey: Vec<(i32, String)> = self
+            .survey_tables
+            .iter()
+            .filter(|t| crate::survey_area_setup::is_survey_area_key(&t.table))
+            .flat_map(|t| t.layer.features.iter().map(move |f| (t.srs_id, f.wkt_geom.clone())))
+            .collect();
         Some(Asked { rows, sheet_box, survey, work_epsg: CrsCode::from(self.work_crs).epsg_number() })
     }
 

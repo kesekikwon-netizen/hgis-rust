@@ -31,28 +31,27 @@ fn copy_of(dir: &Path, title: &str, sites: &[(&str, f64, f64, f64)]) -> Loaded {
 }
 
 fn wide_sheet() -> [f64; 4] {
-    [CENTRE[0] - 1000.0, CENTRE[1] - 1000.0, CENTRE[0] + 1000.0, CENTRE[1] + 1000.0]
+    [CENTRE[0] - 1800.0, CENTRE[1] - 1800.0, CENTRE[0] + 1800.0, CENTRE[1] + 1800.0]
 }
 
 fn listed(badges: &[Badge]) -> Vec<(&str, &str, u32)> {
     badges.iter().map(|badge| (badge.kind, badge.name.as_str(), badge.number)).collect()
 }
 
-/// The rows of the 「유산」 button that are checked are numbered in the order of the legend: every kind
-/// counts through its rows, only within 500 m of the survey area and on the map of the sheet; a badge has
-/// the colour of its kind. A row that is unchecked takes its sites out of the count.
+/// Checked heritage rows are numbered in legend order ONLY within 1 km of the drawn survey area
+/// intersected with `sheet_box` (owner decision 2026-12-23): 900 m is included, 1,250 m is excluded.
 #[test]
 fn the_checked_heritage_rows_are_numbered_for_the_sheet() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = StrataAppState::new_startup();
     draw_survey_area(&mut app, CENTRE, 5187);
-    app.show_heritage_layers(&DATASETS[0], &[copy_of(dir.path(), "국가지정유산", &[("나 고분", 0.0, 0.0, 60.0), ("가 산성", 300.0, 0.0, 40.0), ("먼 사지", 900.0, 0.0, 40.0)]), copy_of(dir.path(), "시도지정유산", &[("다 요지", 0.0, 200.0, 40.0)])]);
+    app.show_heritage_layers(&DATASETS[0], &[copy_of(dir.path(), "국가지정유산", &[("나 고분", 0.0, 0.0, 60.0), ("가 산성", 300.0, 0.0, 40.0), ("먼 사지", 900.0, 0.0, 40.0), ("반경밖 유적", 1250.0, 0.0, 40.0)]), copy_of(dir.path(), "시도지정유산", &[("다 요지", 0.0, 200.0, 40.0)])]);
     app.show_heritage_layers(&DATASETS[2], &[copy_of(dir.path(), "매장유산유존지역", &[("가 유물산포지", 100.0, -200.0, 40.0)])]);
 
     let badges = app.sheet_heritage_badges(wide_sheet());
-    assert_eq!(listed(&badges), [("지정유산", "가 산성", 1), ("지정유산", "나 고분", 2), ("지정유산", "다 요지", 3), ("매장유산유존지역", "가 유물산포지", 1)]);
+    assert_eq!(listed(&badges), [("지정유산", "가 산성", 1), ("지정유산", "나 고분", 2), ("지정유산", "먼 사지", 3), ("지정유산", "다 요지", 4), ("매장유산유존지역", "가 유물산포지", 1)]);
     assert_eq!((badges[0].layer_key.as_str(), badges[0].colour), ("ref_heritage:designated_heritage:국가지정유산", [0x8E, 0x44, 0xAD]));
-    assert_eq!(badges[3].colour, [0x2E, 0x86, 0xC1]);
+    assert_eq!(badges[4].colour, [0x2E, 0x86, 0xC1]);
     assert!((badges[1].at[0] - CENTRE[0]).abs() <= 30.0 && (badges[1].at[1] - CENTRE[1]).abs() <= 30.0, "on its site: {:?}", badges[1].at);
     assert_eq!(app.sheet_heritage_badges(wide_sheet()), badges, "the same view gives the same numbers");
 
@@ -222,4 +221,28 @@ fn sheet_heritage_badges_async_loads_off_thread_and_shares_arc() {
     assert_eq!(listed(&loaded), [("지정유산", "가 산성", 1)]);
     let second = app.sheet_heritage_badges_async(&ctx, wide_sheet());
     assert!(Arc::ptr_eq(&loaded, &second), "repeated frame reads must share Arc<[Badge]> without cloning");
+}
+
+#[test]
+fn survey_wkts_reprojects_cross_crs_and_fails_closed_on_bad_crs_or_wkt() {
+    use strata_engine::Transformer;
+    let to_5186 = Transformer::new(5187, 5186).unwrap();
+    let ring = to_5186
+        .transform_all(&[
+            [CENTRE[0] - 50.0, CENTRE[1] - 50.0],
+            [CENTRE[0] + 50.0, CENTRE[1] - 50.0],
+            [CENTRE[0] + 50.0, CENTRE[1] + 50.0],
+            [CENTRE[0] - 50.0, CENTRE[1] + 50.0],
+            [CENTRE[0] - 50.0, CENTRE[1] - 50.0],
+        ])
+        .unwrap();
+    let wkt = format!(
+        "POLYGON (({}))",
+        ring.iter().map(|p| format!("{} {}", p[0], p[1])).collect::<Vec<_>>().join(", ")
+    );
+    let carried = survey_wkts_in_work_crs(&[(5186, wkt.clone())], 5187).expect("5186 -> 5187");
+    assert_eq!(carried.len(), 1);
+    assert!(survey_wkts_in_work_crs(&[(0, wkt)], 5187).is_err(), "unknown srs_id must fail closed");
+    assert!(survey_wkts_in_work_crs(&[(5187, "NOT_A_WKT".to_owned())], 5187).is_err(), "malformed WKT must fail closed");
+    assert!(survey_wkts_in_work_crs(&[], 5187).unwrap().is_empty(), "empty survey yields empty vec");
 }

@@ -16,6 +16,11 @@ use super::gui_ribbon_consts::{
     UX_RIBBON_HEIGHT,
 };
 
+fn debug_ribbon_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| std::env::var_os("KA_HGIS_DEBUG_RIBBON").is_some())
+}
+
 /// 상단 띠가 쓰는 값 묶음 — 원래 `render_cpp_top_bars` 의 지역변수들이었다.
 #[derive(Clone)]
 pub(crate) struct RibbonFrame {
@@ -68,7 +73,7 @@ impl StrataAppState {
         }
 
         // KA_HGIS_DEBUG_RIBBON=1 이면 첫 프레임의 실제 배치 값을 찍는다.
-        if std::env::var("KA_HGIS_DEBUG_RIBBON").is_ok() {
+        if debug_ribbon_enabled() {
             let full = ui.ctx().content_rect();
             eprintln!(
                 "[RIBBON] screen={:.1}x{:.1} ppp={:.4} avail={:.1} h_scale={:.4} ribbon_rect.l={:.1} w={:.1}",
@@ -132,7 +137,7 @@ impl StrataAppState {
             for &label in items.iter() {
                 let cw = chip_base_w(g_idx, label) * h_scale;
                 let btn_rect = Rect::from_min_size(Pos2::new(bx, g_rect.top() + 18.0), Vec2::new(cw, 69.0 + extra_h));
-                if std::env::var("KA_HGIS_DEBUG_RIBBON").is_ok() {
+                if debug_ribbon_enabled() {
                     eprintln!("[CHIP] {:<10} bx={:7.1} cw={:6.1} rect=({:.1}..{:.1})", label, bx, cw, btn_rect.left(), btn_rect.right());
                 }
                 bx += cw;

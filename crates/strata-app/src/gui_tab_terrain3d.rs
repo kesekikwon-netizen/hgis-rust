@@ -253,7 +253,7 @@ impl StrataAppState {
             }
         }
         egui::Panel::left("ka_terrain3d_left_panel")
-            .resizable(true).default_size(230.0).size_range(200.0..=260.0)
+            .resizable(true).default_size(230.0).size_range(200.0..=480.0)
             .frame(egui::Frame::NONE.fill(ui_colors::chrome()).inner_margin(egui::Margin::same(10)))
             .show(ui, |ui| {
                 // target/cpp-ref/src/app/KaTerrain3dStudio.cpp:91-100 — caption and empty hint.

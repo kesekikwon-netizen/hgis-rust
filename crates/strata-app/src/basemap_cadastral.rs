@@ -85,6 +85,7 @@ pub fn cadastral_image_ground_mpp(z: u8, lat_deg: f64) -> f64 {
 
 /// 화면 물리 픽셀 하나가 덮는 지상 거리(m)에 맞는 지적 줌.
 /// VWorld 가 빈 그림을 줄 만큼 넓게 보고 있으면 `None`(C++ 에서도 지적이 비어 보인다).
+#[cfg(test)]
 #[must_use]
 pub fn cadastral_zoom_for(ground_m_per_px: f64, lat_deg: f64) -> Option<u8> {
     let cos_lat = lat_deg.to_radians().cos();
@@ -102,6 +103,41 @@ pub fn cadastral_zoom_for(ground_m_per_px: f64, lat_deg: f64) -> Option<u8> {
         return None;
     }
     Some(z.clamp(f64::from(CADASTRAL_MIN_ZOOM), f64::from(CADASTRAL_MAX_ZOOM)) as u8)
+}
+
+/// Stateful hysteresis wrapper around `cadastral_zoom_for`: keeps `prev_z` within a `±0.62` zoom
+/// deadband (wider than Korea's entire N-S `cos(lat)` drift) so pure N/S panning never flips `z`.
+#[must_use]
+pub fn cadastral_zoom_with_hysteresis(
+    ground_m_per_px: f64,
+    lat_deg: f64,
+    prev_z: Option<u8>,
+) -> Option<u8> {
+    let cos_lat = lat_deg.to_radians().cos();
+    if !ground_m_per_px.is_finite() || ground_m_per_px <= 0.0 || cos_lat.is_nan() || cos_lat <= 0.0
+    {
+        return None;
+    }
+    let coarsest = if prev_z.is_some() {
+        CADASTRAL_COARSEST_REQUEST_M * 1.08
+    } else {
+        CADASTRAL_COARSEST_REQUEST_M
+    };
+    if ground_m_per_px / cos_lat > coarsest {
+        return None;
+    }
+    let z_exact = (cadastral_image_ground_mpp(0, lat_deg) / ground_m_per_px).log2();
+    if !z_exact.is_finite() {
+        return None;
+    }
+    if let Some(pz) = prev_z {
+        if (CADASTRAL_MIN_ZOOM..=CADASTRAL_MAX_ZOOM).contains(&pz)
+            && (z_exact - f64::from(pz)).abs() <= 0.62
+        {
+            return Some(pz);
+        }
+    }
+    Some(z_exact.round().clamp(f64::from(CADASTRAL_MIN_ZOOM), f64::from(CADASTRAL_MAX_ZOOM)) as u8)
 }
 
 /// 타일 `(z, x, y)` 의 EPSG:3857 미터 경계 `(minx, miny, maxx, maxy)`.

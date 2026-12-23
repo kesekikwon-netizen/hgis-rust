@@ -156,3 +156,39 @@ fn ctrl_z_while_points_are_placed_takes_the_last_point() {
     assert!(app.drawing.coord_callouts.is_empty());
     assert_eq!(app.status_left_message(), "좌표점을 모두 지웠습니다.");
 }
+
+/// Placing >= 2 coordinate points must never draw a connecting orange polygon (`#C2410C`),
+/// and panning point A off the map frame must hide A without renumbering B/C.
+#[test]
+fn placing_multiple_coord_points_draws_no_orange_connecting_lines_and_preserves_tags_on_pan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, ctx) = sheet(dir.path());
+    let map = paper(&app)[1];
+    click(&mut app, &ctx, map.center() + vec2(-60.0, -30.0), PointerButton::Primary);
+    click(&mut app, &ctx, map.center() + vec2(50.0, 20.0), PointerButton::Primary);
+    click(&mut app, &ctx, map.center() + vec2(-10.0, 50.0), PointerButton::Primary);
+    assert_eq!(app.drawing.coord_callouts.len(), 3);
+    let shapes = frame(&mut app, &ctx, vec![]);
+    let orange = egui::Color32::from_rgb(0xC2, 0x41, 0x0C);
+    let has_orange = shapes.iter().any(|c| match &c.shape {
+        egui::Shape::Path(p) => p.stroke.color == eframe::epaint::ColorMode::Solid(orange),
+        egui::Shape::LineSegment { stroke, .. } => stroke.color == orange,
+        _ => false,
+    });
+    assert!(!has_orange, "weird orange connecting lines must not be drawn between coordinate points");
+    assert!(place_of_words(&shapes, "A").is_some());
+    assert!(place_of_words(&shapes, "B").is_some());
+    assert!(place_of_words(&shapes, "C").is_some());
+
+    // Pan far east so point A falls outside the map frame while B remains visible -> B keeps tag 'B'.
+    let b_ground = app.drawing.coord_callouts[1].ground;
+    let a_ground = app.drawing.coord_callouts[0].ground;
+    app.drawing.sheet_center = Some([b_ground[0] + (b_ground[0] - a_ground[0]) * 4.0, b_ground[1]]);
+    let panned = frame(&mut app, &ctx, vec![]);
+    assert!(place_of_words(&panned, "A").is_none(), "off-frame point A must not paint stray leader lines");
+    // Move center back over B+300m east so B is definitely inside frame and A is outside.
+    app.drawing.sheet_center = Some([b_ground[0] + 350.0, b_ground[1]]);
+    let panned2 = frame(&mut app, &ctx, vec![]);
+    assert!(place_of_words(&panned2, "A").is_none(), "off-frame point A stays hidden");
+    assert!(place_of_words(&panned2, "B").is_some(), "point B must preserve its 'B' tag");
+}

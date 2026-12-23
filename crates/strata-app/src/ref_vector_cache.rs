@@ -12,8 +12,9 @@ use crate::gui_tab_map::w2s;
 use crate::ref_vector::data::Look;
 use crate::ref_vector::elevation::{render, Drawn};
 use crate::ref_vector::labels::Runner;
-use crate::ref_vector::raster::{Raster, RasterView};
+use crate::ref_vector::raster::RasterView;
 use crate::ref_vector::view;
+use crate::ref_vector::workers::{RefWorkerPermit, RenderedImage};
 
 /// Default byte budget for cached GPU textures of unchecked reference layers (64 MiB).
 pub(super) const DEFAULT_HIDDEN_BUDGET_BYTES: usize = 64 * 1024 * 1024;
@@ -103,12 +104,14 @@ pub(super) struct Picture {
 }
 
 /// A picture being made: the view and the look it is made for, and where it arrives with the seconds it took.
-pub(super) type Drawing = (RasterView, Look, Receiver<(Option<Raster>, f32)>);
+pub(super) type Drawing = (RasterView, Look, Receiver<(Option<RenderedImage>, f32)>);
 
 #[derive(Default)]
 pub(super) struct SlotCache {
     pub(super) picture: Option<Picture>,
     pub(super) drawing: Option<Drawing>,
+    /// Completed worker image drained from `drawing` and awaiting its per-frame GPU upload slot.
+    pub(super) ready_upload: Option<(RenderedImage, Look, f32)>,
     /// A `(view, look)` pair no picture could be made for: it is not asked for again in every frame.
     pub(super) failed: Option<(RasterView, Look)>,
     /// Monotonic touch counter for LRU eviction while the layer is unchecked.
@@ -119,8 +122,13 @@ impl SlotCache {
     pub(super) fn clear_all(&mut self) {
         self.picture = None;
         self.drawing = None;
+        self.ready_upload = None;
         self.failed = None;
         self.last_used = 0;
+    }
+
+    pub(super) fn is_pending(&self) -> bool {
+        self.drawing.is_some() || self.ready_upload.is_some()
     }
 }
 
@@ -169,6 +177,8 @@ pub(super) fn paint_slot(
     spec_look: &Look,
     runner: &Runner,
     rest_decision: RestDecision,
+    use_permits: bool,
+    uploads_left: &mut usize,
     touch: u64,
     ctx: &egui::Context,
     p: &egui::Painter,
@@ -182,26 +192,38 @@ pub(super) fn paint_slot(
     let scale = ctx.pixels_per_point();
     for _ in 0..2 {
         match slot.drawing.as_ref().map(|(_, _, receive)| receive.try_recv()) {
-            Some(Ok((Some(raster), secs))) => {
-                drawn = Some((raster.view.width, raster.view.height, secs));
-                let bytes = raster.rgba.len();
-                let image = ColorImage::from_rgba_premultiplied([raster.view.width as usize, raster.view.height as usize], &raster.rgba);
-                let texture = ctx.load_texture(format!("ref-vector-{}-{key}", slot_kind.tag()), image, TextureOptions::LINEAR);
+            Some(Ok((Some(rendered), secs))) => {
                 let look = slot.drawing.take().map_or_else(|| spec_look.clone(), |(_, look, _)| look);
-                slot.picture = Some(Picture { view: raster.view, texture, look, bytes });
-                slot.failed = None;
-                slot.last_used = touch;
-                made = true;
+                slot.ready_upload = Some((rendered, look, secs));
             }
             Some(Ok((None, _)) | Err(TryRecvError::Disconnected)) => {
                 slot.failed = slot.drawing.take().map(|(asked, look, _)| (asked, look));
             }
             Some(Err(TryRecvError::Empty)) | None => {}
         }
+        if slot.ready_upload.is_some() {
+            if *uploads_left > 0 {
+                if let Some((rendered, look, secs)) = slot.ready_upload.take() {
+                    *uploads_left -= 1;
+                    drawn = Some((rendered.view.width, rendered.view.height, secs));
+                    let texture = ctx.load_texture(
+                        format!("ref-vector-{}-{key}", slot_kind.tag()),
+                        rendered.image,
+                        TextureOptions::LINEAR,
+                    );
+                    slot.picture = Some(Picture { view: rendered.view, texture, look, bytes: rendered.bytes });
+                    slot.failed = None;
+                    slot.last_used = touch;
+                    made = true;
+                }
+            } else {
+                ctx.request_repaint();
+            }
+        }
         let (wanted, map) = view::wanted_view(rect, vp, scale, ctx.input(|i| i.max_texture_side), paper_zoom);
         let fresh = slot.picture.as_ref().is_some_and(|pic| pic.look == *spec_look && view::covers(&pic.view, &wanted, &map));
         let hopeless = slot.failed.as_ref().is_some_and(|(failed_view, failed_look)| failed_view.same_as(&wanted) && failed_look == spec_look);
-        if fresh || hopeless || slot.drawing.is_some() {
+        if fresh || hopeless || slot.is_pending() {
             break;
         }
         let same_look_pan_zoom = slot.picture.as_ref().is_some_and(|pic| pic.look == *spec_look);
@@ -213,12 +235,25 @@ pub(super) fn paint_slot(
             }
             _ => {}
         }
+        let permit = if use_permits {
+            match RefWorkerPermit::try_acquire(ctx.clone()) {
+                Some(p) => Some(p),
+                None => break,
+            }
+        } else {
+            None
+        };
         let (send, receive) = channel();
         let (shapes, look, wake) = (data.clone(), spec_look.clone(), ctx.clone());
         let made_in = look.clone();
         (runner)(Box::new(move || {
+            let _permit = permit;
             let started = Instant::now();
-            let picture = render(&shapes, &look, wanted);
+            let picture = render(&shapes, &look, wanted).map(|r| {
+                let bytes = r.rgba.len();
+                let image = ColorImage::from_rgba_premultiplied([r.view.width as usize, r.view.height as usize], &r.rgba);
+                RenderedImage { view: r.view, image, bytes }
+            });
             let _ = send.send((picture, started.elapsed().as_secs_f32()));
             wake.request_repaint();
         }));

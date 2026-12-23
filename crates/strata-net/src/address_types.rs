@@ -13,7 +13,7 @@ pub struct AddressSearchHit {
     pub lat: f64,
 }
 
-/// C++ `LocationHit` (`LocationSearch.h:12-20`) 1:1
+/// C++ `LocationHit` (`LocationSearch.h:12-20`) 1:1 + optional parcel ring in EPSG:4326.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocationHit {
     pub title: String,
@@ -24,6 +24,8 @@ pub struct LocationHit {
     pub bbox: Option<[f64; 4]>,
     /// 19-digit PNU only populated for exact parcel-address result
     pub pnu: String,
+    /// Parcel exterior ring `[lon, lat]` in EPSG:4326 when enriched from VWorld `LP_PA_CBND_BUBUN`.
+    pub ring_wgs84: Vec<[f64; 2]>,
 }
 
 /// C++ `KoreaRegionBounds` (`KoreaRegionCatalog.h:9-14`) 1:1

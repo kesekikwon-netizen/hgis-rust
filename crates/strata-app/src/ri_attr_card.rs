@@ -7,15 +7,11 @@ use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
 use crate::app_state::StrataAppState;
 use crate::feature_card::{CardState, CardView};
 use crate::gui_theme_fonts::ui_colors;
-use crate::ri_attr_card_rows::{control_rows, ledger, period_band, INK, MUTED};
-
-/// Unsaved indicator (`#E8C16A`) and error status (`#F85149`, §2.2–§2.3).
-const CLAY: Color32 = ui_colors::gold_bright();
-const DANGER: Color32 = ui_colors::danger();
+use crate::ri_attr_card_rows::{control_rows, ledger, period_band};
 
 fn sentence(ui: &mut egui::Ui, text: &str) {
     ui.add_space(16.0);
-    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(MUTED)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(ui_colors::ink_muted())).wrap());
     ui.add_space(16.0);
 }
 
@@ -31,20 +27,76 @@ fn attribute_panel_sentence(drawing: bool, has_card: bool) -> &'static str {
 }
 
 impl StrataAppState {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn render_ri_attribute_card(&mut self, ui: &mut egui::Ui) {
         self.drop_card_if_gone();
+        let view = self.card_view_now();
+        self.render_ri_attribute_card_with(ui, view);
+    }
+
+    pub(crate) fn render_ri_attribute_card_with(&mut self, ui: &mut egui::Ui, view: Option<CardView>) {
         // Drawing covers polygon, line, and point capture (target/cpp-ref/src/app/MainWindowFeatureCard.cpp:60,72).
         let drawing = Self::is_capture_tool(self.active_tool);
-        let view = self.card_view_now();
-        let msg = attribute_panel_sentence(drawing, view.is_some());
-        if !msg.is_empty() {
-            sentence(ui, msg);
-        }
-        let Some(view) = view else {
-            return;
-        };
+        let selected_layer = self.selected_layer_entry_cloned();
         let enabled = !self.modal_window_open();
-        ui.add_enabled_ui(enabled, |ui| self.render_card_body(ui, &view));
+
+        if let Some(view) = view {
+            let msg = attribute_panel_sentence(drawing, true);
+            if !msg.is_empty() {
+                sentence(ui, msg);
+            }
+            ui.add_enabled_ui(enabled, |ui| self.render_card_body(ui, &view));
+            if let Some(entry) = selected_layer {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(4.0);
+                egui::CollapsingHeader::new(
+                    RichText::new(format!("선택한 레이어 설정 · {}", entry.label_ko))
+                        .size(12.0)
+                        .strong()
+                        .color(ui_colors::ink()),
+                )
+                .id_salt("ri_selected_layer_section")
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(enabled, |ui| self.render_ri_layer_properties(ui, &entry));
+                });
+            }
+            return;
+        }
+
+        if drawing {
+            sentence(ui, attribute_panel_sentence(true, false));
+            if let Some(entry) = selected_layer {
+                ui.separator();
+                ui.add_space(4.0);
+                ui.add_enabled_ui(enabled, |ui| self.render_ri_layer_properties(ui, &entry));
+            }
+            return;
+        }
+
+        if let Some(entry) = selected_layer {
+            ui.add_enabled_ui(enabled, |ui| self.render_ri_layer_properties(ui, &entry));
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(attribute_panel_sentence(false, false))
+                        .size(10.5)
+                        .color(ui_colors::ink_muted()),
+                )
+                .wrap(),
+            );
+        } else {
+            sentence(ui, attribute_panel_sentence(false, false));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("왼쪽 목록에서 레이어를 클릭하면 레이어 정보와 설정이 여기에 모두 나타납니다.")
+                        .size(11.5)
+                        .color(ui_colors::ink_muted()),
+                )
+                .wrap(),
+            );
+        }
     }
 
     fn render_card_body(&mut self, ui: &mut egui::Ui, v: &CardView) {
@@ -58,10 +110,10 @@ impl StrataAppState {
             ui.painter().rect_filled(r.shrink(3.0), 0.0, rgba(style.fill));
             ui.painter().rect_stroke(r.shrink(3.0), 0.0, Stroke::new(1.5, rgba(style.stroke)), egui::StrokeKind::Middle);
             ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Inside);
-            ui.add(egui::Label::new(RichText::new(&v.header).size(20.0).color(INK)).truncate());
+            ui.add(egui::Label::new(RichText::new(&v.header).size(20.0).color(ui_colors::ink())).truncate());
         });
         if !v.sub_line.is_empty() {
-            ui.label(RichText::new(&v.sub_line).size(12.0).color(MUTED));
+            ui.label(RichText::new(&v.sub_line).size(12.0).color(ui_colors::ink_muted()));
         }
         if let Some(c) = &v.control {
             control_rows(ui, c);
@@ -92,9 +144,9 @@ impl StrataAppState {
         }
         // 상태 칩 — 저장됨은 흐린 글만, 저장 안 됨은 진흙색 점 + 먹 글, 못 바꿈은 ⊗ + 빨강.
         let (dot, words, color) = match &v.state {
-            CardState::Saved => (None, v.state.text(), MUTED),
-            CardState::Changed => (Some(CLAY), v.state.text(), INK),
-            CardState::Failed(_) => (Some(DANGER), v.state.text(), DANGER),
+            CardState::Saved => (None, v.state.text(), ui_colors::ink_muted()),
+            CardState::Changed => (Some(ui_colors::gold_bright()), v.state.text(), ui_colors::ink()),
+            CardState::Failed(_) => (Some(ui_colors::danger()), v.state.text(), ui_colors::danger()),
         };
         let chip = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;

@@ -293,5 +293,5 @@ fn test_map1b_f4_stand_in_textures_survive_cache_eviction() {
     });
     app.basemap_fetch.wait_for_idle();
     assert!(app.basemap_textures.get(&anc_key).is_some(), "stand-in texture used this frame must survive eviction");
-    assert_eq!(app.basemap_textures.len(), 1);
+    assert_eq!(app.basemap_textures.len(), BASEMAP_TEXTURE_LIMIT);
 }

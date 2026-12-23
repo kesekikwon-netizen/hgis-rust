@@ -108,14 +108,13 @@ fn address_geocode_launch_site_respects_switch_and_preserves_command() {
     assert_eq!(on_launches, 1);
     assert!(allowed_launches() > before);
     assert_eq!(on_cmds[0].program, expected_curl_bin());
-    assert_eq!(
-        on_cmds[0].args,
-        vec![
-            "-sS", "--max-time", "15",
-            "-A", "ka-hgis/0.3 (Korean archaeology HGIS; contact: local)",
-            "-H", "Accept: application/json", "--config", "-",
-        ]
-    );
+    let mut expected = vec![
+        "-sS", "--max-time", "15", "-A", "ka-hgis/0.3 (Korean archaeology HGIS; contact: local)",
+        "-H", "Accept: application/json", "-H", "Referer: https://localhost",
+    ];
+    if cfg!(target_os = "windows") { expected.push("--ssl-revoke-best-effort"); }
+    expected.extend(["--config", "-"]);
+    assert_eq!(on_cmds[0].args, expected);
     assert_eq!(on_cmds[0].stdin, curl_url_config(url).into_bytes());
 }
 

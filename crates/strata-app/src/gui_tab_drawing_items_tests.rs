@@ -179,30 +179,35 @@ fn drawing_properties_do_not_extend_past_their_available_width() {
     }
 }
 
+// User 2026-12-22: legend window size and text size must adjust independently (no auto-scaling).
 #[test]
-fn legend_letters_fit_the_resized_box_and_grow_with_it() {
+fn legend_window_resize_preserves_independent_text_size() {
     let mut app = StrataAppState::new_startup();
     for key in [strata_types::schema::DomainLayerKey::SurveyArea, strata_types::schema::DomainLayerKey::FeatureLine] {
         app.left_layers.ensure_domain_layer(key);
     }
-    let mut sizes = Vec::new();
-    for size in [[30.0, 18.0], [80.0, 60.0]] {
+    let mut title_heights = Vec::new();
+    for size in [[40.0, 28.0], [100.0, 80.0]] {
         app.drawing.legend_size_mm = Some(size);
         let rendered = crate::test_mods::ui_snapshot_support::render([1200, 900], |ctx| {
             ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
         });
         let card = place(&app, SheetItem::Legend);
-        let (title, title_rect) = rendered.text_rects().into_iter().find(|(text, _)| text == "범례").expect("real legend title");
-        assert!(!title.is_empty());
-        sizes.push(title_rect.height());
-        assert!(card.contains_rect(title_rect), "title outside resized legend");
+        let (_, title_rect) = rendered.text_rects().into_iter().find(|(text, _)| text == "범례").expect("real legend title");
+        title_heights.push(title_rect.height());
         let px = app.drawing.screen_px_per_mm.expect("painted scale");
-        assert!((card.width() / px - size[0]).abs() < 0.1, "manual width ignored");
-        for name in app.sheet_legend_layer_names() {
-            let (_, rect) = rendered.text_rects().into_iter().find(|(text, _)| *text == name).expect("real layer name");
-            assert!(card.expand(0.5).contains_rect(rect), "{name} clips at the legend boundary: {rect:?}");
-        }
+        assert!((card.width() / px - size[0]).abs() < 0.15, "manual width ignored");
+        assert!((card.height() / px - size[1]).abs() < 0.15, "manual height ignored");
         rendered.save_if_requested(&format!("legend-fit-{}", size[0]));
     }
-    assert!(sizes[1] > sizes[0] * 1.2, "letters do not grow with the box: {sizes:?}");
+    assert!(
+        (title_heights[1] - title_heights[0]).abs() < 0.5,
+        "resizing legend box must not auto-scale text size: {title_heights:?}"
+    );
+    app.drawing.sheet.legend_font_pt = 16;
+    let rendered = crate::test_mods::ui_snapshot_support::render([1200, 900], |ctx| {
+        ctx.root_ui(|root_ui| egui::CentralPanel::default().show(root_ui, |ui| app.paint_drawing_sheet(ui)));
+    });
+    let (_, bigger_title) = rendered.text_rects().into_iter().find(|(text, _)| text == "범례").expect("bigger title");
+    assert!(bigger_title.height() > title_heights[1] * 1.3, "manual legend_font_pt must grow text independently");
 }

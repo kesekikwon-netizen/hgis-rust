@@ -3,9 +3,12 @@
 use crate::gui_theme_fonts::ui_colors;
 use eframe::egui::{Color32, Pos2, Rect, Vec2};
 pub const GRID_BAND_PX: f32 = 18.0;
-pub const GRID_BAND_FILL: Color32 = ui_colors::chrome();
-pub const GRID_BAND_BORDER: Color32 = ui_colors::border();
-pub const GRID_BAND_INK: Color32 = ui_colors::ink_muted();
+#[must_use]
+pub fn grid_band_fill() -> Color32 { ui_colors::chrome() }
+#[must_use]
+pub fn grid_band_border() -> Color32 { ui_colors::border() }
+#[must_use]
+pub fn grid_band_ink() -> Color32 { ui_colors::ink_muted() }
 
 pub fn grid_band_rects(rect: Rect) -> (Rect, Rect) {
     (

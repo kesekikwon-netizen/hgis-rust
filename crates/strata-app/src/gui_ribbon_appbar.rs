@@ -152,12 +152,22 @@ impl StrataAppState {
                 );
             }
             if reg_resp
-                .on_hover_text("시·도를 고른 뒤 시·군·동과 지번으로 찾아갑니다")
+                .on_hover_text("전국 지도에서 지역 경계를 고른 뒤 지번으로 정확히 찾아갑니다")
                 .clicked()
             {
-                self.ribbon.app_bar.region_popup_open = !self.ribbon.app_bar.region_popup_open;
-                if self.ribbon.app_bar.region_popup_open {
+                let was_open = self.ribbon.app_bar.region_popup_open || self.ribbon.app_bar.address_popup_open;
+                if was_open {
+                    self.close_region_popup();
+                } else {
+                    self.ribbon.app_bar.region_popup_open = true;
                     self.ribbon.app_bar.address_popup_open = false;
+                    self.ribbon.app_bar.region_filter.clear();
+                    self.ribbon.app_bar.region_search_status = None;
+                    self.ribbon.app_bar.region_inline_hits.clear();
+                    if self.ribbon.app_bar.selected_sido.is_empty() {
+                        self.ribbon.app_bar.region_map_level = crate::ribbon::RegionMapLevel::Nation;
+                    }
+                    self.ensure_active_region_level_loaded();
                 }
             }
         });

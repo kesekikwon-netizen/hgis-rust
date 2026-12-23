@@ -14,8 +14,8 @@ impl StrataAppState {
     /// 실제 `left_layers.entries` 만큼만 그린다 — 레이어가 없으면 안내문 하나.
     pub(crate) fn paint_layer_rows(&mut self, ui: &mut egui::Ui, avail_w: f32) {
         use super::gui_layer_panel_consts::{
-            UX_LABEL_COLUMN_WIDTH, UX_LEGEND_ALT_ROW, UX_LEGEND_BAND_HEIGHT, UX_LEGEND_BAND_INK,
-            UX_LEGEND_BAND_RULE, UX_LEGEND_ROW_HEIGHT,
+            ux_legend_alt_row, ux_legend_band_ink, ux_legend_band_rule, UX_LABEL_COLUMN_WIDTH,
+            UX_LEGEND_BAND_HEIGHT, UX_LEGEND_ROW_HEIGHT,
         };
         let dark = ui_colors::ink();
         let purple_leaf = ui_colors::glyph_idle();
@@ -60,9 +60,7 @@ impl StrataAppState {
 
             let live = spec
                 .right_label
-                .and_then(|_| self.layer_menu_input(&spec.key))
-                .filter(|i| i.has_labeling)
-                .map(|i| i.label.caption);
+                .and_then(|_| self.layer_row_label_caption(&spec.key));
             // On the sheet a heritage row has the switch 「번호」 (`LayerLabelControls.cpp:98-102`).
             let numbers = self.is_sheet_numbers_row(&spec.key);
             let right_caption = if numbers { Some("번호") } else { live.as_deref().or(spec.right_label) };
@@ -81,7 +79,7 @@ impl StrataAppState {
                 self.right_inspector.selected_layer_key.as_deref() == Some(spec.name.as_str());
             let p = ui.painter_at(full_r);
             if painted % 2 == 1 {
-                p.rect_filled(full_r, 0.0, UX_LEGEND_ALT_ROW);
+                p.rect_filled(full_r, 0.0, ux_legend_alt_row());
             }
             painted += 1;
             if is_sel {
@@ -107,14 +105,14 @@ impl StrataAppState {
                         Pos2::new(full_r.right(), top + (ppp.round() / ppp).max(1.0 / ppp)),
                     ),
                     0.0,
-                    UX_LEGEND_BAND_RULE,
+                    ux_legend_band_rule(),
                 );
                 p.text(
                     Pos2::new(full_r.left() + 6.0, full_r.top() + band_h * 0.5 + 0.5),
                     egui::Align2::LEFT_CENTER,
                     spec.section,
                     egui::FontId::proportional(11.0),
-                    UX_LEGEND_BAND_INK,
+                    ux_legend_band_ink(),
                 );
             }
 

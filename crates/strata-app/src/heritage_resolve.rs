@@ -144,6 +144,7 @@ impl StrataAppState {
                     parse_address(&body).and_then(|region| region.ok_or_else(|| NOT_FOUND.to_owned()))
                 }
                 Ok(Err(TransferFailure::Timeout)) => Err(TIMED_OUT.to_owned()),
+                Ok(Err(TransferFailure::ServiceUnavailable)) => Err(strata_refmap::transfer::SERVICE_UNAVAILABLE.to_owned()),
                 Ok(Err(TransferFailure::Network | TransferFailure::Cancelled))
                 | Err(TryRecvError::Disconnected) => Err(NOT_REACHED.to_owned()),
             };

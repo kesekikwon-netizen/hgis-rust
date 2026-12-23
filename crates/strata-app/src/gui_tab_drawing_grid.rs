@@ -69,10 +69,10 @@ impl StrataAppState {
                         }
                         if step_px >= 42.0 {
                             sheet_p.text(
-                                Pos2::new(sx, map_rect.top() - 5.0),
+                                Pos2::new(sx, map_rect.top() - 5.0 * f.view_zoom),
                                 egui::Align2::CENTER_CENTER,
                                 format!("{wx:.0}"),
-                                egui::FontId::proportional(6.5),
+                                egui::FontId::proportional(f.font_px(6.5 * f.view_zoom)),
                                 Color32::from_rgb(31, 41, 55),
                             );
                         }

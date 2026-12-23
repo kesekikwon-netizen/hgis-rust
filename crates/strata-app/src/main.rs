@@ -123,7 +123,6 @@ fn main() {
         options,
         Box::new(|cc| {
             let mut state = app_state::StrataAppState::new_startup();
-            gui_theme_fonts::configure_korean_fonts_and_theme(&cc.egui_ctx, &state.theme);
             // C++ 앱과 같은 사용자 ini(최근 조사·마지막 폴더). --snap 은 읽기만 하고 임시 사본에 쓴다(S0).
             let ini = user_settings::user_settings_ini();
             if let Some(dir) = snap_dir.clone() {
@@ -133,6 +132,9 @@ fn main() {
                 state.attach_user_settings_async(ini, Some(cc.egui_ctx.clone()));
                 state.load_rust_startup_settings();
             }
+            gui_theme_fonts::ui_colors::set_active_theme(state.display_options.app_theme);
+            gui_theme_fonts::configure_korean_fonts_and_theme(&cc.egui_ctx, &state.theme);
+            state.theme_dirty = false;
             Ok(Box::new(state))
         }),
     ) {

@@ -56,6 +56,19 @@ impl StrataAppState {
         let bar_h_px = if compact_v { 34.0 } else { 42.0 };
         let bar_cy = rect.bottom() - bar_h_px * 0.5 - 4.0;
         let bar_r = Rect::from_center_size(Pos2::new(rect.center().x, bar_cy), Vec2::new(bar_w, bar_h_px));
+        // Paint a themed backdrop pill when zoomed/panned so toolbar icons stay crisp over white paper.
+        let view_transformed = (self.drawing.sheet_view_zoom - 1.0).abs() > 1e-4
+            || self.drawing.sheet_view_pan_px[0].abs() > 1e-3
+            || self.drawing.sheet_view_pan_px[1].abs() > 1e-3;
+        if view_transformed {
+            p.rect(
+                bar_r.expand2(Vec2::new(6.0, 2.0)),
+                ui_colors::RADIUS_CARD,
+                ui_colors::surface().gamma_multiply(0.94),
+                Stroke::new(1.0, ui_colors::border_strong()),
+                egui::StrokeKind::Inside,
+            );
+        }
         // KaDrawingStudio.cpp:1292-1323 — 7버튼 툴팁
         let btns: [(&str, &str); 7] = [
             ("좌표점", "용지에서 꼭짓점을 찍으면 화살표와 X·Y가 붙습니다"),
@@ -149,6 +162,7 @@ impl StrataAppState {
                     }
                     2 => self.toggle_sheet_map_adjust(),
                     3 => {
+                        self.reset_sheet_view_transform();
                         self.drawing.sheet.replace_sheet_chrome();
                         self.drawing.sheet.recover_orphaned_items();
                         self.fit_sheet_to_map_view();

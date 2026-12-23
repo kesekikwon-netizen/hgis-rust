@@ -66,12 +66,15 @@ pub(crate) struct LayerRowSpec {
     pub off_context: bool,
 }
 
-fn swatch_for(entry: &LayerTreeEntry) -> SwatchKind {
+pub(crate) fn swatch_for(entry: &LayerTreeEntry) -> SwatchKind {
     if entry.group == LegendGroup::Cadastral {
         return SwatchKind::CadastralOutline;
     }
     if entry.group == LegendGroup::Basemap {
         return SwatchKind::RasterChecker;
+    }
+    if let Some(sw) = crate::ref_vector::map::soil_topics::swatch_for_soil_or_dem_landform(&entry.layer_key) {
+        return sw;
     }
     // C++ `LayerStyleDefaults.cpp:42-86` forKey — 조사 레이어 기본 색(다른 조사 표는 기본 파랑).
     let rgba = Color32::from_rgba_unmultiplied;
@@ -95,7 +98,7 @@ fn swatch_for(entry: &LayerTreeEntry) -> SwatchKind {
         },
         // 지정유산 하위 항목은 흰 견본(C++ 트리의 하위 노드).
         k if k.contains("heritage") => SwatchKind::HeritageSub,
-        // Vector reference maps (GeologyMapService / SoilMapService / River / Topographic DXF).
+        // Vector reference maps (GeologyMapService / SoilMapService / VWorld soil / DEM landform / River / Topographic DXF).
         "ref_geology" => SwatchKind::DomainFill { fill: rgba(186, 152, 108, 70), stroke: rgb(110, 82, 52), stroke_mm: 0.4 },
         "ref_soil" => SwatchKind::DomainFill { fill: rgba(164, 184, 118, 70), stroke: rgb(94, 116, 56), stroke_mm: 0.4 },
         "ref_river" => SwatchKind::DomainLine { stroke: rgb(42, 116, 188), width_mm: 0.9, casing: false },
@@ -116,13 +119,15 @@ fn swatch_for(entry: &LayerTreeEntry) -> SwatchKind {
 #[must_use]
 pub(crate) fn is_drawing_off_context_layer(entry: &LayerTreeEntry, swatch: SwatchKind) -> bool {
     let key = entry.layer_key.as_str();
-    if key == "vworld_cadastral_wms" || key.starts_with(crate::heritage_run::KEY_PREFIX) {
+    if key == "vworld_cadastral_wms"
+        || key == crate::topo_download::dem::DEM_KEY
+        || key.starts_with(crate::heritage_run::KEY_PREFIX)
+    {
         return false;
     }
     if entry.group == LegendGroup::Basemap
         || key.starts_with("user:buffer_label_")
         || key == crate::topo_download::dem::RELIEF_KEY
-        || key == crate::topo_download::dem::DEM_KEY
         || key.starts_with(crate::app_state::picture_layers::PICTURE_PREFIX)
         || crate::ref_tile_layers::ref_tile_layer(key).is_some()
         || matches!(swatch, SwatchKind::RasterChecker | SwatchKind::HeritageSub)

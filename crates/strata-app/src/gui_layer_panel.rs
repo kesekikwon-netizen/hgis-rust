@@ -5,6 +5,8 @@
 
 #[path = "gui_layer_panel_card.rs"]
 mod gui_layer_panel_card;
+#[path = "gui_layer_panel_files.rs"]
+mod gui_layer_panel_files;
 #[path = "gui_layer_panel_consts.rs"]
 mod gui_layer_panel_consts;
 #[path = "gui_layer_panel_context_menu.rs"]

@@ -187,8 +187,8 @@ fn ref_vector_labels_preserve_shapes_halo_mm_and_cpp_captions() {
     app.show_top_vector_layer("cadastral_near", "지적도", ref_spec("cadastral", Some(cad_lbl)));
     let ready = RefVectorData {
         origin: [0.0; 2], bbox: [0.0, 0.0, 10.0, 10.0], coords: vec![], runs: vec![],
-        items: vec![Item { first_run: 0, run_count: 1, bbox: [0.0, 0.0, 10.0, 10.0], paint: 0 }],
-        paints: vec![], closed: true, points: false, rows: 1,
+        items: vec![Item { first_run: 0, run_count: 1, bbox: [0.0, 0.0, 10.0, 10.0], paint: 0, category: crate::ref_vector::data::NO_CATEGORY }],
+        paints: vec![], categories: vec![], closed: true, points: false, rows: 1,
     };
     app.ref_vectors.set_ready("ref_geology", Drawn::Shapes(Arc::new(ready)));
     app.is_dirty = false;

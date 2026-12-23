@@ -4,7 +4,7 @@ use crate::theme_display::{
 };
 use crate::theme_era::{ArchaeologicalFeatureStyleRule, EraPreset};
 use crate::theme_splash::{calculate_clamped_popover_position, generate_procedural_strata_curves};
-use crate::theme_tokens_base::{ColorTheme, ThemeTokens};
+use crate::theme_tokens_base::{AppThemeKind, ColorTheme, ThemeTokens};
 
 /// Single Ash-Gold (`STRATA_ASH_GOLD`) palette RGB values and WCAG 2.1 contrast bounds.
 /// Bounds are derived from WCAG 2.1 sRGB relative luminance (`ThemeTokens::compute_wcag_contrast_ratio`):
@@ -243,4 +243,36 @@ fn test_ribbon_chip_width_rule_matches_cpp() {
     assert_eq!(m.ribbon_chip_width_for_label(100.0), 72);
     // 라벨 폭이 커지는 경계: min(label,64)+8 > 40 이려면 label > 32.
     assert_eq!(m.ribbon_chip_width_for_label(33.0), 41);
+}
+
+#[test]
+fn white_and_gray_studio_themes_satisfy_wcag_and_round_trip() {
+    let w = ThemeTokens::white_studio();
+    assert!(!w.is_dark());
+    assert!(w.contrast_ratio(w.ink, w.surface) >= 15.0);
+    assert!(w.contrast_ratio(w.ink_muted, w.surface) >= 7.0);
+    assert!(w.contrast_ratio(w.primary_text, w.primary) >= 4.5);
+    assert!(w.contrast_ratio(w.accent, w.surface) >= 7.0);
+    assert!(w.contrast_ratio(w.ok, w.surface) >= 4.5);
+    assert!(w.contrast_ratio(w.warn, w.surface) >= 4.5);
+    assert!(w.contrast_ratio(w.danger, w.surface) >= 4.5);
+
+    let g = ThemeTokens::gray_studio();
+    assert!(g.is_dark());
+    assert!(g.contrast_ratio(g.ink, g.surface) >= 8.0);
+    assert!(g.contrast_ratio(g.ink_muted, g.surface) >= 5.0);
+    assert!(g.contrast_ratio(g.primary_text, g.primary) >= 8.0);
+    assert!(g.contrast_ratio(g.accent, g.surface) >= 5.5);
+    assert!(g.contrast_ratio(g.ok, g.surface) >= 4.5);
+    assert!(g.contrast_ratio(g.warn, g.surface) >= 4.5);
+    assert!(g.contrast_ratio(g.danger, g.surface) >= 4.5);
+
+    for kind in AppThemeKind::ALL {
+        assert_eq!(AppThemeKind::from_key(kind.key()), kind);
+        let opts = DisplayOptions { app_theme: kind, ..DisplayOptions::default() };
+        assert_eq!(ThemeTokens::for_options(&opts), ThemeTokens::for_app_theme(kind));
+    }
+    assert_eq!(AppThemeKind::from_key("unknown"), AppThemeKind::Dark);
+    assert_ne!(w.surface, g.surface);
+    assert_ne!(g.surface, ThemeTokens::ash_gold().surface);
 }

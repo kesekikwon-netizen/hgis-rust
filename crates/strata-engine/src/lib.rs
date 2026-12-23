@@ -16,6 +16,8 @@ mod contour_dxf;
 #[cfg(feature = "gdal")]
 mod contour_files;
 #[cfg(feature = "gdal")]
+mod dem_landform;
+#[cfg(feature = "gdal")]
 mod dem_raster;
 #[cfg(feature = "gdal")]
 mod dxf_lines;
@@ -51,6 +53,8 @@ pub use contour_dxf::read_dxf_survey_points;
 #[cfg(feature = "gdal")]
 pub use contour_files::{write_contour_package, ContourOutput};
 #[cfg(feature = "gdal")]
+pub use dem_landform::{build_dem_landform_gpkg, LandformClass, LANDFORM_CLASSES};
+#[cfg(feature = "gdal")]
 pub use dem_raster::{read_float_band, read_float_window, slope_degrees, DemGrid, DemRasterInfo};
 #[cfg(feature = "gdal")]
 pub use dxf_lines::{dxf_layer_extents, read_dxf_lines, DxfFacts, DxfLayerExtent, DxfLine, DxfShape};
@@ -59,7 +63,7 @@ pub use dxf_shapes::{decode_cad_text, insunits_scale, read_dxf_features, DxfFeat
 #[cfg(feature = "gdal")]
 pub use elevation::{check_elevation_file, read_elevation_grid, ElevationGrid};
 #[cfg(feature = "gdal")]
-pub use gpkg_layers::{list_gpkg_layers, GpkgLayerInfo};
+pub use gpkg_layers::{list_gpkg_layers, list_gpkg_layers_fast, GpkgLayerInfo};
 #[cfg(feature = "gdal")]
 pub use hillshade_file::{
     hillshade_output_path, run_hillshade_file, try_hillshade_output_path, HillshadeMode,
@@ -72,14 +76,17 @@ pub use picture::{picture_info, read_picture, PictureInfo};
 #[cfg(feature = "gdal")]
 pub use raster_alignment::{create_aligned_raster, AlignedRaster};
 pub use geom::{make_valid_polygon_parts, normalized_wkt, polygon_area, polygon_is_valid, polygon_perimeter, PolygonRings};
-pub use geom_wkt::{union_area, wkt_area, wkt_is_valid, wkt_length, wkt_point_relation, SurveyArea};
+pub use geom_wkt::{
+    dissolve_polygons_wkt, reproject_polygon_wkt, union_area, wkt_area, wkt_is_valid, wkt_length,
+    wkt_point_relation, SurveyArea,
+};
 pub use rings::{distance_rings, ring_label_points};
 pub use scope::{Scope, ScopeTest};
 pub use surface::{point_on_surface, polygons_area};
 #[cfg(feature = "gdal")]
 pub use vector_table::{read_shapefile, read_shapefile_within, shapefile_extent, shapefile_facts, shapefile_holds_points};
 #[cfg(feature = "gdal")]
-pub use vector_table::{append_to_table, read_table, table_facts, write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, TableFacts, TableLayout};
+pub use vector_table::{append_to_table, read_table, read_table_within, table_facts, write_new_table, Cell, ColumnKind, Row, ShapeKind, Shapes, TableFacts, TableLayout};
 #[cfg(feature = "gdal")]
 pub use submit_shp::{
     convert_layer_to_shp_5179, export_layer_to_epsg5179_shp,
@@ -124,6 +131,20 @@ fn towgs84_params(srs: &gdal::spatial_ref::SpatialRef) -> Option<[f64; 7]> {
 }
 
 #[cfg(feature = "gdal")]
+fn is_known_korean_bessel_towgs84(v: &[f64; 7], semi_major: f64) -> bool {
+    if (semi_major - 6_377_397.155).abs() > 1.0 {
+        return false;
+    }
+    const KNOWN: [[f64; 7]; 4] = [
+        [-115.80, 474.99, 674.11, 1.16, -2.31, -1.63, 6.43],
+        [-115.80, 474.99, 674.11, -1.16, 2.31, 1.63, 6.43],
+        [-145.907, 505.034, 685.756, -1.162, 2.347, 1.592, 6.342],
+        [-145.907, 505.034, 685.756, 1.162, -2.347, -1.592, 6.342],
+    ];
+    KNOWN.iter().any(|k| v.iter().zip(k).all(|(a, b)| (a - b).abs() <= 0.05))
+}
+
+#[cfg(feature = "gdal")]
 fn same_tm_params(a: &gdal::spatial_ref::SpatialRef, b: &gdal::spatial_ref::SpatialRef) -> bool {
     let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(y.abs()).max(1.0);
     if a.is_projected() != b.is_projected() || a.is_geographic() != b.is_geographic() {
@@ -156,7 +177,8 @@ fn same_tm_params(a: &gdal::spatial_ref::SpatialRef, b: &gdal::spatial_ref::Spat
     }
     match (towgs84_params(a), towgs84_params(b)) {
         (Some(av), Some(bv)) if !av.iter().zip(bv).all(|(&x, y)| close(x, y)) => return false,
-        (Some(v), None) | (None, Some(v)) if v.iter().any(|&x| x.abs() > 1e-6) => return false,
+        (Some(v), None) if v.iter().any(|&x| x.abs() > 1e-6) && !is_known_korean_bessel_towgs84(&v, b_sm) => return false,
+        (None, Some(v)) if v.iter().any(|&x| x.abs() > 1e-6) && !is_known_korean_bessel_towgs84(&v, a_sm) => return false,
         _ => {}
     }
     for param in [

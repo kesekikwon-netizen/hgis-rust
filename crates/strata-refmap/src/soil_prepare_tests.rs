@@ -228,3 +228,33 @@ fn an_answer_that_is_not_the_whole_table_is_refused() {
         assert_eq!(folders(dir.path()), 0);
     }
 }
+
+/// Empty GeoServer responses carry `"crs": null` when `hits` fails; skip empty tables instead of failing `NOT_WHOLE`.
+#[test]
+fn empty_table_with_null_crs_after_hits_failure_does_not_abort() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let empty_null_crs = br#"{"type":"FeatureCollection","features":[],"totalFeatures":0,"numberMatched":0,"numberReturned":0,"crs":null}"#;
+    let download = |request: &Request| -> Result<Vec<u8>, TransferFailure> {
+        match (table_of(request), is_hits(request)) {
+            (_, true) => Err(TransferFailure::Timeout),
+            (1, false) => Ok(answer(vec![unit(200_500.0, 450_500.0, 300.0, json!("01"))], Some("EPSG:5186"), None)),
+            (_, false) => Ok(empty_null_crs.to_vec()),
+        }
+    };
+    let prepared = prepare(&scope_at(200_000.0, 450_000.0), &dir.path().join("soil.gpkg"), &download, &never).expect("prepared");
+    assert_eq!(prepared.rows, 1);
+}
+
+/// HTTP 503 fails fast on the first `hits` probe with `SOIL_UNAVAILABLE` and leaves no partial folder.
+#[test]
+fn http_503_fails_fast_with_soil_unavailable_message() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let asked = RefCell::new(0);
+    let download = |_request: &Request| -> Result<Vec<u8>, TransferFailure> {
+        *asked.borrow_mut() += 1;
+        Err(TransferFailure::ServiceUnavailable)
+    };
+    let stopped = prepare(&scope_at(200_000.0, 450_000.0), &dir.path().join("soil.gpkg"), &download, &never).expect_err("503");
+    assert_eq!(stopped, Stopped::Failed(Why::Service, SOIL_UNAVAILABLE.to_owned()));
+    assert_eq!((asked.into_inner(), folders(dir.path())), (1, 0));
+}

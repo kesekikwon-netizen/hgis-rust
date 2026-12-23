@@ -9,6 +9,8 @@ mod vworld_wms;
 mod vworld_cadastral;
 #[path = "vworld_admin.rs"]
 mod vworld_admin;
+#[path = "vworld_admin_map.rs"]
+mod vworld_admin_map;
 #[path = "vworld_wkt.rs"]
 mod vworld_wkt;
 #[path = "vworld_heritage.rs"]
@@ -17,6 +19,7 @@ mod vworld_heritage;
 mod vworld_tiles;
 
 pub use vworld_admin::*;
+pub use vworld_admin_map::*;
 pub use vworld_cadastral::*;
 pub use vworld_heritage::*;
 pub use vworld_tiles::*;

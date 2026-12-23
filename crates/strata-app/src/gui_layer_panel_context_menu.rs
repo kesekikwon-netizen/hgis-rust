@@ -17,6 +17,8 @@ mod clear;
 pub(crate) mod export5179;
 #[path = "layer_menu_export5179_source.rs"]
 pub(crate) mod export5179_source;
+#[path = "layer_menu_export5179_survey.rs"]
+pub(crate) mod export5179_survey;
 #[path = "layer_menu_offline.rs"]
 mod offline;
 #[path = "layer_menu_offline_pack.rs"]
@@ -35,6 +37,10 @@ impl StrataAppState {
 
     pub(crate) fn is_export5179_running(&self) -> bool {
         export5179::is_export5179_running(self)
+    }
+
+    pub(crate) fn request_export_merged_survey_5179(&mut self) -> bool {
+        export5179_survey::request_export_merged_survey_5179(self)
     }
 
     pub(crate) fn shutdown_export5179_on_exit(&mut self) {

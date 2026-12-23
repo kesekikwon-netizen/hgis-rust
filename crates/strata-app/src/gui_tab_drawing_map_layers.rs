@@ -7,12 +7,18 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use crate::app_state::StrataAppState;
 
 use super::gui_tab_drawing_frame::SheetFrame;
+use super::gui_tab_drawing_legend::ResolvedSheetLegend;
 
 impl StrataAppState {
     /// (a) 지적도 ~ (f) 작도 유구.
+    #[allow(dead_code)]
     pub(crate) fn paint_sheet_map_layers(&mut self, f: &SheetFrame) {
+        self.paint_sheet_map_layers_with(f, None);
+    }
+
+    pub(crate) fn paint_sheet_map_layers_with(&mut self, f: &SheetFrame, resolved: Option<&ResolvedSheetLegend>) {
         // What is checked on the map as a reference row (gui_tab_drawing_refs.rs), under everything else.
-        self.paint_sheet_reference_layers(f);
+        self.paint_sheet_reference_layers_with(f, resolved);
         let map_rect = f.map_rect;
         let map_p = f.map_p.clone();
         let rs = &self.home_map.real_survey;
@@ -34,7 +40,7 @@ impl StrataAppState {
                         f.w2m(parcel.center),
                         egui::Align2::CENTER_CENTER,
                         &parcel.jibun,
-                        egui::FontId::proportional(7.5),
+                        egui::FontId::proportional(f.font_px(7.5 * f.view_zoom)),
                         Color32::from_rgba_unmultiplied(55, 54, 50, 180),
                     );
                 }
@@ -58,10 +64,10 @@ impl StrataAppState {
                 for pt in &ring.labels {
                     let bp = f.w2m(*pt);
                     if map_rect.shrink(12.0).contains(bp) {
-                        let b_rect = Rect::from_center_size(bp, Vec2::new(32.0, 13.0));
+                        let b_rect = Rect::from_center_size(bp, Vec2::new(32.0, 13.0) * f.view_zoom);
                         map_p.rect_filled(b_rect, 2.5, Color32::from_rgba_unmultiplied(255, 255, 255, 230));
                         let text = format!("{meters}m");
-                        map_p.text(b_rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(8.0), Color32::from_rgb(184, 58, 24));
+                        map_p.text(b_rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(f.font_px(8.0 * f.view_zoom)), Color32::from_rgb(184, 58, 24));
                     }
                 }
             }
@@ -89,7 +95,7 @@ impl StrataAppState {
             });
             if let (true, Some(b)) = (rs.is_label_visible("조사구역"), bbox) {
                 let sp = f.w2m([(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5]);
-                let lbl_r = Rect::from_center_size(sp, Vec2::new(64.0, 15.0));
+                let lbl_r = Rect::from_center_size(sp, Vec2::new(64.0, 15.0) * f.view_zoom);
                 map_p.rect_filled(
                     lbl_r,
                     2.5,
@@ -99,7 +105,7 @@ impl StrataAppState {
                     lbl_r.center(),
                     egui::Align2::CENTER_CENTER,
                     format!("{:.0} m²", rs.survey_area_m2),
-                    egui::FontId::proportional(8.5),
+                    egui::FontId::proportional(f.font_px(8.5 * f.view_zoom)),
                     Color32::from_rgb(17, 24, 39),
                 );
             }

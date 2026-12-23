@@ -15,8 +15,8 @@ use crate::gui_theme_fonts::ui_colors;
 
 use super::MapToolFlags;
 
-const PILL_STROKE: Color32 = ui_colors::gold_solid();
-const GLYPH_INK: Color32 = ui_colors::gold_bright();
+fn pill_stroke() -> Color32 { ui_colors::gold_solid() }
+fn glyph_ink() -> Color32 { ui_colors::gold_bright() }
 
 fn draw_flags(tool: MapToolKind, cursor_world: Option<[f64; 2]>) -> MapToolFlags {
     MapToolFlags {
@@ -44,8 +44,9 @@ fn paint_hud(app: &mut StrataAppState, input: MapToolFlags) -> (Rect, Vec<Shape>
 }
 
 fn find_pill_rect(shapes: &[Shape]) -> Option<Rect> {
+    let want = pill_stroke();
     shapes.iter().find_map(|s| match s {
-        Shape::Rect(r) if r.stroke.color == PILL_STROKE => Some(r.rect),
+        Shape::Rect(r) if r.stroke.color == want => Some(r.rect),
         _ => None,
     })
 }
@@ -80,27 +81,28 @@ fn pill_strings(shapes: &[Shape]) -> Vec<String> {
 }
 
 fn glyph_signature_in_hud(shapes: &[Shape], glyph_box: Rect) -> Vec<String> {
+    let want = glyph_ink();
     shapes
         .iter()
         .filter_map(|s| match s {
             Shape::LineSegment { points, stroke }
-                if stroke.color == GLYPH_INK && glyph_box.expand(2.0).contains(points[0]) =>
+                if stroke.color == want && glyph_box.expand(2.0).contains(points[0]) =>
             {
                 Some(format!("L:{:.1},{:.1}-{:.1},{:.1}", points[0].x, points[0].y, points[1].x, points[1].y))
             }
             Shape::Path(p)
-                if p.stroke.color == eframe::epaint::ColorMode::Solid(GLYPH_INK)
+                if p.stroke.color == eframe::epaint::ColorMode::Solid(want)
                     && p.points.first().is_some_and(|pt| glyph_box.expand(2.0).contains(*pt)) =>
             {
                 Some(format!("P:{}:{}:{:.1},{:.1}", p.closed, p.points.len(), p.points[0].x, p.points[0].y))
             }
             Shape::Circle(c)
-                if (c.stroke.color == GLYPH_INK || c.fill == GLYPH_INK) && glyph_box.expand(2.0).contains(c.center) =>
+                if (c.stroke.color == want || c.fill == want) && glyph_box.expand(2.0).contains(c.center) =>
             {
                 Some(format!("C:{:.1},{:.1}:{:.1}", c.center.x, c.center.y, c.radius))
             }
             Shape::Rect(r)
-                if r.stroke.color == GLYPH_INK && r.rect.width() < 24.0 && glyph_box.expand(2.0).contains(r.rect.center()) =>
+                if r.stroke.color == want && r.rect.width() < 24.0 && glyph_box.expand(2.0).contains(r.rect.center()) =>
             {
                 Some(format!("R:{:.1},{:.1}:{:.1}x{:.1}", r.rect.min.x, r.rect.min.y, r.rect.width(), r.rect.height()))
             }
@@ -114,7 +116,7 @@ fn expected_svg_signature(canvas: Rect, icon_id: &str) -> Vec<String> {
     let glyph_rect = Rect::from_min_size(Pos2::new(canvas.left() + 22.0, canvas.top() + 20.0), Vec2::splat(20.0));
     let mut out = ctx.run_pass(RawInput::default(), |ctx| {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("icon_ref")));
-        assert!(crate::svg_path_paint::paint_svg_icon(&p, glyph_rect, icon_id, GLYPH_INK));
+        assert!(crate::svg_path_paint::paint_svg_icon(&p, glyph_rect, icon_id, glyph_ink()));
     }); out.textures_delta.clear();
     let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
     glyph_signature_in_hud(&shapes, glyph_rect)

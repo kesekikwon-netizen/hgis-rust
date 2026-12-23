@@ -17,14 +17,18 @@ pub const UX_LEGEND_ROW_HEIGHT: f32 = 22.0;
 pub const UX_LEGEND_BAND_HEIGHT: f32 = 16.0;
 /// 기호 견본 테두리 상자(캡처 30×21 px @150%).
 pub const UX_LEGEND_SWATCH_SIZE: [f32; 2] = [20.0, 14.0];
-/// Alternating legend row fill (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2.1 `alt_row`).
-pub const UX_LEGEND_ALT_ROW: Color32 = ui_colors::alt_row();
-/// Section band top rule (`§2.1` `border_strong`).
-pub const UX_LEGEND_BAND_RULE: Color32 = ui_colors::border_strong();
-/// Section band title text (`§2.2` `ink_muted`).
-pub const UX_LEGEND_BAND_INK: Color32 = ui_colors::ink_muted();
-/// Symbol swatch outer frame (`§2.1` `border_strong`).
-pub const UX_LEGEND_SWATCH_FRAME: Color32 = ui_colors::border_strong();
+/// Alternating legend row fill (`alt_row`).
+#[must_use]
+pub fn ux_legend_alt_row() -> Color32 { ui_colors::alt_row() }
+/// Section band top rule (`border_strong`).
+#[must_use]
+pub fn ux_legend_band_rule() -> Color32 { ui_colors::border_strong() }
+/// Section band title text (`ink_muted`).
+#[must_use]
+pub fn ux_legend_band_ink() -> Color32 { ui_colors::ink_muted() }
+/// Symbol swatch outer frame (`border_strong`).
+#[must_use]
+pub fn ux_legend_swatch_frame() -> Color32 { ui_colors::border_strong() }
 /// `KaFileBrowserPanel.cpp:92-136` — 폴더 단추 여섯 개와 목록 칸의 안내말
 pub const FILE_BTN_PC_TIP: &str = "컴퓨터 드라이브 목록으로 이동합니다";
 pub const FILE_BTN_DESK_TIP: &str = "바탕화면 폴더로 이동합니다";

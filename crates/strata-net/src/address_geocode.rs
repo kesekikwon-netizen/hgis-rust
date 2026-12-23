@@ -3,9 +3,11 @@
 //! `address_search` 본문을 300줄 이하로 유지하기 위해 분리했다. 공개 경로는 그대로다.
 use std::process::Command;
 use serde_json::Value;
-use super::address_parcel::parse_parcel_address;
-use super::address_parcel::percent_encode;
+use super::address_parcel::{build_pnu_19, extract_lot_tail, parse_loose_parcel, parse_parcel_address, percent_encode};
+use super::address_vworld_parcel::{search_exact_parcel_sync, search_loose_parcel_sync};
+use super::address_vworld_pnu::lookup_parcel_by_pnu_sync;
 use super::address_vworld_search::search_vworld_sync;
+use crate::vworld_client::VworldClient;
 
 use super::*;
 
@@ -17,6 +19,15 @@ pub(crate) fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
 /// Cancellable curl GET via stdin `--config -` (PERF-02 / SEC1).
 pub(crate) fn http_get_bytes_until(
     url: &str,
+    give_up: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    http_get_bytes_until_timeout(url, 15, give_up)
+}
+
+/// Cancellable curl GET with configurable timeout, VWorld `Referer` header, and Windows Schannel CRL resilience.
+pub(crate) fn http_get_bytes_until_timeout(
+    url: &str,
+    max_secs: u64,
     give_up: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
     if give_up() {
@@ -34,12 +45,18 @@ pub(crate) fn http_get_bytes_until(
     cmd.args([
         "-sS",
         "--max-time",
-        "15",
+        &max_secs.to_string(),
         "-A",
         "ka-hgis/0.3 (Korean archaeology HGIS; contact: local)",
         "-H",
         "Accept: application/json",
     ]);
+    if url.starts_with("https://api.vworld.kr/") {
+        cmd.args(["-H", &format!("Referer: {}", VworldClient::REFERER_HEADER)]);
+    }
+    if cfg!(target_os = "windows") {
+        cmd.arg("--ssl-revoke-best-effort");
+    }
     strata_types::process::no_window(&mut cmd);
     // VWorld 검색·행정구역 주소에는 키가 든다 — 명령줄이 아니라 표준입력으로(SEC1).
     let output = crate::curl_stdin::output_with_url_on_stdin_until(cmd, url, give_up)
@@ -152,6 +169,7 @@ pub(super) fn search_nominatim_sync(
             lat,
             bbox,
             pnu: String::new(),
+            ring_wgs84: Vec::new(),
         });
     }
     if hits.is_empty() {
@@ -177,6 +195,18 @@ pub fn execute_location_search_until(
     vworld_api_key: &str,
     give_up: &dyn Fn() -> bool,
 ) -> Result<Vec<LocationHit>, String> {
+    execute_location_search_with_bjd_until(query, parcel, None, vworld_api_key, give_up)
+}
+
+/// Cancellable location search accepting an optional verified 10-digit legal locality code (`bjd_code10`)
+/// so `지번` searches try authoritative Tier-0 19-digit PNU lookup (`LP_PA_CBND_BUBUN`) first.
+pub fn execute_location_search_with_bjd_until(
+    query: &str,
+    parcel: bool,
+    bjd_code10: Option<&str>,
+    vworld_api_key: &str,
+    give_up: &dyn Fn() -> bool,
+) -> Result<Vec<LocationHit>, String> {
     if give_up() {
         return Err("cancelled".to_owned());
     }
@@ -196,30 +226,29 @@ pub fn execute_location_search_until(
         return search_vworld_sync(q_trim, false, true, key, give_up);
     }
     if parcel {
-        let Some(parsed) = parse_parcel_address(q_trim) else {
-            return Err(
-                "지번 검색에는 시·군·구와 법정동·리, 번지가 필요합니다. 읍·면은 리까지 입력하세요. 예: 고아읍 봉한리 / 산 12-3"
-                    .to_owned(),
-            );
-        };
         if key.is_empty() {
             return Err(
                 "정확한 지번 검색에는 VWorld API 키가 필요합니다. VWorld API 키 설정을 확인하세요."
                     .to_owned(),
             );
         }
-        let lot_fmt = if parsed.sub > 0 {
-            format!(
-                "{}{}-{}",
-                if parsed.mountain { "산" } else { "" },
-                parsed.main,
-                parsed.sub
-            )
-        } else {
-            format!("{}{}", if parsed.mountain { "산" } else { "" }, parsed.main)
-        };
-        let normalized_q = format!("{} {}", parsed.area.join(" "), lot_fmt);
-        return search_vworld_sync(&normalized_q, true, false, key, give_up);
+        if let Some(parsed) = parse_parcel_address(q_trim) {
+            return search_exact_parcel_sync(&parsed, bjd_code10, key, give_up);
+        }
+        if let Some((bjd, (mtn, main, sub))) = bjd_code10.zip(extract_lot_tail(q_trim)) {
+            if let Some(pnu19) = build_pnu_19(bjd, mtn, main, sub) {
+                if let Some(hit) = lookup_parcel_by_pnu_sync(&pnu19, &[], q_trim, key, give_up)? {
+                    return Ok(vec![hit]);
+                }
+            }
+        }
+        if let Some(loose) = parse_loose_parcel(q_trim) {
+            return search_loose_parcel_sync(&loose, key, give_up);
+        }
+        return Err(
+            "지번 검색에는 시·군·구와 법정동·리, 번지가 필요합니다. 읍·면은 리까지 입력하세요. 예: 고아읍 봉한리 / 산 12-3"
+                .to_owned(),
+        );
     }
     if !key.is_empty() {
         if let Ok(hits) = search_vworld_sync(q_trim, false, false, key, give_up) {

@@ -86,6 +86,7 @@ fn search_modals_block_shortcuts_and_close_on_escape_preserving_tool() {
         lat: 35.8562,
         bbox: None,
         pnu: String::new(),
+        ring_wgs84: Vec::new(),
     }];
     app.ribbon.app_bar.search_error_modal = Some("검색 실패".to_owned());
     let ctx = egui::Context::default();

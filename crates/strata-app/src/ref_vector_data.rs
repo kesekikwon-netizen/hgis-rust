@@ -12,9 +12,13 @@ use std::path::PathBuf;
 
 use strata_engine::{read_shapefile, read_table, shapefile_facts, table_facts, Cell, ShapeKind, Shapes, Transformer};
 
+#[path = "ref_vector_legend.rs"]
+pub(crate) mod legend;
 #[cfg(test)]
 #[path = "ref_vector_data_tests.rs"]
 mod tests;
+
+pub(crate) use legend::{LayerLegendCategories, LegendCategory, NO_CATEGORY};
 
 /// How a shape is drawn. A fill with alpha 0 is no fill.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -104,6 +108,8 @@ pub(crate) struct Item {
     /// `[min x, min y, max x, max y]` as offsets from the origin.
     pub(crate) bbox: [f32; 4],
     pub(crate) paint: u16,
+    /// Index into `RefVectorData::categories`, or `NO_CATEGORY` (`u16::MAX`).
+    pub(crate) category: u16,
 }
 
 /// A layer ready to draw. Coordinates are metres of the work CRS: `origin + offset`.
@@ -115,6 +121,8 @@ pub(crate) struct RefVectorData {
     pub(crate) runs: Vec<Run>,
     pub(crate) items: Vec<Item>,
     pub(crate) paints: Vec<PaintOf>,
+    /// Distinct legend categories extracted during off-thread load (geology units / soil classes).
+    pub(crate) categories: Vec<LegendCategory>,
     /// Polygons (runs are rings) or lines.
     pub(crate) closed: bool,
     /// Point markers (each item's run holds a single coordinate).
@@ -150,7 +158,7 @@ impl Build {
 
     /// Adds one shape made of these runs; a run too short to draw is left out. Returns the shape's place in
     /// `items`, or `None` when nothing of it can be drawn.
-    fn item(&mut self, runs: &[Vec<[f64; 2]>], least: usize, paint: PaintOf) -> Result<Option<u32>, String> {
+    fn item(&mut self, runs: &[Vec<[f64; 2]>], least: usize, paint: PaintOf, category: u16) -> Result<Option<u32>, String> {
         // Without its first run a shape is nothing: the hole of a polygon is not a shape of its own.
         if runs.first().is_none_or(|first| first.len() < least) {
             return Ok(None);
@@ -184,7 +192,7 @@ impl Build {
         }
         let paint = self.paint(paint)?;
         let index = u32::try_from(self.data.items.len()).map_err(|_| "too many shapes".to_owned())?;
-        self.data.items.push(Item { first_run, run_count, bbox, paint });
+        self.data.items.push(Item { first_run, run_count, bbox, paint, category });
         Ok(Some(index))
     }
 }
@@ -202,13 +210,18 @@ pub(crate) fn load(spec: &LoadSpec) -> Result<RefVectorData, String> {
         None => table_facts(&spec.file, &spec.table),
     }
     .map_err(|e| e.0)?;
-    let (wanted, columns): (ShapeKind, Vec<&str>) = match &spec.look {
+    let (wanted, mut columns): (ShapeKind, Vec<&str>) = match &spec.look {
         Look::Points { .. } => (ShapeKind::Points, Vec::new()),
         Look::Lines { .. } => (ShapeKind::Lines, Vec::new()),
         Look::Polygons { fill: PolygonFill::Column { name, .. }, .. } => (ShapeKind::Polygons, vec![name]),
         Look::Polygons { fill: PolygonFill::Columns { fill, line, .. }, .. } => (ShapeKind::Polygons, vec![fill, line]),
         Look::Polygons { fill: PolygonFill::None, .. } => (ShapeKind::Polygons, Vec::new()),
         Look::Heights { .. } | Look::Relief { .. } => return Err("an elevation layer is no table".to_owned()),
+    };
+    let cat_cols = if shapefile.is_none() && wanted == ShapeKind::Polygons {
+        legend::append_category_columns(&spec.table, &facts.columns, &mut columns)
+    } else {
+        legend::CategoryColumns::None
     };
     if facts.kind != wanted {
         return Err(format!("table {} holds another kind of shape than its layer draws", spec.table));
@@ -218,18 +231,19 @@ pub(crate) fn load(spec: &LoadSpec) -> Result<RefVectorData, String> {
     // The work CRS is checked even when the table is in it already: an unknown CRS is an error, never a pass-through.
     let checked = Transformer::new(epsg, spec.work_epsg).map_err(|e| e.0)?;
     let carry = (epsg != spec.work_epsg).then_some(checked);
-    let empty = RefVectorData { origin: [0.0; 2], bbox: [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), closed: wanted == ShapeKind::Polygons, points: wanted == ShapeKind::Points, rows: facts.rows };
+    let empty = RefVectorData { origin: [0.0; 2], bbox: [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), categories: Vec::new(), closed: wanted == ShapeKind::Polygons, points: wanted == ShapeKind::Points, rows: facts.rows };
     let mut build = Build { data: empty, carry, paint_of: HashMap::new() };
+    let mut cat_builder = legend::CategoryBuilder::new(cat_cols);
     let mut failure = None;
     let mut add = |row: strata_engine::Row| -> Result<(), String> {
         match (&spec.look, row.shapes) {
             (Look::Points { fill, stroke, size_mm }, Shapes::Points(points)) => {
                 let paint = PaintOf { fill: *fill, stroke: *stroke, width_mm: *size_mm };
-                points.into_iter().try_for_each(|point| build.item(&[vec![point]], 1, paint).map(drop))
+                points.into_iter().try_for_each(|point| build.item(&[vec![point]], 1, paint, NO_CATEGORY).map(drop))
             }
             (Look::Lines { stroke, width_mm }, Shapes::Lines(lines)) => {
                 let paint = PaintOf { fill: [0; 4], stroke: *stroke, width_mm: *width_mm };
-                lines.into_iter().try_for_each(|line| build.item(&[line], 2, paint).map(drop))
+                lines.into_iter().try_for_each(|line| build.item(&[line], 2, paint, NO_CATEGORY).map(drop))
             }
             (Look::Polygons { stroke, width_mm, fill: fill_from }, Shapes::Polygons(polygons)) => {
                 let fill = match fill_from {
@@ -248,7 +262,8 @@ pub(crate) fn load(spec: &LoadSpec) -> Result<RefVectorData, String> {
                     _ => None,
                 };
                 let paint = PaintOf { fill, stroke: line.unwrap_or(*stroke), width_mm: *width_mm };
-                polygons.iter().try_for_each(|rings| build.item(rings, 4, paint).map(drop))
+                let category = cat_builder.category_for(&row.cells, paint, &mut build.data.categories);
+                polygons.iter().try_for_each(|rings| build.item(rings, 4, paint, category).map(drop))
             }
             _ => Err("a row holds another kind of shape than its table".to_owned()),
         }

@@ -7,7 +7,7 @@ fn review_removed_interleaved_coordinate_does_not_block_later_move_undo() {
     click_text(&mut h, "좌표점");
     let at = map(&h).center();
     h.press(at, PointerButton::Primary);
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     click_text(&mut h, "좌표점");
     key(&mut h, Key::Delete, Modifiers::NONE);
     assert!(h.app.drawing.coord_callouts.is_empty());
@@ -61,7 +61,7 @@ fn review_reinserted_decoration_does_not_receive_previous_instance_moves() {
         }
         key(&mut h, Key::Delete, Modifiers::NONE);
         assert!(!h.app.drawing.sheet.legend_visible);
-        click_text(&mut h, "≡  범례");
+        click_text(&mut h, "범례");
         key(&mut h, Key::Z, Modifiers::CTRL);
         assert!(
             !h.app.drawing.sheet.legend_visible,
@@ -78,12 +78,12 @@ fn review_reinserted_decoration_does_not_receive_previous_instance_moves() {
 #[test]
 fn review_reinserted_legend_does_not_receive_previous_resize() {
     let mut h = start();
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     let from = item(&h, SheetItem::Legend).left_top() - egui::vec2(3.0, 3.0);
     drag(&mut h, from, egui::vec2(-20.0, -16.0));
     assert!(h.app.drawing.legend_size_mm.is_some());
     key(&mut h, Key::Delete, Modifiers::NONE);
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     key(&mut h, Key::Z, Modifiers::CTRL);
     assert!(
         !h.app.drawing.sheet.legend_visible,

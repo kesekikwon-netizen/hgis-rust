@@ -1,6 +1,6 @@
 //! App print tab. Owner 2026-11-17; target/cpp-ref/src/app/KaPrintDialogPlate.cpp:77-125.
 use crate::app_state::StrataAppState;
-use eframe::egui::{self, Vec2};
+use eframe::egui;
 #[path = "dlg_drawing_print_actions.rs"]
 mod dlg_drawing_print_actions;
 #[path = "dlg_drawing_print_options.rs"]
@@ -42,21 +42,33 @@ pub(crate) fn render_drawing_print(app: &mut StrataAppState, ui: &mut egui::Ui) 
         dlg_drawing_print_actions::render_print_actions(app, ui);
         ui.add_space(8.0);
     });
-    egui::CentralPanel::default().show(ui, |ui| {
-        if ui.available_width() >= 600.0 {
-            let height = ui.available_height();
-            let options_width = (ui.available_width() * 0.4).clamp(230.0, 330.0);
-            ui.horizontal_top(|ui| {
-                let mut plan = None;
-                ui.allocate_ui_with_layout(Vec2::new(options_width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    egui::ScrollArea::vertical().id_salt("print_options").auto_shrink([false, false]).show(ui, |ui| {
-                        plan = dlg_drawing_print_options::render_print_options_with_plan(app, ui, None);
-                    });
+    if ui.available_width() >= 600.0 {
+        let mut plan = None;
+        let max_opt_w = (ui.available_width() - 260.0).max(220.0);
+        let default_opt_w = (ui.available_width() * 0.32).clamp(240.0, 330.0);
+        egui::Panel::left("print_options_panel")
+            .resizable(true)
+            .default_size(default_opt_w)
+            .size_range(220.0..=max_opt_w)
+            .show(ui, |ui| {
+                let inner_rect = ui.available_rect_before_wrap();
+                let _ = ui.allocate_exact_size(inner_rect.size(), egui::Sense::hover());
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                child.set_clip_rect(inner_rect.intersect(ui.clip_rect()));
+                egui::ScrollArea::vertical().id_salt("print_options").auto_shrink([false, false]).show(&mut child, |ui| {
+                    plan = dlg_drawing_print_options::render_print_options_with_plan(app, ui, None);
                 });
-                ui.separator();
-                dlg_drawing_print_preview::render_print_preview_with_plan(app, ui, height, plan.as_ref());
             });
-        } else {
+        egui::CentralPanel::default().show(ui, |ui| {
+            let height = ui.available_height();
+            dlg_drawing_print_preview::render_print_preview_with_plan(app, ui, height, plan.as_ref());
+        });
+    } else {
+        egui::CentralPanel::default().show(ui, |ui| {
             let drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
             let drawing_scale = f64::from(app.drawing.sheet.scale_denominator);
             let plan = app.printing.synced_plan(drawing, drawing_scale).ok();
@@ -65,6 +77,6 @@ pub(crate) fn render_drawing_print(app: &mut StrataAppState, ui: &mut egui::Ui) 
                 ui.add_space(12.0);
                 dlg_drawing_print_options::render_print_options_with_plan(app, ui, plan);
             });
-        }
-    });
+        });
+    }
 }

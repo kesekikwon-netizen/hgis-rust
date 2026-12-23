@@ -35,6 +35,7 @@ pub(crate) struct LabelAnchor {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PaintFeature {
+    pub(crate) fid: i64,
     pub(crate) parts: Vec<PaintPart>,
     /// Pre-computed world-CRS `[min_x, min_y, max_x, max_y]` bounding box for viewport culling.
     pub(crate) bbox: Option<[f64; 4]>,
@@ -149,6 +150,7 @@ fn label_anchor_source(parts: &[WkbGeometry]) -> Option<([f64; 2], Option<[f64; 
 
 /// 도형 하나를 작업 좌표계로. PROJ 가 어느 점을 바꾸지 못하면 그 도형은 그리지 않는다(QGIS 도 건너뛴다).
 fn build_feature(
+    fid: i64,
     parts: &[WkbGeometry],
     tr: &Transformer,
     rule: &LabelRule,
@@ -185,7 +187,7 @@ fn build_feature(
         _ => None,
     }).collect();
     let classification = crate::feature_style::classify(attrs.get("kind").map_or("", String::as_str), attrs.get("period").map_or("", String::as_str), color);
-    Some(PaintFeature { parts, bbox, part_tris, label: label_text(rule, attrs, area), anchor, area, classification })
+    Some(PaintFeature { fid, parts, bbox, part_tris, label: label_text(rule, attrs, area), anchor, area, classification })
 }
 
 /// Default domain style for a survey table (`target/cpp-ref/src/core/LayerStyleDefaults.cpp:42-78`).
@@ -220,7 +222,7 @@ pub(crate) fn build_paint_layers_styled(tables: &[SurveyFileTable], work: CrsCod
             .iter()
             .filter_map(|f| {
                 let parts = wkt_to_parts(&f.wkt_geom).ok().filter(|p| !p.is_empty())?;
-                build_feature(&parts, &tr, &rule, &f.attributes, category.and_then(|c| f.attributes.get(c)).and_then(|k| colors.get(k)).copied())
+                build_feature(f.fid, &parts, &tr, &rule, &f.attributes, category.and_then(|c| f.attributes.get(c)).and_then(|k| colors.get(k)).copied())
             })
             .collect();
         out.push(PaintLayer {

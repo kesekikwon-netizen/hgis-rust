@@ -5,7 +5,7 @@
 use crate::app_state::{MainTab, StrataAppState};
 use crate::gui_layer_panel::{FILE_BTN_DESK_TIP, FILE_BTN_DOCS_TIP, FILE_BTN_DOWN_TIP, FILE_BTN_PC_TIP, FILE_BTN_PICK_TIP, FILE_BTN_UP_TIP, FILE_LIST_TIP};
 use crate::gui_ribbon_bar::{REGION_BOTTOM_HINT, REGION_LOT_HINT, REGION_LOT_PLACEHOLDER};
-use crate::gui_tab_map::{brightness_row_text, grid_band_rects, grid_label_text, grid_line_stride, is_raster_image_layer, nice_grid_step_meters, scale_bar_metres, scale_bar_tick_text, ShellGridConfig, GRID_BAND_BORDER, GRID_BAND_FILL, GRID_BAND_INK, GRID_BAND_PX};
+use crate::gui_tab_map::{brightness_row_text, grid_band_border, grid_band_fill, grid_band_ink, grid_band_rects, grid_label_text, grid_line_stride, is_raster_image_layer, nice_grid_step_meters, scale_bar_metres, scale_bar_tick_text, ShellGridConfig, GRID_BAND_PX};
 use crate::gui_theme_fonts::ui_colors;
 
 // D12 KaStatusBar.cpp:77-136 — 13단계 축척 프리셋, 직접 입력 칸, 지도갱신 토글
@@ -110,9 +110,9 @@ fn test_d14_region_locator_and_canvas_grid_band() {
 
     // 도곽 띠: 위 18 px 가로 띠와 왼쪽 18 px 세로 띠, 그 안쪽 경계
     assert!((GRID_BAND_PX - 18.0).abs() < 1e-9);
-    assert_eq!(GRID_BAND_FILL, ui_colors::chrome());
-    assert_eq!(GRID_BAND_BORDER, ui_colors::border());
-    assert_eq!(GRID_BAND_INK, ui_colors::ink_muted());
+    assert_eq!(grid_band_fill(), ui_colors::chrome());
+    assert_eq!(grid_band_border(), ui_colors::border());
+    assert_eq!(grid_band_ink(), ui_colors::ink_muted());
     let map_r =
         egui::Rect::from_min_size(egui::Pos2::new(100.0, 60.0), egui::vec2(400.0, 300.0));
     let (top_band, left_band) = grid_band_rects(map_r);

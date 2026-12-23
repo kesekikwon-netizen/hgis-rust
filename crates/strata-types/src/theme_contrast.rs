@@ -22,6 +22,12 @@ impl ThemeTokens {
         Self::compute_wcag_contrast_ratio(first, second)
     }
 
+    /// True when `surface` has WCAG relative luminance below 0.5 (Dark Ash-Gold or Gray Studio).
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        Self::relative_luminance(self.surface) < 0.5
+    }
+
     /// C++ `KaThemeManager::computeWcagContrastRatio` — sRGB 감마 해제 상대 휘도 기반 WCAG 2.1 명암비(1.0~21.0) 산출
     #[must_use]
     pub fn compute_wcag_contrast_ratio(fg: [u8; 4], bg: [u8; 4]) -> f64 {

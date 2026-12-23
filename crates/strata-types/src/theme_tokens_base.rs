@@ -88,8 +88,67 @@ pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
     [r, g, b, 0xFF]
 }
 
-/// Single locked Ash-Gold theme palette (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2).
+/// Application-wide visual theme selector (Dark Ash-Gold default + White Studio + Gray Studio).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[repr(u8)]
+pub enum AppThemeKind {
+    #[default]
+    Dark = 0,
+    White = 1,
+    Gray = 2,
+}
+
+impl AppThemeKind {
+    pub const ALL: [Self; 3] = [Self::Dark, Self::White, Self::Gray];
+
+    #[must_use]
+    pub const fn label_ko(self) -> &'static str {
+        match self {
+            Self::Dark => "다크 (기본)",
+            Self::White => "화이트",
+            Self::Gray => "회색",
+        }
+    }
+
+    #[must_use]
+    pub const fn tooltip_ko(self) -> &'static str {
+        match self {
+            Self::Dark => "기본 잿빛·황금 어두운 작업 화면입니다.",
+            Self::White => "밝은 흰색 바탕의 깔끔한 전문가 작업 화면입니다.",
+            Self::Gray => "눈이 편안한 중간 회색 스튜디오 작업 화면입니다.",
+        }
+    }
+
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::White => "white",
+            Self::Gray => "gray",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "white" | "light" => Self::White,
+            "gray" | "grey" => Self::Gray,
+            _ => Self::Dark,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_dark(self) -> bool {
+        !matches!(self, Self::White)
+    }
+}
+
+/// Default Ash-Gold dark theme palette (`Strata_잿빛_황금_단일테마_전환_계획서.md` §2).
 pub const STRATA_ASH_GOLD: ThemeTokens = ThemeTokens::ash_gold();
+/// Professional White Studio theme palette.
+pub const STRATA_WHITE_STUDIO: ThemeTokens = ThemeTokens::white_studio();
+/// Professional Neutral Gray Studio theme palette.
+pub const STRATA_GRAY_STUDIO: ThemeTokens = ThemeTokens::gray_studio();
 
 impl Default for ThemeTokens {
     fn default() -> Self {

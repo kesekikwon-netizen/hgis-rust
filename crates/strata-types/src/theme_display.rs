@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::theme_tokens_base::ColorTheme;
+use crate::theme_tokens_base::{AppThemeKind, ColorTheme};
 
 /// App UI sound volume setting (`docs/EVOLUTION.md` E-12, order SND1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -37,6 +37,7 @@ pub struct DisplayOptions {
     pub paper_look: bool,
     pub color_theme: ColorTheme,
     pub sound_level: SoundLevel,
+    pub app_theme: AppThemeKind,
 }
 
 impl Default for DisplayOptions {
@@ -48,6 +49,7 @@ impl Default for DisplayOptions {
             paper_look: true,
             color_theme: ColorTheme::Default,
             sound_level: SoundLevel::Quiet,
+            app_theme: AppThemeKind::Dark,
         }
     }
 }

@@ -112,6 +112,7 @@ fn fetch_piece(range: &Range, key: &str, download: Download<'_>) -> Piece {
             Ok(body) => body,
             Err(TransferFailure::Cancelled) => return piece(Outcome::Cancelled, ""),
             Err(TransferFailure::Timeout) => return piece(Outcome::Slow, TOO_SLOW),
+            Err(TransferFailure::ServiceUnavailable) => return piece(Outcome::Fatal, crate::transfer::SERVICE_UNAVAILABLE),
             Err(TransferFailure::Network) => return piece(Outcome::Transient, NOT_REACHED),
         };
         // VWorld answers 200 with an XML error (`:131-143`). What it says is not shown: it may name the key.

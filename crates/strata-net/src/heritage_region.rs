@@ -113,7 +113,7 @@ fn parse_polygon_rings(value: &serde_json::Value) -> Vec<Vec<[f64; 2]>> {
         .collect()
 }
 
-fn parse_geojson_polygons(geom: &serde_json::Value) -> Vec<Vec<Vec<[f64; 2]>>> {
+pub(crate) fn parse_geojson_polygons(geom: &serde_json::Value) -> Vec<Vec<Vec<[f64; 2]>>> {
     let coords = &geom["coordinates"];
     match geom["type"].as_str() {
         Some("Polygon") => {

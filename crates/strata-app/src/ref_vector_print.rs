@@ -31,9 +31,9 @@ impl PictureSet {
         }
     }
 
-    /// Whether a picture of this side is still being made.
+    /// Whether a picture of this side is still being made or waiting to upload.
     pub(crate) fn still_drawing(&self) -> bool {
-        self.layers.iter().any(|(_, slots)| slots.iter().any(|s| s.drawing.is_some()))
+        self.layers.iter().any(|(_, slots)| slots.iter().any(SlotCache::is_pending))
     }
 }
 

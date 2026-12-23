@@ -1,16 +1,14 @@
-//! The running side of a reference-map button: the press is checked, the map is fetched in a thread, the
-//! bottom gauge follows it, and the legend row appears when the file is there
-//! (`target/cpp-ref/src/app/MainWindowOverlay.cpp:221-236`, `:405-472`, `:529-680`).
+//! The running side of a reference-map button (`MainWindowOverlay.cpp:221-236, 405-472, 529-680`).
 
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use strata_engine::Scope;
-use strata_refmap::transfer::{Prepared, Request, Stopped, TransferFailure, Why};
+use strata_refmap::transfer::{Request, Stopped, TransferFailure};
 use strata_types::crs::CrsCode;
 
-use super::{kept_map, survey_scope, write_scope_note, Prepare, RefMapKind, BUSY, NO_VWORLD_KEY};
+use super::{kept_map, survey_scope, Prepare, RefMapKind, BUSY, NO_VWORLD_KEY, SOIL};
 use crate::app_state::user_error::FieldError;
 use crate::app_state::{MainTab, StrataAppState};
 use crate::dialogs_account::PendingPortalRetry;
@@ -18,26 +16,39 @@ use crate::dialogs_modal::ActiveModalDialog;
 use crate::download_jobs::{DownloadJobHandle, DownloadJobId, DownloadJobState, StopCode};
 use crate::ref_vector::data::LoadSpec;
 
+#[path = "ref_map_run_soil.rs"]
+pub(crate) mod soil;
+#[path = "ref_map_run_worker.rs"]
+mod worker;
+
+use soil::{kept_soil_map, DoneOutcome, LocalSoilImportDone};
+use worker::{finish_running_outcome, run_wanted_work};
+
 /// Sends one request to a map service; the second argument says whether the request is to be given up.
-type Fetch = Arc<dyn Fn(&Request, &dyn Fn() -> bool) -> Result<Vec<u8>, TransferFailure> + Send + Sync>;
+pub(super) type FetchFn = dyn Fn(&Request, &dyn Fn() -> bool) -> Result<Vec<u8>, TransferFailure> + Send + Sync;
+type Fetch = Arc<FetchFn>;
 /// Runs work off the UI thread.
 type Runner = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
 /// A press that passed its checks and waits for the next frame.
-struct Wanted {
-    kind: &'static RefMapKind,
-    scope: Scope,
-    requested: PathBuf,
+pub(super) struct Wanted {
+    pub(super) kind: &'static RefMapKind,
+    pub(super) scope: Scope,
+    pub(super) survey_folder: PathBuf,
+    pub(super) requested: PathBuf,
+    /// Snapshot of `soil_library_dir` at press time (SOIL only).
+    pub(super) soil_library_dir: Option<PathBuf>,
+    pub(super) is_online: bool,
     /// The user's VWorld key for a kind that asks for it, else empty. It lives in this press only and
     /// goes nowhere but into the request addresses.
-    key: String,
+    pub(super) key: String,
 }
 
 struct Running {
     kind: &'static RefMapKind,
     id: DownloadJobId,
     job: DownloadJobHandle,
-    result: Receiver<Result<Prepared, Stopped>>,
+    result: Receiver<Result<DoneOutcome, Stopped>>,
 }
 
 /// The reference-map fetches of the app: at most one runs.
@@ -46,6 +57,10 @@ pub(crate) struct RefMapJobs {
     /// A press that cannot start, for the gauge: its job title, code and words.
     refused: Option<(&'static str, StopCode, &'static str)>,
     running: Option<Running>,
+    /// User-configured shared local NAAS 분포지형 SHP/GPKG archive folder (`strata-rust.ini`).
+    pub(crate) soil_library_dir: Option<PathBuf>,
+    /// Background single-file manual soil import (`토양도 파일 불러오기(SHP·GPKG)`).
+    pub(crate) local_soil_import: Option<Receiver<LocalSoilImportDone>>,
     fetch: Fetch,
     runner: Runner,
     online: fn() -> bool,
@@ -58,11 +73,12 @@ impl Default for RefMapJobs {
         let fetch: Fetch = Arc::new(|request, give_up| {
             strata_net::reference_http::reference_get_from(&request.url, request.user_agent, request.referer, request.idle_secs, request.total_secs, give_up).map_err(|failure| match failure {
                 strata_net::reference_http::ReferenceFailure::Timeout => TransferFailure::Timeout,
+                strata_net::reference_http::ReferenceFailure::ServiceUnavailable => TransferFailure::ServiceUnavailable,
                 strata_net::reference_http::ReferenceFailure::Network => TransferFailure::Network,
                 strata_net::reference_http::ReferenceFailure::GivenUp => TransferFailure::Cancelled,
             })
         });
-        Self { wanted: None, refused: None, running: None, fetch, runner: Arc::new(|work| drop(std::thread::spawn(work))), online: strata_net::network::is_allowed, vworld_key: strata_secrets::vworld::VworldSettings::load_api_key }
+        Self { wanted: None, refused: None, running: None, soil_library_dir: None, local_soil_import: None, fetch, runner: Arc::new(|work| drop(std::thread::spawn(work))), online: strata_net::network::is_allowed, vworld_key: strata_secrets::vworld::VworldSettings::load_api_key }
     }
 }
 
@@ -75,7 +91,7 @@ impl std::fmt::Debug for RefMapJobs {
 /// A copy of the app state carries no fetch.
 impl Clone for RefMapJobs {
     fn clone(&self) -> Self {
-        Self { wanted: None, refused: None, running: None, fetch: Arc::clone(&self.fetch), runner: Arc::clone(&self.runner), online: self.online, vworld_key: self.vworld_key }
+        Self { wanted: None, refused: None, running: None, soil_library_dir: self.soil_library_dir.clone(), local_soil_import: None, fetch: Arc::clone(&self.fetch), runner: Arc::clone(&self.runner), online: self.online, vworld_key: self.vworld_key }
     }
 }
 
@@ -109,19 +125,6 @@ impl RefMapJobs {
     }
 }
 
-/// The gauge code of each kind of stop (docs/RUST_PLAN.md 2.8: one fixed code for each reason).
-fn stop_code(why: Why) -> StopCode {
-    match why {
-        Why::Storage => StopCode::Dir2,
-        Why::TooWide => StopCode::Area2,
-        Why::NoData => StopCode::None1,
-        Why::Service => StopCode::Site1,
-        Why::NoKey => StopCode::Key1,
-        Why::KeyRefused => StopCode::Key2,
-        Why::Data => StopCode::Data1,
-    }
-}
-
 impl StrataAppState {
     pub(crate) fn load_spec(&self, kind: &RefMapKind, file: PathBuf) -> LoadSpec {
         LoadSpec { file, table: kind.table.to_owned(), work_epsg: CrsCode::from(self.work_crs).epsg_number(), look: kind.look.clone(), label: kind.label }
@@ -144,7 +147,18 @@ impl StrataAppState {
         self.start_reference_map_fetch(kind);
     }
 
-    pub(super) fn start_reference_map_fetch(&mut self, kind: &'static RefMapKind) {
+    /// Right-click 「분포지형 내려받기 — 현재 화면 범위」 (`MainWindowOverlay.cpp:442`): forces a fresh
+    /// resolve bypassing existing-layer toggle and Tier 0 cache while preserving the current layer on failure.
+    pub(crate) fn force_refresh_reference_map(&mut self, kind: &'static RefMapKind) {
+        self.active_tab = MainTab::Map;
+        self.start_reference_map_fetch_with_mode(kind, true);
+    }
+
+    pub(crate) fn start_reference_map_fetch(&mut self, kind: &'static RefMapKind) {
+        self.start_reference_map_fetch_with_mode(kind, false);
+    }
+
+    fn start_reference_map_fetch_with_mode(&mut self, kind: &'static RefMapKind, force_refresh: bool) {
         if self.ref_maps.is_busy() {
             self.show_status_message(BUSY);
             return;
@@ -164,10 +178,18 @@ impl StrataAppState {
         let Ok((shape, scope)) = stored else {
             return self.show_status_message(super::AREA_CRS_UNKNOWN);
         };
-        if let Some(file) = kept_map(&folder, kind, &shape) {
-            self.show_reference_vector_layer(kind.key, kind.title, self.load_spec(kind, file));
-            self.show_status_message(kind.kept);
-            return;
+        let is_soil = kind.key == SOIL.key;
+        if !force_refresh {
+            let kept = if is_soil {
+                kept_soil_map(&folder, kind, &shape, self.ref_maps.soil_library_dir.as_deref())
+            } else {
+                kept_map(&folder, kind, &shape)
+            };
+            if let Some(file) = kept {
+                self.show_reference_vector_layer(kind.key, kind.title, self.load_spec(kind, file));
+                self.show_status_message(kind.kept);
+                return;
+            }
         }
         // A kind that asks for the user's key is not started without one (`MainWindowOverlay.cpp:563-567`).
         let key = match kind.prepare {
@@ -181,14 +203,19 @@ impl StrataAppState {
             self.ref_maps.refused = Some((kind.job_title, StopCode::Key1, NO_VWORLD_KEY));
             return;
         }
-        if !(self.ref_maps.online)() {
-            // What the user cannot mend on the map also goes to the gauge, with its code.
+        let is_online = (self.ref_maps.online)();
+        // Never touch soil_library_dir on UI thread (UNC/disconnected drive); check only `is_some()` + local survey folder.
+        let soil_has_local = is_soil
+            && (self.ref_maps.soil_library_dir.is_some() || strata_refmap::soil_local::has_legacy_cpp_gpkg(&folder));
+        if !is_online && !soil_has_local {
             self.show_status_message(kind.offline);
             self.ref_maps.refused = Some((kind.job_title, StopCode::Site1, kind.offline));
             return;
         }
         self.show_status_message(kind.fetching);
-        self.ref_maps.wanted = Some(Wanted { kind, scope, requested: folder.join(kind.file_name), key });
+        let requested = folder.join(kind.file_name);
+        let soil_library_dir = is_soil.then(|| self.ref_maps.soil_library_dir.clone()).flatten();
+        self.ref_maps.wanted = Some(Wanted { kind, scope, survey_folder: folder, requested, soil_library_dir, is_online, key });
     }
 
     /// Drops in-flight fetches on survey switch (`MainWindowOverlay.cpp:614`, `:633`, `:656`).
@@ -205,31 +232,28 @@ impl StrataAppState {
 
     /// Every frame: starts a wanted fetch, and takes the result of a running one.
     pub(crate) fn drive_reference_maps(&mut self, ctx: &eframe::egui::Context, now: f64) {
+        if let Some(rx) = self.ref_maps.local_soil_import.as_ref() {
+            match rx.try_recv() {
+                Ok(done) => {
+                    self.ref_maps.local_soil_import = None;
+                    let _ = self.apply_local_soil_import(done);
+                }
+                Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(80)),
+                Err(TryRecvError::Disconnected) => self.ref_maps.local_soil_import = None,
+            }
+        }
         if let Some((title, code, reason)) = self.ref_maps.refused.take() {
             drop(self.download_jobs.add_job(title, DownloadJobState::Stopped { code, reason: reason.to_owned() }, now));
         }
-        if let Some(Wanted { kind, scope, requested, key }) = self.ref_maps.wanted.take() {
+        if let Some(wanted) = self.ref_maps.wanted.take() {
+            let kind = wanted.kind;
             let first = DownloadJobState::Running { fraction: None, stage: Some(kind.fetching.to_owned()) };
             let (id, job) = self.download_jobs.add_job(kind.job_title, first, now);
             let (send, result) = channel();
             let (fetch, worker_job, wake) = (Arc::clone(&self.ref_maps.fetch), job.clone(), ctx.clone());
             (self.ref_maps.runner)(Box::new(move || {
                 let stop = || worker_job.is_cancelled();
-                let download = |request: &Request| fetch(request, &stop);
-                let prepared = match kind.prepare {
-                    Prepare::Open(run) => run(&scope, &requested, &download, &stop),
-                    Prepare::VworldKey(run) => run(&scope, &requested, &key, &download, &stop),
-                };
-                let outcome = prepared.and_then(|prepared| {
-                    // The note says for which area the map was fetched and whether it is whole. A map without
-                    // it would never be used again, so it is not left in the survey folder.
-                    let noted = scope.polygons().ok().and_then(|shape| write_scope_note(&prepared.folder, kind.radius_m, &shape, prepared.warnings.is_empty()).ok());
-                    if noted.is_none() {
-                        let _ = std::fs::remove_dir_all(&prepared.folder);
-                    }
-                    noted.map(|()| prepared).ok_or_else(|| Stopped::Failed(Why::Storage, strata_refmap::transfer::NOT_SAVED.to_owned()))
-                });
-                let _ = send.send(outcome);
+                let _ = send.send(run_wanted_work(wanted, fetch.as_ref(), &stop));
                 wake.request_repaint();
             }));
             self.ref_maps.running = Some(Running { kind, id, job, result });
@@ -248,33 +272,8 @@ impl StrataAppState {
                 return;
             }
         };
-        let Some(Running { kind, job, .. }) = self.ref_maps.running.take() else {
-            return;
-        };
-        if self.snap.is_some() {
-            eprintln!("[SNAP] {} {:?}", kind.job_title, outcome.as_ref().map(|p| (p.rows, &p.warnings, p.gpkg.display().to_string())));
-        }
-        match outcome {
-            Ok(prepared) => {
-                self.show_reference_vector_layer(kind.key, kind.title, self.load_spec(kind, prepared.gpkg));
-                job.report_done(kind.added);
-                // What the C++ shows in a notice 「… 확인 사항」 (`MainWindowOverlay.cpp:674`) goes to the status line.
-                self.show_status_message(if prepared.warnings.is_empty() { kind.added.to_owned() } else { prepared.warnings.join(" ") });
-            }
-            Err(Stopped::Cancelled(_)) => {
-                job.report_cancelled();
-                self.show_status_message(kind.cancelled);
-            }
-            Err(Stopped::Failed(why, reason)) => {
-                let auth = matches!(why, Why::NoKey | Why::KeyRefused);
-                if auth {
-                    self.accounts.pending_portal_retry = Some(PendingPortalRetry::RefMapKey(kind.key));
-                    self.modals.active = Some(ActiveModalDialog::AccountSettings);
-                }
-                let how = if auth { "더보기 → API 키·계정 설정에서 VWorld 키를 확인한 뒤 다시 시도하세요." } else { "인터넷 연결과 조사 범위를 확인한 뒤 다시 시도하세요." };
-                self.warn_field(FieldError::warn(kind.job_title, &format!("{}를 받지 못했습니다.", kind.job_title), &reason, how));
-                job.report_stopped(stop_code(why), reason);
-            }
+        if let Some(Running { kind, job, .. }) = self.ref_maps.running.take() {
+            finish_running_outcome(self, kind, job, outcome);
         }
     }
 }
@@ -284,7 +283,7 @@ impl RefMapJobs {
     /// Answers come from `fetch`, the network counts as on or off, and work runs inside the call that asks.
     pub(crate) fn for_test(fetch: Fetch, online: fn() -> bool) -> Self {
         // No stored key is read in a test.
-        Self { wanted: None, refused: None, running: None, fetch, runner: Arc::new(|work| work()), online, vworld_key: String::new }
+        Self { wanted: None, refused: None, running: None, soil_library_dir: None, local_soil_import: None, fetch, runner: Arc::new(|work| work()), online, vworld_key: String::new }
     }
 
     /// The key a kind that asks for one gets.

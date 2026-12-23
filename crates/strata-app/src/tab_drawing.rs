@@ -11,6 +11,8 @@ pub struct DrawingTabState {
     pub decoration_size_percent: u32,
     /// KaDrawingStudio.cpp:822-838 m_adjustBar — 지도 조정 모드
     pub map_adjust_active: bool,
+    /// True only during active pointer drag inside 「지도 조정」 (never stalls idle mode).
+    pub(crate) map_adjust_dragging: bool,
     /// KaDrawingCoordCallout.cpp — 용지 위 좌표점 콜아웃
     pub coord_callout_mode: bool,
     pub coord_callouts: Vec<CoordCallout>,
@@ -25,9 +27,31 @@ pub struct DrawingTabState {
     pub item_offsets_mm: std::collections::BTreeMap<SheetItem, [f32; 2]>,
     /// Manual legend dimensions in paper mm (target/cpp-ref/src/app/KaDrawingStudio.cpp:3370-3407).
     pub(crate) legend_size_mm: Option<[f32; 2]>,
+    /// Last painted legend box size in paper mm (used as display seed for W/H controls before resize).
+    pub(crate) last_legend_size_mm: Option<[f32; 2]>,
+    /// Interactive Drawing Studio viewport zoom (1.0 = fit to desk; range 0.05..=40.0).
+    pub sheet_view_zoom: f32,
+    /// Interactive Drawing Studio viewport pan in logical screen points (unclamped).
+    pub sheet_view_pan_px: [f32; 2],
+    /// True while middle mouse button is actively panning the Drawing Studio desk.
+    pub(crate) sheet_middle_panning: bool,
+    /// True while Legend body or resize handle is actively being dragged on the canvas.
+    pub(crate) canvas_legend_drag_active: bool,
+    /// True while right-panel `범례 창 (mm)` DragValue is actively being dragged.
+    pub(crate) panel_legend_drag_active: bool,
+    /// Occurrence-indexed IDs of legend rows individually hidden by the user (auto-reflows remaining rows).
+    pub hidden_legend_rows: std::collections::BTreeSet<String>,
+    /// Screen rects of visible legend rows from the last interactive paint (for hover `×` click-delete).
+    pub(crate) legend_row_rects: Vec<(String, eframe::egui::Rect)>,
+    /// Paper-mm legend row rects relative to `leg_r.min` (zoom/pan-invariant hit-test).
+    pub(crate) legend_row_rects_mm: Vec<(String, strata_layout::sheet_composer::SheetRectMm)>,
+    /// Full `(row_id, display_label)` list of visible rows from the last paint (for right-panel item delete UI).
+    pub(crate) last_legend_all_rows: Vec<(String, String)>,
     /// The items as they were painted last: where the sheet places each (screen points) and how far it is
-    /// moved. For the mouse of the next frame.
+    /// moved. For overlays and tests.
     pub(crate) item_rects: Vec<(SheetItem, eframe::egui::Rect, eframe::egui::Vec2)>,
+    /// Base rects in paper millimetres (zoom/pan-invariant pre-paint hit projection).
+    pub(crate) item_base_mm: Vec<(SheetItem, strata_layout::sheet_composer::SheetRectMm)>,
     /// The scale box (KaDrawingStudio.cpp:1061-1082): a number typed and not applied yet, with the sheet's
     /// scale it was typed against.
     pub(crate) scale_entry: Option<(u32, u32)>,
@@ -106,6 +130,7 @@ pub struct StoredSheet {
     pub item_offsets_mm: std::collections::BTreeMap<SheetItem, [f32; 2]>,
     pub(crate) legend_size_mm: Option<[f32; 2]>,
     pub removed_items: std::collections::BTreeSet<SheetItem>,
+    pub hidden_legend_rows: std::collections::BTreeSet<String>,
     pub coord_callouts: Vec<CoordCallout>,
 }
 
@@ -119,6 +144,7 @@ impl Default for DrawingTabState {
             last_findings,
             decoration_size_percent: 100,
             map_adjust_active: false,
+            map_adjust_dragging: false,
             coord_callout_mode: false,
             coord_callouts: Vec::new(),
             undo: Default::default(),
@@ -126,7 +152,18 @@ impl Default for DrawingTabState {
             sheet_center: None,
             item_offsets_mm: std::collections::BTreeMap::new(),
             legend_size_mm: None,
+            last_legend_size_mm: None,
+            sheet_view_zoom: 1.0,
+            sheet_view_pan_px: [0.0, 0.0],
+            sheet_middle_panning: false,
+            canvas_legend_drag_active: false,
+            panel_legend_drag_active: false,
+            hidden_legend_rows: std::collections::BTreeSet::new(),
+            legend_row_rects: Vec::new(),
+            legend_row_rects_mm: Vec::new(),
+            last_legend_all_rows: Vec::new(),
             item_rects: Vec::new(),
+            item_base_mm: Vec::new(),
             scale_entry: None,
             selected_item: None,
             removed_items: std::collections::BTreeSet::new(),

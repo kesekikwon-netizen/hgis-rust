@@ -48,15 +48,25 @@ mod gui_ribbon_draw_snap;
 #[path = "gui_ribbon_menu_actions.rs"]
 mod gui_ribbon_menu_actions;
 #[path = "gui_ribbon_menus_a.rs"]
-mod gui_ribbon_menus_a;
+pub(crate) mod gui_ribbon_menus_a;
 #[path = "gui_ribbon_menus_b.rs"]
 mod gui_ribbon_menus_b;
+#[path = "region_map_paint.rs"]
+pub(crate) mod region_map_paint;
+#[path = "region_map_worker.rs"]
+mod region_map_worker;
 #[path = "gui_ribbon_region.rs"]
 mod gui_ribbon_region;
+#[path = "gui_ribbon_region_actions.rs"]
+mod gui_ribbon_region_actions;
 #[path = "gui_ribbon_region_b.rs"]
 mod gui_ribbon_region_b;
+#[path = "gui_ribbon_region_modals.rs"]
+mod gui_ribbon_region_modals;
 #[path = "gui_ribbon_search.rs"]
 mod gui_ribbon_search;
+#[path = "gui_ribbon_search_zoom.rs"]
+mod gui_ribbon_search_zoom;
 #[path = "gui_ribbon_snap_assist.rs"]
 mod gui_ribbon_snap_assist;
 #[path = "gui_ribbon_subtoolbar.rs"]
@@ -83,3 +93,6 @@ mod tests_overlay_toggles;
 #[cfg(test)]
 #[path = "gui_ribbon_ui_polish_tests.rs"]
 mod tests_ui_polish;
+#[cfg(test)]
+#[path = "region_map_tests.rs"]
+mod tests_region_map;

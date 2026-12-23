@@ -1,18 +1,14 @@
-//! Pre-triangulated local-origin polygon caches, world bounding boxes, and bounded label galley cache
+//! Pre-triangulated local-origin polygon caches and world bounding boxes
 //! for `gui_tab_map_survey.rs` (PERF-04).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use eframe::egui::{self, text::LayoutJob, Align, Color32, FontFamily, FontId, Galley, Pos2, Rect, Shape};
+use eframe::egui::{self, text::LayoutJob, Align, Color32, FontId, Galley, Pos2, Rect, Shape};
 use geo::TriangulateEarcut;
 use strata_canvas2d::viewport::ViewportTransform;
 
 use crate::gui_tab_map::w2s;
 use crate::survey_paint_layers::PaintPart;
-
-/// Maximum cached label galleys before clearing the frame-reused temp map.
-const MAX_GALLEY_CACHE: usize = 2048;
 
 /// Earcut triangulation built once at cache construction time in local `f64` coordinates
 /// relative to `origin` (`[min_x, min_y]` in work CRS) so EPSG:5186/5187 large coordinates
@@ -149,44 +145,10 @@ pub(crate) fn outer_box_of(mut f: impl FnMut(f64, f64) -> [f64; 2], r: [f64; 4])
     b
 }
 
-#[derive(Hash, PartialEq, Eq)]
-struct GalleyKey {
-    text: String,
-    size_bits: u32,
-    family: FontFamily,
-    ink: [u8; 4],
-    ppp_bits: u32,
-}
-
-type GalleyCache = Arc<Mutex<HashMap<GalleyKey, Arc<Galley>>>>;
-
-/// Reuses laid-out label `Arc<Galley>` across frames when text, font, colour, and DPI scale match.
+/// Lays out a centred survey label via `epaint 0.37.0`'s built-in per-viewport `GalleyCache`,
+/// which memoizes automatically and clears safely whenever `GlyphAtlas` resets on zoom.
 pub(crate) fn cached_label_galley(ctx: &egui::Context, text: &str, font: &FontId, ink: Color32) -> Arc<Galley> {
-    let key = GalleyKey {
-        text: text.to_owned(),
-        size_bits: font.size.to_bits(),
-        family: font.family.clone(),
-        ink: ink.to_array(),
-        ppp_bits: ctx.pixels_per_point().to_bits(),
-    };
-    let id = egui::Id::unique("ka_survey_label_galleys");
-    let cache = ctx.data_mut(|d| {
-        d.get_temp_mut_or_insert_with::<GalleyCache>(id, || Arc::new(Mutex::new(HashMap::new())))
-            .clone()
-    });
-    if let Ok(map) = cache.lock() {
-        if let Some(galley) = map.get(&key) {
-            return Arc::clone(galley);
-        }
-    }
     let mut job = LayoutJob::simple(text.to_owned(), font.clone(), ink, f32::INFINITY);
     job.halign = Align::Center;
-    let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
-    if let Ok(mut map) = cache.lock() {
-        if map.len() >= MAX_GALLEY_CACHE {
-            map.clear();
-        }
-        map.insert(key, Arc::clone(&galley));
-    }
-    galley
+    ctx.fonts_mut(|fonts| fonts.layout_job(job))
 }

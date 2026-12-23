@@ -25,3 +25,5 @@ mod w1_modal_ime_tests;
 mod w1_modal_ime_tests_b;
 #[path = "w1_export_status_crs_tests.rs"]
 mod w1_export_status_crs_tests;
+#[path = "flicker_opt_tests.rs"]
+mod flicker_opt_tests;

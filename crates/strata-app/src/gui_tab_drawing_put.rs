@@ -42,14 +42,27 @@ impl StrataAppState {
         }
     }
 
-    /// After a change of paper (`resetPaper`, KaDrawingStudio.cpp:456-560): 「지도 조정」 ends and the four items
-    /// of the bottom band go to the new paper's own places (`:511-521`); the legend and the title block keep
-    /// the way the user moved them, as their own places follow the paper.
+    /// After a change of paper: ends 「지도 조정」 and auto-fits every sheet item (bottom band, legend,
+    /// title block, manual legend dimensions, undo history, and north-arrow size) cleanly to the new paper.
     pub(crate) fn sheet_paper_changed(&mut self) {
         self.end_sheet_map_adjust();
-        for item in [SheetItem::NorthArrow, SheetItem::ScaleBar, SheetItem::ScaleText, SheetItem::CrsLabel] {
-            self.drawing.item_offsets_mm.remove(&item);
+        self.drawing.item_offsets_mm.clear();
+        self.drawing.legend_size_mm = None;
+        self.drawing.last_legend_size_mm = None;
+        self.drawing.selected_item = None;
+        self.drawing.item_rects.clear();
+        self.drawing.item_base_mm.clear();
+        self.drawing.legend_row_rects.clear();
+        self.drawing.legend_row_rects_mm.clear();
+        self.drawing.canvas_legend_drag_active = false;
+        self.drawing.panel_legend_drag_active = false;
+        self.drawing.undo = Default::default();
+        self.reset_sheet_view_transform();
+        let max_arrow = (self.drawing.sheet.height_mm * 0.14).clamp(12.0, 80.0);
+        if self.drawing.sheet.north_arrow_size_mm > max_arrow {
+            self.drawing.sheet.north_arrow_size_mm = max_arrow;
         }
+        self.drawing.map_cache_epoch = self.drawing.map_cache_epoch.wrapping_add(1);
     }
 
     /// The last coordinate point goes.

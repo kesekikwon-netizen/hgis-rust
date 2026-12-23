@@ -15,7 +15,10 @@ use strata_layout::sheet_composer::{SheetChromeRects, SheetRectMm};
 pub(crate) struct SheetFrame {
     pub sheet_rect: Rect,
     pub map_rect: Rect,
+    pub map_frame: SheetRectMm,
     pub px_per_mm: f32,
+    pub fit_px_per_mm: f32,
+    pub view_zoom: f32,
     pub px_per_meter: f64,
     pub scale_denom: f64,
     pub mc: Pos2,
@@ -26,6 +29,8 @@ pub(crate) struct SheetFrame {
     pub chrome: SheetChromeRects,
     pub ink: Color32,
     pub rect: Rect,
+    pub interact_rect: Rect,
+    pub interactive: bool,
     pub p: egui::Painter,
     pub sheet_p: egui::Painter,
     pub map_p: egui::Painter,
@@ -111,10 +116,81 @@ impl crate::app_state::StrataAppState {
     }
 }
 
+/// Quantizes interactive screen-preview font sizes so continuous Drawing wheel-zoom does not
+/// thrash `epaint`'s 16,384 px `GlyphAtlas` (which hashes exact `f32::to_bits()`).
+/// Never called for offscreen Print/PDF (`!f.interactive`) or Map tab (`zoom == 1.0`).
+pub(crate) fn quantize_screen_font_px(px: f32) -> f32 {
+    if !px.is_finite() || px <= 0.0 {
+        return 1.0;
+    }
+    let c = px.clamp(1.0, 96.0);
+    let step = if c < 18.0 {
+        0.5
+    } else if c < 48.0 {
+        1.0
+    } else {
+        2.0
+    };
+    (c / step).round() * step
+}
+
 impl SheetFrame {
     /// mm 좌표 → 화면 사각형(자유함수에 위임). 호출부는 이 메서드를 쓴다.
     pub(crate) fn mm_to_rect(&self, r: SheetRectMm) -> Rect {
         mm_to_rect(self.sheet_rect, self.px_per_mm, r)
+    }
+
+    /// Screen rect -> paper-mm rect relative to `self.sheet_rect.min` (zoom/pan-invariant).
+    pub(crate) fn rect_to_mm(&self, r: Rect) -> SheetRectMm {
+        let inv = 1.0 / f64::from(self.px_per_mm.max(1e-6));
+        SheetRectMm {
+            x_mm: f64::from(r.left() - self.sheet_rect.left()) * inv,
+            y_mm: f64::from(r.top() - self.sheet_rect.top()) * inv,
+            width_mm: f64::from(r.width()) * inv,
+            height_mm: f64::from(r.height()) * inv,
+        }
+    }
+
+    /// Pure `f64` world extent of the map frame in work CRS (exact, zero `f32` pan/zoom noise).
+    pub(crate) fn sheet_world_box_mm(&self) -> [f64; 4] {
+        crate::tab_drawing::DrawingTabState::sync_map_extent_to_frame(
+            [self.scx, self.scy],
+            self.scale_denom,
+            self.map_frame.width_mm,
+            self.map_frame.height_mm,
+            true,
+        )
+        .0
+    }
+
+    /// Pure `f64` work-CRS -> paper-mm affine transform (invariant under interactive sheet pan/zoom).
+    pub(crate) fn to_paper_mm(&self) -> strata_layout::badge_rings::ToPaper {
+        let per_metre = 1000.0 / self.scale_denom.max(1.0);
+        let mc_x = self.map_frame.x_mm + self.map_frame.width_mm * 0.5;
+        let mc_y = self.map_frame.y_mm + self.map_frame.height_mm * 0.5;
+        strata_layout::badge_rings::ToPaper {
+            scale: [per_metre, -per_metre],
+            shift: [mc_x - self.scx * per_metre, mc_y + self.scy * per_metre],
+        }
+    }
+
+    /// Pure `f64` paper-mm bounds `[x0, y0, x1, y1]` of the map frame.
+    pub(crate) fn map_frame_bounds_mm(&self) -> [f64; 4] {
+        [
+            self.map_frame.x_mm,
+            self.map_frame.y_mm,
+            self.map_frame.right(),
+            self.map_frame.bottom(),
+        ]
+    }
+
+    /// Screen font size quantized for interactive preview, exact for offscreen Print/PDF.
+    pub(crate) fn font_px(&self, raw_px: f32) -> f32 {
+        if self.interactive {
+            quantize_screen_font_px(raw_px)
+        } else {
+            raw_px
+        }
     }
 
     /// 월드 좌표 → 용지 위 화면 좌표.

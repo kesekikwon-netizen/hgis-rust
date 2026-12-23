@@ -3,8 +3,8 @@
 use super::*;
 
 /// The columns of a legend: as many as fit with a column of 32 mm at 9 pt (wider with larger letters,
-/// counted as 5 pt at least), 1.5 mm between columns and 1 mm of margin on both sides; never more than
-/// there are rows, and one at least.
+/// counted as 4 pt at least per `LEGEND_FONT_MIN_PT`), 1.5 mm between columns and 1 mm of margin on both sides;
+/// never more than there are rows, and one at least.
 #[test]
 fn a_wide_legend_flows_into_columns() {
     assert_eq!(legend_columns(60.0, 10.0, 40), 1);
@@ -14,8 +14,8 @@ fn a_wide_legend_flows_into_columns() {
     assert_eq!(legend_columns(200.0, 10.0, 2), 2, "never more columns than rows");
     assert_eq!(legend_columns(200.0, 10.0, 0), 1);
     assert_eq!(legend_columns(10.0, 10.0, 40), 1);
-    assert_eq!(legend_columns(100.0, 3.0, 40), 5, "letters count as 5 pt at least");
-    assert_eq!(legend_columns(100.0, 3.0, 40), legend_columns(100.0, 5.0, 40));
+    assert_eq!(legend_columns(100.0, 3.0, 40), 6, "letters count as 4 pt at least");
+    assert_eq!(legend_columns(100.0, 3.0, 40), legend_columns(100.0, 4.0, 40));
 }
 
 /// The rows fill a column before the next begins.

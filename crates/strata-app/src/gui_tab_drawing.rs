@@ -21,11 +21,13 @@ mod gui_tab_drawing_coords;
 #[path = "gui_tab_drawing_decoration.rs"]
 pub(crate) mod gui_tab_drawing_decoration;
 #[path = "gui_tab_drawing_frame.rs"]
-mod gui_tab_drawing_frame;
+pub(crate) mod gui_tab_drawing_frame;
 #[path = "gui_tab_drawing_grid.rs"]
 mod gui_tab_drawing_grid;
 #[path = "gui_tab_drawing_items.rs"]
 mod gui_tab_drawing_items;
+#[path = "gui_tab_drawing_items_overlay.rs"]
+mod gui_tab_drawing_items_overlay;
 #[path = "gui_tab_drawing_legend.rs"]
 pub(crate) mod gui_tab_drawing_legend;
 #[path = "gui_tab_drawing_legend_flow.rs"]
@@ -46,6 +48,8 @@ mod gui_tab_drawing_refs;
 mod gui_tab_drawing_right;
 #[path = "gui_tab_drawing_right_b.rs"]
 mod gui_tab_drawing_right_b;
+#[path = "gui_tab_drawing_right_icons.rs"]
+mod gui_tab_drawing_right_icons;
 #[path = "gui_tab_drawing_scale.rs"]
 mod gui_tab_drawing_scale;
 #[path = "gui_tab_drawing_sheet.rs"]
@@ -100,3 +104,7 @@ mod tests;
 #[cfg(test)]
 #[path = "drawing_opacity_input_tests.rs"]
 mod drawing_opacity_input_tests;
+
+#[cfg(test)]
+#[path = "gui_tab_drawing_wave3_tests.rs"]
+mod wave3_tests;

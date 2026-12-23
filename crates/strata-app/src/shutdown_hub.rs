@@ -84,6 +84,7 @@ impl ShutdownHub {
         #[cfg(windows)] { app.heritage.browser_run = None; }
         app.heritage.download = None;
         app.drop_reference_map_fetches();
+        app.drop_dem_landform_job();
         app.drop_cadastral_run();
         crate::dialogs_modal::cancel_topo_import_modal_jobs(app);
         app.modals.geotiff_export.cancel.store(true, Ordering::Release);

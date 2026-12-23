@@ -145,6 +145,7 @@ fn region_search_modals_defer_escape_to_blocking_and_overlay_modals() {
         lat: 35.8562,
         bbox: None,
         pnu: String::new(),
+        ring_wgs84: Vec::new(),
     }];
     app.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
     let ctx = egui::Context::default();

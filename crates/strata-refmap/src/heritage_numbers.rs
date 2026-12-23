@@ -1,7 +1,8 @@
 //! The numbers of the heritage sites on a sheet (`target/cpp-ref/src/core/HeritageLayoutNumbers.cpp:194-217,
-//! 625-960`): only the sites within 500 m of the survey area that the map of the sheet shows get a number
-//! and a row of the legend; farther sites stay drawn in the colour of their kind. A kind counts 1, 2, 3 …
-//! through its layers in the order of the legend; in a layer the same name is one number.
+//! 625-960`, owner decision 2026-12-23): only the sites within 1 km (`1,000 m`) of the survey area that also
+//! intersect the visible map frame (`sheet_box`) get a number and a row of the legend; farther sites stay
+//! drawn in the colour of their kind. Without a drawn survey area, every site inside `sheet_box` is numbered.
+//! A kind counts 1, 2, 3 … through its layers in the order of the legend; in a layer the same name is one number.
 
 use std::collections::BTreeMap;
 
@@ -11,13 +12,20 @@ use strata_engine::{point_on_surface, polygons_area, PolygonRings, Scope, Transf
 #[path = "heritage_numbers_tests.rs"]
 mod tests;
 
-/// `kNumberedNearSurveyM` (`:196`).
-pub const NUMBERED_NEAR_M: f64 = 500.0;
+/// Radius around the drawn survey area within which heritage sites are numbered on a sheet and listed
+/// in its legend (owner decision 2026-12-23: 1 km).
+pub const NUMBERED_NEAR_M: f64 = 1_000.0;
 /// The name of a site without one (`HeritageStyle.cpp:140`).
 pub const UNNAMED: &str = "무명";
 
-/// A row of a heritage layer: its name (empty when it has none) and its shapes.
-pub type Site = (String, Vec<PolygonRings>);
+/// A row of a heritage layer: its name (empty when it has none) and its polygons or points
+/// (`HeritageLayoutNumbers.cpp:809-816`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Site {
+    pub name: String,
+    pub polygons: Vec<PolygonRings>,
+    pub points: Vec<[f64; 2]>,
+}
 
 /// A heritage layer as the sheet draws it: its kind, the CRS of its shapes, and its sites.
 #[derive(Debug, Clone, Copy)]
@@ -42,23 +50,28 @@ pub struct Numbered {
 }
 
 /// Where sites are numbered on a sheet whose map shows `sheet_box` (`[min x, min y, max x, max y]`, work
-/// CRS): the survey areas (WKT, work CRS) grown by 500 m, inside the map; without a survey area the whole
-/// map. `None`: the map shows nothing near the survey area.
+/// CRS): the survey areas (WKT, work CRS) grown by `NUMBERED_NEAR_M` (1 km), intersected with `sheet_box`;
+/// without a drawn survey area (`survey_areas.is_empty()`), the whole visible `sheet_box` (`:198-199`).
+/// Returns `Ok(None)` when `sheet_box` is invalid or does not intersect the 1 km survey neighbourhood.
 ///
 /// # Errors
 /// The shapes cannot be joined, grown or cut.
 pub fn numbered_area(survey_areas: &[String], sheet_box: [f64; 4]) -> Result<Option<Scope>, String> {
     let [min_x, min_y, max_x, max_y] = sheet_box;
+    if !min_x.is_finite() || !min_y.is_finite() || !max_x.is_finite() || !max_y.is_finite() || max_x <= min_x || max_y <= min_y {
+        return Ok(None);
+    }
     let sheet = vec![vec![[min_x, min_y], [max_x, min_y], [max_x, max_y], [min_x, max_y], [min_x, min_y]]];
     let wkt = |rings: &PolygonRings| {
-        let ring = |ring: &Vec<[f64; 2]>| format!("({})", ring.iter().map(|p| format!("{} {}", p[0], p[1])).collect::<Vec<_>>().join(", "));
+        let ring = |r: &Vec<[f64; 2]>| format!("({})", r.iter().map(|p| format!("{} {}", p[0], p[1])).collect::<Vec<_>>().join(", "));
         format!("POLYGON ({})", rings.iter().map(ring).collect::<Vec<_>>().join(", "))
     };
-    // Without a drawn survey area every site on the paper is numbered (`:198-199`).
-    let Some(near) = Scope::around(survey_areas, NUMBERED_NEAR_M).map_err(|e| e.0)? else {
+    if survey_areas.is_empty() {
         return Scope::of(&[wkt(&sheet)]).map_err(|e| e.0);
+    }
+    let Some(near) = Scope::around(survey_areas, NUMBERED_NEAR_M).map_err(|e| e.0)? else {
+        return Ok(None);
     };
-    // The paper of the map, cut to the neighbourhood of the survey (`:757-759`).
     let on_sheet: Vec<String> = near.cut_polygon(&sheet).map_err(|e| e.0)?.iter().map(wkt).collect();
     Scope::of(&on_sheet).map_err(|e| e.0)
 }
@@ -94,26 +107,40 @@ pub fn number_sites(layers: &[SheetLayer<'_>], area: &Scope, work_epsg: u32) -> 
         let test = near.test().map_err(|e| e.0)?;
         // In the order of the names, as the C++ map of strings keeps them (by UTF-16 units, `:765, 925`).
         let mut sites: BTreeMap<Vec<u16>, Found> = BTreeMap::new();
-        for (name, shapes) in layer.sites {
+        for site_row in layer.sites {
             let mut pieces = Vec::new();
-            for rings in shapes {
+            for rings in &site_row.polygons {
                 if test.touches_polygon(rings).map_err(|e| e.0)? {
                     pieces.extend(near.cut_polygon(rings).map_err(|e| e.0)?);
                 }
             }
+            let mut hit_point: Option<[f64; 2]> = None;
             if pieces.is_empty() {
-                continue;
-            }
-            let name = Some(name.trim()).filter(|name| !name.is_empty()).unwrap_or(UNNAMED);
-            let site = sites.entry(name.encode_utf16().collect()).or_insert_with(|| Found { name: name.to_owned(), weight: 0.0, at: None, pieces: Vec::new() });
-            // The number stands on the largest piece of a site of several (`:845-855`).
-            let weight = polygons_area(&pieces).map_err(|e| e.0)?.max(1.0);
-            if weight > site.weight {
-                if let Some(at) = point_on_surface(&pieces).map_err(|e| e.0)? {
-                    (site.weight, site.at) = (weight, Some(at));
+                for &pt in &site_row.points {
+                    if test.touches_point(pt).map_err(|e| e.0)? {
+                        hit_point = Some(pt);
+                        break;
+                    }
                 }
             }
-            site.pieces.extend(pieces);
+            if pieces.is_empty() && hit_point.is_none() {
+                continue;
+            }
+            let name = Some(site_row.name.trim()).filter(|name| !name.is_empty()).unwrap_or(UNNAMED);
+            let site = sites.entry(name.encode_utf16().collect()).or_insert_with(|| Found { name: name.to_owned(), weight: 0.0, at: None, pieces: Vec::new() });
+            if !pieces.is_empty() {
+                // The number stands on the largest piece of a site of several (`:845-855`).
+                let weight = polygons_area(&pieces).map_err(|e| e.0)?.max(1.0);
+                if weight > site.weight && let Some(at) = point_on_surface(&pieces).map_err(|e| e.0)? {
+                    (site.weight, site.at) = (weight, Some(at));
+                }
+                site.pieces.extend(pieces);
+            } else if let Some(pt) = hit_point {
+                // Point heritage feature (`HeritageLayoutNumbers.cpp:809-816`): weight 1.0 so any polygon wins.
+                if site.at.is_none() {
+                    (site.weight, site.at) = (1.0, Some(pt));
+                }
+            }
         }
         for site in sites.into_values() {
             let Some(at) = site.at else {
@@ -146,9 +173,12 @@ pub fn read_sites(copy: &std::path::Path) -> Result<(u32, Vec<Site>), String> {
     let mut sites = Vec::new();
     let facts = read_table(copy, crate::heritage::TABLE, &[crate::heritage::NAME_COLUMN], &mut |row| {
         let name = if let Some(Cell::Text(name)) = row.cells.into_iter().next() { name } else { String::new() };
-        // A line has no ground for a number to stand on.
-        let shapes = if let Shapes::Polygons(polygons) = row.shapes { polygons } else { Vec::new() };
-        sites.push((name, shapes));
+        let (polygons, points) = match row.shapes {
+            Shapes::Polygons(polygons) => (polygons, Vec::new()),
+            Shapes::Points(points) => (Vec::new(), points),
+            Shapes::Lines(_) => (Vec::new(), Vec::new()),
+        };
+        sites.push(Site { name, polygons, points });
         true
     })
     .map_err(|e| e.0)?;

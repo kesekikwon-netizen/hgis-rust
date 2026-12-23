@@ -23,7 +23,7 @@ pub enum TileKind {
 }
 
 /// How a tile source cuts the ground into levels, columns and rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TileGrid {
     /// The XYZ scheme: the EPSG:3857 world square, 2^z by 2^z tiles.
     WebMercator,

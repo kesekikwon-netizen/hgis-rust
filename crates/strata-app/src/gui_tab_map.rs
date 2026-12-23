@@ -36,6 +36,8 @@ mod gui_tab_map_measure;
 mod gui_tab_map_opacity;
 #[path = "gui_tab_map_overlay.rs"]
 mod gui_tab_map_overlay;
+#[path = "gui_tab_map_search_highlight.rs"]
+mod gui_tab_map_search_highlight;
 #[path = "gui_tab_map_survey.rs"]
 mod gui_tab_map_survey;
 #[path = "survey_pattern.rs"]
@@ -62,6 +64,8 @@ pub use gui_tab_map_consts::*;
 pub use gui_tab_map_format::*;
 pub use gui_tab_map_geom::*;
 pub use gui_tab_map_grid::paint_projected_grid;
+#[cfg(test)]
+pub(crate) use gui_tab_map_grid::nice_label_stride;
 
 #[cfg(test)]
 #[path = "gui_tab_map_tests.rs"]

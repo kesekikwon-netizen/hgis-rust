@@ -55,6 +55,7 @@ pub(crate) enum RestDecision {
 #[derive(Default)]
 pub(crate) struct ViewRestState {
     last_ctx_pass: Option<(egui::Context, u64)>,
+    last_now: Option<Instant>,
     last_decision: Option<RestDecision>,
     last_view: Option<ViewSignature>,
     settled_since: Option<Instant>,
@@ -72,6 +73,7 @@ impl ViewRestState {
         if let Some((prev_ctx, prev_pass)) = &self.last_ctx_pass {
             if prev_ctx == ctx
                 && *prev_pass == pass_nr
+                && self.last_now == Some(now)
                 && self.last_view == Some(view)
                 && (self.last_decision == Some(RestDecision::Dragging)) == dragging
             {
@@ -98,6 +100,7 @@ impl ViewRestState {
             }
         };
         self.last_ctx_pass = Some((ctx.clone(), pass_nr));
+        self.last_now = Some(now);
         self.last_decision = Some(decision);
         decision
     }
@@ -119,7 +122,21 @@ struct PressDragLatch {
 /// while `has_moved_too_much_for_a_click` (`mod.rs:848,930-933,958-960`) is `pub(crate)`. Latching
 /// movement past `max_click_dist` per `(press_origin, press_start_time)` (`mod.rs:838-845,1085-1117,1157-1159,1201-1203`,
 /// `src/interaction.rs:137-141`, `src/util/id_type_map.rs:369,385`) ignores stationary holds of any length.
+/// Records whether the Drawing sheet is actively dragging (middle-mouse desk pan or active
+/// 「지도 조정」 drag) for the current pass so downstream rest detectors defer heavy re-renders
+/// even when the drag started outside `vis_map`, without leaking across frames or tabs.
+pub(crate) fn set_sheet_drag_in_progress(ctx: &egui::Context, dragging: bool) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ka_sheet_drag_in_progress"), (pass, dragging)));
+}
+
 pub(crate) fn is_map_drag_in_progress(ctx: &egui::Context, rect: egui::Rect) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    if ctx.data(|d| d.get_temp::<(u64, bool)>(egui::Id::unique("ka_sheet_drag_in_progress")))
+        == Some((pass, true))
+    {
+        return true;
+    }
     let latch_id = egui::Id::unique("ka_map_press_drag_latch");
     let max_click_dist = ctx.options(|o| o.input_options.max_click_dist);
     let prev = ctx.data(|d| d.get_temp::<Option<PressDragLatch>>(latch_id)).flatten();

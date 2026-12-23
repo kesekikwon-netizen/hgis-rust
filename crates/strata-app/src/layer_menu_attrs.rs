@@ -3,9 +3,10 @@
 //! validates the vector layer and feature count, opens `open_feature_record` directly for a single
 //! feature, or shows a selectable attribute table modal when the layer has multiple features.
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 
 use crate::app_state::StrataAppState;
+use crate::gui_theme_fonts::ui_colors;
 
 use super::ui_state::{with_ui_state, AttrPickerRow, AttrPickerState};
 
@@ -114,9 +115,9 @@ pub(crate) fn render_attr_picker(app: &mut StrataAppState, ctx: &egui::Context) 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let edit_btn = egui::Button::new(
-                RichText::new("속성 편집").color(Color32::WHITE),
+                RichText::new("속성 편집").strong().color(ui_colors::gold_ink()),
             )
-            .fill(Color32::from_rgb(181, 87, 58));
+            .fill(ui_colors::gold_solid());
             if ui.add(edit_btn).clicked() {
                 if let Some(row) = picker.rows.get(picker.selected_idx) {
                     open_fid = Some(row.fid);

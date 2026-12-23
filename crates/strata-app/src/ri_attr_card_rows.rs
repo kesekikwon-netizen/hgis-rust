@@ -11,22 +11,17 @@ use crate::feature_record::placeholder_for;
 use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::KA_BUILTIN_PERIODS;
 
-pub(crate) const MUTED: Color32 = ui_colors::ink_muted();
-pub(crate) const INK: Color32 = ui_colors::ink();
-const RULE: Color32 = ui_colors::border();
-const EDGE: Color32 = ui_colors::border_strong();
-const WARN: Color32 = ui_colors::warn();
 const LABEL_W: f32 = 58.0;
 
 fn label(ui: &mut egui::Ui, text: &str) {
     ui.allocate_ui_with_layout(Vec2::new(LABEL_W, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_width(LABEL_W);
-        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(INK)).truncate().selectable(false)).on_hover_text(text);
+        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(ui_colors::ink())).truncate().selectable(false)).on_hover_text(text);
     });
 }
 
 fn frame(focused: bool) -> egui::Frame {
-    let stroke = if focused { ui_colors::active_window_stroke() } else { Stroke::new(1.0, EDGE) };
+    let stroke = if focused { ui_colors::active_window_stroke() } else { Stroke::new(1.0, ui_colors::border_strong()) };
     egui::Frame::NONE
         .stroke(stroke)
         .corner_radius(ui_colors::RADIUS_CARD)
@@ -115,7 +110,7 @@ impl StrataAppState {
         if let Some(note) = &v.note_number {
             ui.horizontal(|ui| {
                 ui.add_space(LABEL_W);
-                ui.add(egui::Label::new(RichText::new(note).size(11.5).color(WARN)).wrap());
+                ui.add(egui::Label::new(RichText::new(note).size(11.5).color(ui_colors::warn())).wrap());
             });
         }
     }
@@ -148,33 +143,33 @@ pub(crate) fn ledger(ui: &mut egui::Ui, v: &CardView) {
     }
     let head = ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new("자동 계산").size(11.0).color(MUTED)).on_hover_text("도형에서 바로 잰 값이라 고칠 수 없습니다");
+            ui.label(RichText::new("자동 계산").size(11.0).color(ui_colors::ink_muted())).on_hover_text("도형에서 바로 잰 값이라 고칠 수 없습니다");
         });
     });
     let y = head.response.rect.bottom() + 2.0;
-    ui.painter().line_segment([Pos2::new(head.response.rect.left(), y), Pos2::new(head.response.rect.right(), y)], Stroke::new(1.0, EDGE));
+    ui.painter().line_segment([Pos2::new(head.response.rect.left(), y), Pos2::new(head.response.rect.right(), y)], Stroke::new(1.0, ui_colors::border_strong()));
     ui.add_space(4.0);
     let rows: Vec<(&str, String)> = v.area.iter().map(|a| ("면적", a.clone())).chain(v.perimeter.iter().map(|(w, s)| (*w, s.clone()))).collect();
     for (word, value) in rows {
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
         let p = ui.painter_at(r);
-        p.text(Pos2::new(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, word, FontId::proportional(12.0), INK);
-        p.text(Pos2::new(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, value, FontId::new(16.0, FontFamily::Monospace), INK);
-        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, RULE));
+        p.text(Pos2::new(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, word, FontId::proportional(12.0), ui_colors::ink());
+        p.text(Pos2::new(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, value, FontId::new(16.0, FontFamily::Monospace), ui_colors::ink());
+        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, ui_colors::border()));
         ui.interact(r, egui::Id::unique(("ka_card_measure", word)), Sense::hover()).on_hover_text("자동 계산 — 도형에서 바로 잰 값이라 고칠 수 없습니다");
     }
 }
 
 /// 기준점 줄 — 측지 글, X (동)·Y (북)·Z 를 점선 끝에 고정폭으로(보기만).
 pub(crate) fn control_rows(ui: &mut egui::Ui, c: &ControlRows) {
-    ui.label(RichText::new(&c.meta).size(11.5).color(MUTED));
+    ui.label(RichText::new(&c.meta).size(11.5).color(ui_colors::ink_muted()));
     for (word, value) in [("X (동)", &c.x), ("Y (북)", &c.y), ("Z", &c.z)] {
         ui.horizontal(|ui| {
             label(ui, word);
             let value_w = 7.5 * value.chars().count() as f32 + 4.0;
             let (r, _) = ui.allocate_exact_size(Vec2::new((ui.available_width() - value_w - 6.0).max(8.0), 10.0), Sense::hover());
-            ui.painter().extend(egui::Shape::dotted_line(&[Pos2::new(r.left(), r.center().y), Pos2::new(r.right(), r.center().y)], MUTED, 3.0, 0.6));
-            ui.label(RichText::new(value).font(FontId::new(12.5, FontFamily::Monospace)).color(INK));
+            ui.painter().extend(egui::Shape::dotted_line(&[Pos2::new(r.left(), r.center().y), Pos2::new(r.right(), r.center().y)], ui_colors::ink_muted(), 3.0, 0.6));
+            ui.label(RichText::new(value).font(FontId::new(12.5, FontFamily::Monospace)).color(ui_colors::ink()));
         });
     }
 }
@@ -190,10 +185,10 @@ pub(crate) fn period_band(ui: &mut egui::Ui, period: &str) {
         for (i, (_, rgb)) in KA_BUILTIN_PERIODS.iter().enumerate() {
             match rgb {
                 Some((red, g, b)) => p.rect_filled(at(i), 0.0, Color32::from_rgb(*red, *g, *b)),
-                None => p.rect_stroke(at(i).shrink(0.5), 0.0, Stroke::new(1.0, EDGE), egui::StrokeKind::Middle),
+                None => p.rect_stroke(at(i).shrink(0.5), 0.0, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Middle),
             };
             if i > 0 {
-                p.line_segment([at(i).left_top(), at(i).left_bottom()], Stroke::new(1.0, RULE));
+                p.line_segment([at(i).left_top(), at(i).left_bottom()], Stroke::new(1.0, ui_colors::border()));
             }
         }
         let key = period_key(period);

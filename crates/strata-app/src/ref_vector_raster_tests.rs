@@ -10,7 +10,7 @@ const GREY: [u8; 4] = [128, 128, 128, 255];
 /// A layer of these shapes (world metres), each with its paint.
 fn layer(shapes: &[(Vec<Vec<[f64; 2]>>, PaintOf)], closed: bool) -> RefVectorData {
     let origin = [1000.0, 2000.0];
-    let mut data = RefVectorData { origin, bbox: [0.0; 4], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), closed, points: false, rows: shapes.len() as u64 };
+    let mut data = RefVectorData { origin, bbox: [0.0; 4], coords: Vec::new(), runs: Vec::new(), items: Vec::new(), paints: Vec::new(), categories: Vec::new(), closed, points: false, rows: shapes.len() as u64 };
     for (runs, paint) in shapes {
         let first_run = data.runs.len() as u32;
         let mut bbox = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
@@ -27,7 +27,7 @@ fn layer(shapes: &[(Vec<Vec<[f64; 2]>>, PaintOf)], closed: bool) -> RefVectorDat
             data.paints.push(*paint);
             data.paints.len() - 1
         });
-        data.items.push(Item { first_run, run_count: runs.len() as u32, bbox, paint: paint_index as u16 });
+        data.items.push(Item { first_run, run_count: runs.len() as u32, bbox, paint: paint_index as u16, category: crate::ref_vector::data::NO_CATEGORY });
     }
     data
 }

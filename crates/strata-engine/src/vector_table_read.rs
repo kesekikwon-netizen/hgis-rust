@@ -29,6 +29,23 @@ fn rings(polygon: &Geometry) -> Vec<Vec<[f64; 2]>> {
     (0..polygon.geometry_count()).map(|i| points(&polygon.get_geometry(i))).collect()
 }
 
+fn collect_ogr_polygons(g: &Geometry, out: &mut Vec<Vec<Vec<[f64; 2]>>>) {
+    match gdal::vector::geometry_type_flatten(g.geometry_type()) {
+        OGRwkbGeometryType::wkbPolygon => {
+            let r = rings(g);
+            if !r.is_empty() {
+                out.push(r);
+            }
+        }
+        OGRwkbGeometryType::wkbMultiPolygon | OGRwkbGeometryType::wkbGeometryCollection => {
+            for i in 0..g.geometry_count() {
+                collect_ogr_polygons(&g.get_geometry(i), out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The shapes of a row; a row without a shape has none.
 fn shapes(of: Option<&Geometry>, kind: ShapeKind) -> Result<Shapes, EngineError> {
     let flat = of.map(|g| gdal::vector::geometry_type_flatten(g.geometry_type()));
@@ -42,6 +59,11 @@ fn shapes(of: Option<&Geometry>, kind: ShapeKind) -> Result<Shapes, EngineError>
         (ShapeKind::Lines, Some(g), Some(OGRwkbGeometryType::wkbMultiLineString)) => Ok(Shapes::Lines((0..g.geometry_count()).map(|i| points(&g.get_geometry(i))).collect())),
         (ShapeKind::Polygons, Some(g), Some(OGRwkbGeometryType::wkbPolygon)) => Ok(Shapes::Polygons(vec![rings(g)])),
         (ShapeKind::Polygons, Some(g), Some(OGRwkbGeometryType::wkbMultiPolygon)) => Ok(Shapes::Polygons((0..g.geometry_count()).map(|i| rings(&g.get_geometry(i))).collect())),
+        (ShapeKind::Polygons, Some(g), Some(OGRwkbGeometryType::wkbGeometryCollection)) => {
+            let mut out = Vec::new();
+            collect_ogr_polygons(g, &mut out);
+            Ok(Shapes::Polygons(out))
+        }
         _ => Err(EngineError("a row holds another kind of shape than its table".to_owned())),
     }
 }
@@ -62,12 +84,29 @@ fn cell(value: Option<FieldValue>) -> Result<Cell, EngineError> {
 /// # Errors
 /// The file, the table or a named column is missing, or a row cannot be read.
 pub fn read_table(path: &Path, table: &str, columns: &[&str], each: &mut dyn FnMut(Row) -> bool) -> Result<TableFacts, EngineError> {
+    rows_of_table(path, table, columns, None, each)
+}
+
+/// As [`read_table`], but only rows whose shape bbox meets `rect` (`[min x, min y, max x, max y]` in the
+/// table's own CRS) are yielded via GDAL's spatial filter (using the GeoPackage R-tree index when present).
+/// The returned `TableFacts` reflect the unfiltered table.
+///
+/// # Errors
+/// As [`read_table`].
+pub fn read_table_within(path: &Path, table: &str, columns: &[&str], rect: [f64; 4], each: &mut dyn FnMut(Row) -> bool) -> Result<TableFacts, EngineError> {
+    rows_of_table(path, table, columns, Some(rect), each)
+}
+
+fn rows_of_table(path: &Path, table: &str, columns: &[&str], rect: Option<[f64; 4]>, each: &mut dyn FnMut(Row) -> bool) -> Result<TableFacts, EngineError> {
     let dataset = open(path, false)?;
     let mut layer = dataset.layer_by_name(table).map_err(|e| named(path, e))?;
     let (facts, known) = (facts_of(&layer)?, known_columns(&layer));
     let mut wanted = Vec::new();
     for name in columns {
         wanted.push(known.iter().find(|(_, known, _)| known == name).map(|(place, _, _)| *place).ok_or_else(|| named(path, format!("table {table} has no column {name}")))?);
+    }
+    if let Some([min_x, min_y, max_x, max_y]) = rect {
+        layer.set_spatial_filter_rect(min_x, min_y, max_x, max_y);
     }
     for feature in layer.features() {
         let cells = wanted.iter().map(|i| cell(feature.field(*i)?)).collect::<Result<Vec<_>, _>>()?;

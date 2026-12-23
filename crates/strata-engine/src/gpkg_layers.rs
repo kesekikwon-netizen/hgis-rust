@@ -40,6 +40,19 @@ fn shape_kind_of(ty: OGRwkbGeometryType::Type) -> Option<ShapeKind> {
 /// # Errors
 /// The file is missing, unreadable, or not a GeoPackage.
 pub fn list_gpkg_layers(path: &Path) -> Result<Vec<GpkgLayerInfo>, EngineError> {
+    list_layers_impl(path, true)
+}
+
+/// As [`list_gpkg_layers`], but reads only cached header extents (`try_get_extent`) so scanning large
+/// GeoPackages whose `gpkg_contents` bounds are NULL never triggers a full-table scan.
+///
+/// # Errors
+/// The file is missing, unreadable, or not a GeoPackage.
+pub fn list_gpkg_layers_fast(path: &Path) -> Result<Vec<GpkgLayerInfo>, EngineError> {
+    list_layers_impl(path, false)
+}
+
+fn list_layers_impl(path: &Path, force_extent: bool) -> Result<Vec<GpkgLayerInfo>, EngineError> {
     let dataset = open(path, false)?;
     let mut found = Vec::new();
     for layer in dataset.layers() {
@@ -48,9 +61,12 @@ pub fn list_gpkg_layers(path: &Path) -> Result<Vec<GpkgLayerInfo>, EngineError> 
         };
         let epsg = layer.spatial_ref().as_ref().and_then(crate::spatial_ref_epsg);
         let rows = layer.feature_count();
-        let extent = layer
-            .get_extent()
-            .ok()
+        let raw_extent = if force_extent {
+            layer.get_extent().ok()
+        } else {
+            layer.try_get_extent().ok().flatten()
+        };
+        let extent = raw_extent
             .map(|e| [e.MinX, e.MinY, e.MaxX, e.MaxY])
             .filter(|b| b.iter().all(|v| v.is_finite()) && b[2] >= b[0] && b[3] >= b[1]);
         found.push(GpkgLayerInfo {

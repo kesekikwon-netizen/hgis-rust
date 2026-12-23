@@ -11,6 +11,7 @@ use strata_types::crs::WorkCrs;
 impl StrataAppState {
     /// C++ `MainWindow.cpp` + `MainWindowChrome.cpp` + `KaStatusBar.cpp` 1:1 재현
     pub fn render_workspace_egui(&mut self, root_ui: &mut egui::Ui) -> egui::Rect {
+        ui_colors::set_active_theme(self.display_options.app_theme);
         let ctx = &root_ui.ctx().clone();
         let _perf_frame = crate::perf_recorder::begin_frame();
         self.poll_debug_remote_commands(ctx);
@@ -239,7 +240,7 @@ impl StrataAppState {
             .on_hover_text(submit_chip_tooltip("EPSG:5179"))
             .clicked()
         {
-            self.modals.active = Some(ActiveModalDialog::ExportSubmitPackage);
+            self.request_export_merged_survey_5179();
         }
     }
 
@@ -269,10 +270,10 @@ impl StrataAppState {
     }
 }
 
-/// KaStatusBar.cpp:203-205. `upload_crs` is the full auth id (setUploadCrs, line 140, EPSG:5179).
+/// Owner 2026-12-22: direct merged survey-area EPSG:5179 SHP export (no modal dialog).
 #[must_use]
 pub(crate) fn submit_chip_tooltip(upload_crs: &str) -> String {
-    format!("제출용 파일은 작업 좌표계와 상관없이 항상 {upload_crs}로 변환되어 나갑니다. 누르면 「검수·제출」을 엽니다.")
+    format!("현재 그린 조사구역을 하나로 자동 병합해 {upload_crs} SHP로 바로 내보냅니다.")
 }
 
 #[cfg(test)]
@@ -284,10 +285,10 @@ mod tests {
     use super::submit_chip_tooltip;
 
     #[test]
-    fn the_submit_chip_says_a_click_opens_the_audit() {
+    fn the_submit_chip_says_a_click_exports_merged_survey_5179() {
         assert_eq!(
             submit_chip_tooltip("EPSG:5179"),
-            "제출용 파일은 작업 좌표계와 상관없이 항상 EPSG:5179로 변환되어 나갑니다. 누르면 「검수·제출」을 엽니다."
+            "현재 그린 조사구역을 하나로 자동 병합해 EPSG:5179 SHP로 바로 내보냅니다."
         );
     }
 }

@@ -263,14 +263,8 @@ impl crate::app_state::StrataAppState {
                 if !self.accounts.vworld_configured {
                     return;
                 }
-                let kind = match key {
-                    "ref_geology" => Some(&crate::ref_vector::map::GEOLOGY),
-                    "ref_soil" => Some(&crate::ref_vector::map::SOIL),
-                    "ref_river" => Some(&crate::ref_vector::map::RIVER),
-                    _ => None,
-                };
-                if let Some(kind) = kind {
-                    self.press_reference_map(kind);
+                if let Some(kind) = crate::ref_vector::map::ref_map_kind_by_key(key) {
+                    self.start_reference_map_fetch(kind);
                 }
             }
             PendingPortalRetry::NgiiSheets => {

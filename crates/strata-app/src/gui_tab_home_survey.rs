@@ -118,6 +118,7 @@ impl StrataAppState {
         self.remove_picture_layers();
         self.left_layers.entries.clear();
         self.drop_reference_map_fetches();
+        self.drop_dem_landform_job();
         self.drop_cadastral_run();
         self.drop_topographic_post();
         self.drop_heritage_run();
@@ -131,6 +132,12 @@ impl StrataAppState {
         self.field_error = None;
         self.submit_phase = None;
         self.scale_menu_open = false;
+        self.ribbon.dem_menu_open = false;
+        self.ribbon.soil_menu_open = false;
+        self.ribbon.cadastral_menu_open = false;
+        self.ribbon.topo_menu_open = false;
+        self.ribbon.old_map_menu_open = false;
+        self.ribbon.more_menu_open = false;
         self.map_context_menu_open = false;
         self.map_menu_sub_open = false;
         self.layer_context_menu_open = false;

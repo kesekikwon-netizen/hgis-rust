@@ -164,6 +164,9 @@ fn ref_label_caption(key: &str, group: LegendGroup, look: &Look, column: &str) -
     if key == "ref_soil" {
         return "지형명".to_owned();
     }
+    if let Some(cap) = crate::ref_vector::map::soil_topics::label_caption_for_soil_or_dem_landform(key) {
+        return cap.to_owned();
+    }
     let cols = vec![column.to_owned()];
     describe_label(
         &LabelSetting::Field(column.to_owned()),
@@ -212,60 +215,51 @@ impl StrataAppState {
     }
 
     pub(super) fn paint_label_style_rows(
-        &mut self,
-        ui: &mut egui::Ui,
-        key: &str,
-        card: &LabelCardState,
-        border_color: Color32,
+        &mut self, ui: &mut egui::Ui, key: &str, card: &LabelCardState, border_color: Color32, host: &str,
     ) {
-        let draft_id = egui::Id::unique(SIZE_DRAFT_ID);
+        let draft_id = if host == "left" { egui::Id::unique(SIZE_DRAFT_ID) } else { egui::Id::unique((SIZE_DRAFT_ID, host)) };
         let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
         let stored_draft = ui.ctx().data(|d| d.get_temp::<(String, f64)>(draft_id));
         let mut pt = match stored_draft {
             Some((k, v)) if card.is_ref_vector && card.layer_visible && !escaped && k == key => v,
-            Some(_) => {
-                ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id));
-                card.size_pt
-            }
+            Some(_) => { ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id)); card.size_pt }
             None => card.size_pt,
         };
         let mut picked_rgb = None;
-        let preset_name = KA_LABEL_INKS
-            .iter()
-            .find(|(_, (r, g, b))| [*r, *g, *b] == card.color_rgb)
-            .map(|(n, _)| *n);
+        let preset_name = KA_LABEL_INKS.iter().find(|(_, (r, g, b))| [*r, *g, *b] == card.color_rgb).map(|(n, _)| *n);
         ui.add_enabled_ui(card.layer_visible, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("크기").size(11.0));
-                let drag = egui::DragValue::new(&mut pt)
-                    .range(MIN_LABEL_SIZE_PT..=MAX_LABEL_SIZE_PT)
-                    .speed(0.1)
-                    .fixed_decimals(1)
-                    .suffix(" pt")
-                    .update_while_editing(false);
-                let resp = ui.add(drag);
-                if card.is_ref_vector {
-                    if resp.dragged() && !escaped {
-                        ui.ctx().data_mut(|d| d.insert_temp(draft_id, (key.to_owned(), pt)));
-                    } else {
-                        ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id));
-                        if !escaped && (resp.drag_stopped() || resp.lost_focus() || resp.changed()) {
-                            self.layer_label_set_size(key, pt);
+                if host == "ri" && self.modal_window_open() {
+                    ui.label(RichText::new(format!("{pt:.1} pt")).size(11.0));
+                } else {
+                    let drag = egui::DragValue::new(&mut pt)
+                        .range(MIN_LABEL_SIZE_PT..=MAX_LABEL_SIZE_PT)
+                        .speed(0.1).fixed_decimals(1).suffix(" pt").update_while_editing(false);
+                    let resp = ui.add(drag);
+                    if card.is_ref_vector {
+                        if resp.dragged() && !escaped {
+                            ui.ctx().data_mut(|d| d.insert_temp(draft_id, (key.to_owned(), pt)));
+                        } else {
+                            ui.ctx().data_mut(|d| d.remove::<(String, f64)>(draft_id));
+                            if !escaped && (resp.drag_stopped() || resp.lost_focus() || resp.changed()) {
+                                self.layer_label_set_size(key, pt);
+                            }
                         }
+                    } else if resp.changed() {
+                        self.layer_label_set_size(key, pt);
                     }
-                } else if resp.changed() {
-                    self.layer_label_set_size(key, pt);
                 }
             });
             ui.horizontal(|ui| {
                 ui.label(RichText::new("글자 색").size(11.0));
-                egui::ComboBox::from_id_salt("ka_layer_label_color")
-                    .width(120.0)
+                let color_salt = if host == "left" { egui::IdSalt::new("ka_layer_label_color") } else { egui::IdSalt::new(("ka_layer_label_color", host)) };
+                let color_w = (ui.available_width() - 68.0).clamp(72.0, 120.0);
+                egui::ComboBox::from_id_salt(color_salt)
+                    .width(color_w)
                     .selected_text(RichText::new(preset_name.unwrap_or("현재 색")).size(11.0))
                     .show_ui(ui, |ui| {
-                        if preset_name.is_none() {
-                            let _ = ui.selectable_label(true, "현재 색");
-                        }
+                        if preset_name.is_none() { let _ = ui.selectable_label(true, "현재 색"); }
                         for &(label, (r, g, b)) in &KA_LABEL_INKS {
                             if ui.selectable_label([r, g, b] == card.color_rgb, label).clicked() {
                                 picked_rgb = Some([r, g, b]);
@@ -277,13 +271,9 @@ impl StrataAppState {
                 ui.painter().rect(sw, 2.0, fill, Stroke::new(1.0, border_color), egui::StrokeKind::Inside);
             });
         });
-        if let Some(rgb) = picked_rgb {
-            self.layer_label_set_color(key, rgb);
-        }
+        if let Some(rgb) = picked_rgb { self.layer_label_set_color(key, rgb); }
         let mut halo = card.halo;
         let cb = egui::Checkbox::new(&mut halo, RichText::new("흰 테두리 (위성·지적 위에서 읽기)").size(11.0));
-        if ui.add_enabled(card.layer_visible, cb).changed() {
-            self.layer_label_set_halo(key, halo);
-        }
+        if ui.add_enabled(card.layer_visible, cb).changed() { self.layer_label_set_halo(key, halo); }
     }
 }

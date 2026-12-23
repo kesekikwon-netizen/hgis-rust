@@ -8,13 +8,14 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use eframe::egui::{self, Rect, Stroke, Vec2};
 use strata_engine::SubmitEncoding;
 
 use crate::app_state::StrataAppState;
 use crate::dialogs_modal::ActiveModalDialog;
 use crate::gui_tab_drawing::gui_tab_drawing_print::{print_dpi, DESIGN_PX_PER_MM};
 use crate::gui_tab_drawing::sheet_scene::SheetScene;
+use crate::gui_theme_fonts::ui_colors;
 use crate::real_survey::{SubmitExportJob, SubmitExportStage, SubmitWorkerMsg};
 
 /// The question in front of the folder (`KaSubmitFlow.cpp:84-122`).
@@ -255,23 +256,23 @@ pub(crate) fn paint_submit_phase(app: &mut StrataAppState, ui: &mut egui::Ui) {
         let mut cancel_clicked = false;
         ui.add_space(4.0);
         egui::Frame::NONE
-            .fill(Color32::from_rgb(240, 238, 230))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
-            .corner_radius(5.0)
+            .fill(ui_colors::tile())
+            .stroke(Stroke::new(1.0, ui_colors::border_strong()))
+            .corner_radius(ui_colors::RADIUS_CTRL)
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
-                ui.label(egui::RichText::new(status).size(12.0).color(Color32::from_rgb(30, 30, 28)));
+                ui.label(egui::RichText::new(status).size(12.0).color(ui_colors::ink()));
                 ui.add_space(4.0);
                 let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
                 let p = ui.painter_at(bar);
-                p.rect_filled(bar, 3.0, Color32::from_rgb(232, 230, 222));
+                p.rect_filled(bar, 3.0, ui_colors::border());
                 let frac = if total > 0 { (done.min(1000) as f32 / total.min(1000) as f32).clamp(0.05, 1.0) } else { 0.2 };
-                p.rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * frac, bar.height())), 3.0, Color32::from_rgb(181, 87, 58));
+                p.rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * frac, bar.height())), 3.0, ui_colors::gold_solid());
                 ui.add_space(4.0);
-                let btn = egui::Button::new(egui::RichText::new("취소").size(12.0).color(Color32::from_rgb(30, 30, 28)))
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(194, 192, 182)))
-                    .corner_radius(6.0)
+                let btn = egui::Button::new(egui::RichText::new("취소").size(12.0).color(ui_colors::ink()))
+                    .fill(ui_colors::surface())
+                    .stroke(Stroke::new(1.0, ui_colors::border_strong()))
+                    .corner_radius(ui_colors::RADIUS_CTRL)
                     .min_size(Vec2::new(68.0, 28.0));
                 cancel_clicked = ui.add_enabled(!cancelling, btn).clicked();
             });

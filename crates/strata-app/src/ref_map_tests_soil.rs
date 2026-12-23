@@ -88,3 +88,25 @@ fn the_soil_button_says_why_it_cannot_start() {
     b.frame(1.0);
     assert!(!b.app.left_layers.entries.iter().any(|e| e.layer_key == "ref_soil"));
 }
+
+/// Soil button is strictly NAAS (흙토람) 분포지형 (`soil_type_geo`) only (owner decision 2026-12-23):
+/// on HTTP 503 it fails fast with `SOIL_UNAVAILABLE` even when a VWorld key is stored, never substituting
+/// a non-landform layer.
+#[test]
+fn soil_stays_naas_landform_only_on_http_503_even_with_vworld_key() {
+    let naas_503 = |request: &Request| -> Result<Vec<u8>, TransferFailure> {
+        assert!(request.url.starts_with("https://gis.naas.go.kr/geoserver/soilmap/ows?"), "must never query non-NAAS soil endpoint: {}", request.url);
+        Err(TransferFailure::ServiceUnavailable)
+    };
+    let mut b = bench(naas_503, || true);
+    b.app.ref_maps.set_key(|| "TEST-VWORLD-KEY".to_owned());
+    b.app.handle_ribbon_click("토양");
+    b.frame(1.0);
+    assert_eq!(b.requests.load(Ordering::SeqCst), 1, "fails fast on first NAAS 503 hits probe");
+    assert!(!b.app.left_layers.entries.iter().any(|e| e.layer_key == "ref_soil"));
+    let jobs = b.app.download_jobs.jobs();
+    assert!(matches!(
+        &jobs[0].state,
+        DownloadJobState::Stopped { reason, .. } if reason == strata_refmap::soil_prepare::SOIL_UNAVAILABLE
+    ));
+}

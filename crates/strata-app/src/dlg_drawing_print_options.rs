@@ -22,8 +22,9 @@ pub(crate) fn render_print_options_with_plan(
     ui: &mut egui::Ui,
     cached_plan: Option<PrintPlan>,
 ) -> Option<PrintPlan> {
-    let drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
+    let mut drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
     let drawing_scale = f64::from(app.drawing.sheet.scale_denominator);
+    let mut sheet_resized = false;
     let before = (
         app.printing.selected.clone(),
         app.printing.single_sheet,
@@ -87,7 +88,7 @@ pub(crate) fn render_print_options_with_plan(
     ui.add_space(14.0);
     ui.strong("방법");
     let r_tiled = ui.radio_value(&mut app.printing.single_sheet, false, "여러 장으로 나눠 크게 인쇄 (붙여서 큰 도면)");
-    let r_single = ui.radio_value(&mut app.printing.single_sheet, true, "한 장에 인쇄 (용지에 들어가면 실제 크기로)");
+    let r_single = ui.radio_value(&mut app.printing.single_sheet, true, "한 장에 인쇄 (용지에 맞게 자동 맞춤)");
     if r_tiled.clicked() || r_tiled.changed() || r_single.clicked() || r_single.changed() {
         app.printing.single_sheet_user_chosen = true;
     }
@@ -125,6 +126,26 @@ pub(crate) fn render_print_options_with_plan(
                 .min_size(egui::vec2(72.0, 32.0));
             if ui.add_enabled(supported, button).clicked() {
                 app.printing.paper = paper;
+                if app.printing.single_sheet {
+                    // Auto-refit the working drawing sheet to the chosen ISO paper while preserving orientation.
+                    let (pw, ph) = paper.portrait_dimensions_mm();
+                    let (w, h) = if app.drawing.sheet.width_mm > app.drawing.sheet.height_mm {
+                        (ph, pw)
+                    } else {
+                        (pw, ph)
+                    };
+                    app.drawing.sheet.reset_paper_mm(w, h);
+                    app.drawing.last_findings = strata_check_export::checklist_engine::ChecklistEngine::evaluate_sheet(
+                        &app.drawing.sheet,
+                        strata_types::crs::SubmitCrs::Epsg5179,
+                        true,
+                    );
+                    app.sheet_paper_changed();
+                    app.drawing.mark_user_composed();
+                    drawing = [app.drawing.sheet.width_mm, app.drawing.sheet.height_mm];
+                    app.printing.single_sheet_default_drawing_mm = Some(drawing);
+                    sheet_resized = true;
+                }
             }
         }
     });
@@ -138,8 +159,9 @@ pub(crate) fn render_print_options_with_plan(
     ui.add_space(14.0);
     ui.strong("해상도");
     ui.horizontal_wrapped(|ui| {
+        let dpi_w = ui.available_width().min(180.0);
         for (dpi, label) in [(300, "300 DPI (보통)"), (600, "600 DPI (가는 선이 많은 실측도)")] {
-            if ui.add_sized([180.0, 32.0], egui::Button::new(label).selected(app.printing.dpi == dpi)).clicked() {
+            if ui.add_sized([dpi_w, 32.0], egui::Button::new(label).selected(app.printing.dpi == dpi)).clicked() {
                 app.printing.dpi = dpi;
             }
         }
@@ -163,7 +185,7 @@ pub(crate) fn render_print_options_with_plan(
         app.printing.overview,
     );
     let plan = match cached_plan {
-        Some(p) if before == after => Some(p),
+        Some(p) if before == after && !sheet_resized => Some(p),
         _ => app.printing.synced_plan(drawing, drawing_scale).ok(),
     };
     if let Some(plan) = &plan {
@@ -172,8 +194,10 @@ pub(crate) fn render_print_options_with_plan(
             let sheet_name = app.printing.paper.label_ko();
             let mut line = if (plan.ratio - 1.0).abs() < 1e-6 {
                 format!("{sheet_name} 한 장에 실제 크기(100%)로 찍습니다")
+            } else if plan.ratio > 1.0 {
+                format!("{sheet_name} 한 장에 {}%로 키워 맞춰 찍습니다", percent_int(plan.ratio))
             } else {
-                format!("{sheet_name} 한 장에 {}%로 줄여 찍습니다", percent_int(plan.ratio))
+                format!("{sheet_name} 한 장에 {}%로 줄여 맞춰 찍습니다", percent_int(plan.ratio))
             };
             if !scale_text.is_empty() {
                 line.push_str(&format!(" · 종이 위 축척 {scale_text}"));

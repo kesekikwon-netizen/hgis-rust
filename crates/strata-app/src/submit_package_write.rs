@@ -91,7 +91,7 @@ fn copy_unsaved_snapshot(
 }
 
 fn render_submit_pdf(
-    inputs: &SheetPdfInputs,
+    inputs: &mut SheetPdfInputs,
     backdrop: Option<SubmitBackdrop>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize, &str) -> bool,
@@ -99,6 +99,7 @@ fn render_submit_pdf(
     if !progress(0, SUBMIT_KEYS.len() + 5, "조사도면.pdf") || cancel.load(Ordering::Acquire) {
         return Err(SUBMIT_CANCELED_MSG.to_owned());
     }
+    inputs.resolve_pending_badges();
     let jpeg = match backdrop {
         Some(SubmitBackdrop::PreEncoded(bytes, px)) => Some((bytes, px)),
         Some(SubmitBackdrop::Raster(raster, frame, dpi)) => encode_basemap_jpeg(&raster, frame, dpi),
@@ -113,7 +114,7 @@ fn render_submit_pdf(
 
 pub(super) fn run_submit_worker_plan(
     plan: SubmitWorkerPlan,
-    pdf_inputs: Option<SheetPdfInputs>,
+    mut pdf_inputs: Option<SheetPdfInputs>,
     backdrop: Option<SubmitBackdrop>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize, &str) -> bool,
@@ -135,7 +136,7 @@ pub(super) fn run_submit_worker_plan(
     };
     let gpkg = held.as_ref().map_or_else(|| plan.survey.clone(), |h| h.gpkg.clone());
     check_cancel()?;
-    let sheet_pdf = pdf_inputs.as_ref().map(|i| render_submit_pdf(i, backdrop, cancel, progress)).transpose()?;
+    let sheet_pdf = pdf_inputs.as_mut().map(|i| render_submit_pdf(i, backdrop, cancel, progress)).transpose()?;
     let sources: Vec<(&'static str, Vec<SubmitSource>)> = plan
         .layer_titles
         .into_iter()

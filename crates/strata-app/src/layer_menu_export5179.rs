@@ -29,7 +29,7 @@ const ALREADY_RUNNING: &str =
 const SHP_EXTS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
 
 /// Ensures the egui UI wakes up when the worker exits (including on panic).
-struct RepaintOnDrop(Option<egui::Context>);
+pub(super) struct RepaintOnDrop(pub(super) Option<egui::Context>);
 
 impl Drop for RepaintOnDrop {
     fn drop(&mut self) {
@@ -39,7 +39,7 @@ impl Drop for RepaintOnDrop {
     }
 }
 
-fn native_path(path: &Path) -> String {
+pub(super) fn native_path(path: &Path) -> String {
     let s = path.to_string_lossy();
     if cfg!(windows) { s.replace('/', "\\") } else { s.into_owned() }
 }
@@ -99,7 +99,7 @@ pub(crate) fn target_conflicts_with_loaded(app: &StrataAppState, raw_target: &Pa
     None
 }
 
-fn report_export_failure(app: &mut StrataAppState, layer_name: &str, err: &str) {
+pub(super) fn report_export_failure(app: &mut StrataAppState, layer_name: &str, err: &str) {
     let msg = format!("저장하지 못했습니다. {err}");
     app.show_status_message(msg);
     app.warn_field(FieldError::warn(
@@ -187,7 +187,7 @@ pub(crate) fn request_export5179(app: &mut StrataAppState, key: &str) -> bool {
                 )
             }
         };
-        let _ = tx.send(Export5179Outcome { layer_name: worker_name, result: res.map_err(|e| e.0) });
+        let _ = tx.send(Export5179Outcome { layer_name: worker_name, summary: None, result: res.map_err(|e| e.0) });
     });
     let handle = match spawned {
         Ok(h) => h,
@@ -242,10 +242,11 @@ pub(crate) fn poll_export5179(app: &mut StrataAppState, ctx: &egui::Context) {
         match outcome {
             Ok(out) => match out.result {
                 Ok((written, count)) => {
-                    app.show_status_message(format!(
+                    let msg = out.summary.unwrap_or_else(|| format!(
                         "EPSG:5179 SHP로 내보냈습니다 ({count}개): {}",
                         native_path(&written)
                     ));
+                    app.show_status_message(msg);
                 }
                 Err(err) => report_export_failure(app, &out.layer_name, &err),
             },

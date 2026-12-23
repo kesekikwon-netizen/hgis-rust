@@ -168,3 +168,30 @@ fn an_append_that_fails_keeps_the_rows_that_were_there() {
     assert_eq!(facts.rows, 1, "the half-done addition is taken back");
     assert_eq!(rows[0].cells, [Cell::Text("359012".to_owned())]);
 }
+
+#[test]
+fn read_table_within_filters_by_bbox_and_keeps_unfiltered_facts_count() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("soil_spatial.gpkg");
+    let layout = TableLayout {
+        table: "soil_map",
+        epsg: 5186,
+        kind: ShapeKind::Polygons,
+        columns: &[("soil_type_geo", ColumnKind::Text)],
+    };
+    let rows = vec![
+        Row { shapes: Shapes::Polygons(vec![vec![square(200_000.0, 450_000.0, 200.0)]]), cells: vec![Cell::Text("01".to_owned())] },
+        Row { shapes: Shapes::Polygons(vec![vec![square(350_000.0, 550_000.0, 200.0)]]), cells: vec![Cell::Text("06".to_owned())] },
+    ];
+    assert_eq!(write_new_table(&path, &layout, &mut rows.into_iter()).expect("write"), 2);
+
+    let mut matched = Vec::new();
+    let facts = read_table_within(&path, "soil_map", &["soil_type_geo"], [199_000.0, 449_000.0, 201_000.0, 451_000.0], &mut |row| {
+        matched.push(row);
+        true
+    })
+    .expect("read_table_within");
+    assert_eq!(facts.rows, 2, "TableFacts.rows stays unfiltered total");
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].cells, [Cell::Text("01".to_owned())]);
+}

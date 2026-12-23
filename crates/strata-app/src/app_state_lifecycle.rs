@@ -6,7 +6,7 @@
 use strata_canvas2d::map_tools::MapToolKind;
 use strata_types::crs::WorkCrs;
 use strata_types::schema::DomainLayerKey;
-use strata_types::theme_tokens::{DisplayOptions, ThemeTokens};
+use strata_types::theme_tokens::{AppThemeKind, DisplayOptions, ThemeTokens};
 
 use super::app_state_types::MainTab;
 use crate::app_state::StrataAppState;
@@ -73,6 +73,7 @@ impl StrataAppState {
             ref_vectors: crate::ref_vector::RefVectorLayers::default(),
             pictures: crate::app_state::picture_layers::PictureLayers::default(),
             ref_maps: crate::ref_vector::map::run::RefMapJobs::default(),
+            dem_landform: crate::ref_vector::map::dem_landform::DemLandformJobs::default(),
             cadastral: crate::ref_vector::cadastral::CadastralJobs::default(),
             basemap_tiles_painted: 0,
             cadastral_cells: crate::basemap_paint::CadastralCellCache::default(),
@@ -111,9 +112,18 @@ impl StrataAppState {
             feature_bbox_cache: crate::app_state::feature_bbox::FeatureBboxCache::default(),
         };
         // C++ `MainWindow.cpp:1493-1507` ensureStartupViewReady — 지도 탭을 처음 볼 때 한반도 전체.
+        crate::gui_theme_fonts::ui_colors::set_active_theme(app.display_options.app_theme);
         app.home_map.zoom_to_korea(app.work_crs);
         app.home_map.korea_view_pending = true;
         app
+    }
+
+    /// Switches the active workspace theme (Dark Ash-Gold, White Studio, or Gray Studio) and syncs tokens.
+    pub(crate) fn set_app_theme(&mut self, kind: AppThemeKind) {
+        self.display_options.app_theme = kind;
+        self.theme = ThemeTokens::for_options(&self.display_options);
+        self.theme_dirty = true;
+        crate::gui_theme_fonts::ui_colors::set_active_theme(kind);
     }
 
     /// Reads `strata-rust.ini` once at startup (skipped in `--snap` or when no settings folder is attached).
@@ -123,6 +133,9 @@ impl StrataAppState {
         }
         if let Some(rust_ini) = self.settings_ini.as_deref().and_then(crate::user_settings::rust_settings_ini_from_shared) {
             self.display_options.sound_level = crate::rust_settings::load_sound_level(&rust_ini);
+            let theme_kind = crate::rust_settings::load_app_theme(&rust_ini);
+            self.set_app_theme(theme_kind);
+            self.ref_maps.soil_library_dir = crate::rust_settings::load_soil_library_dir(&rust_ini);
         }
     }
 

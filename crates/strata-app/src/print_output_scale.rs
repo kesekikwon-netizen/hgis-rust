@@ -202,15 +202,16 @@ pub(crate) fn print_warning(
         if (plan.ratio - 1.0).abs() < 1e-6 {
             return plan.edge_clip_warning();
         }
+        let verb = if plan.ratio > 1.0 { "키웁니다" } else { "줄입니다" };
         let tail = " 실제 크기로 찍으려면 「여러 장으로 나눠 크게 인쇄」를 고르세요.";
         if !drawn.is_empty() {
             return Some(format!(
-                "용지에 맞추느라 {}%로 줄입니다. 도면에 적힌 {drawn} 대신 종이 위 축척은 {paper_scale}입니다.{tail}",
+                "용지에 맞추느라 {}%로 {verb}. 도면에 적힌 {drawn} 대신 종이 위 축척은 {paper_scale}입니다.{tail}",
                 percent_int(plan.ratio)
             ));
         }
         return Some(format!(
-            "용지에 맞추느라 {}%로 줄입니다. 숫자로 적은 축척은 실제와 달라집니다.{tail}",
+            "용지에 맞추느라 {}%로 {verb}. 숫자로 적은 축척은 실제와 달라집니다.{tail}",
             percent_int(plan.ratio)
         ));
     }

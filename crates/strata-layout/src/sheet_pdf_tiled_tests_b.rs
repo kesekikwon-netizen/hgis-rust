@@ -22,8 +22,7 @@ fn sheet_pdf_tiled_preserves_original_sheet_number_when_tile_skipped() {
         map_center_xy: [200_000.0, 400_000.0],
         rings: &[],
         labels: &[],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     };
     // 2x2 grid with sheet #2 (row 0, col 1) omitted -> 3 pages: #1 (0,0), #3 (1,0), #4 (1,1).
     let pages = [

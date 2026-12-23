@@ -37,7 +37,7 @@ pub const LABEL_COLUMN: &str = "ka_label";
 /// `maxSpanMeters`, `SoilMapService.h:62`.
 const MAX_SPAN: f64 = 80_000.0;
 /// A unit smaller than this is not labelled (`applyTerrainLabels`, `SoilMapService.h:49`; `:176`).
-const LABEL_MIN_AREA: f64 = 40_000.0;
+pub const LABEL_MIN_AREA: f64 = 40_000.0;
 
 /// `:259`.
 pub const TOO_WIDE: &str = "토양도 범위가 너무 넓습니다. 한 변 80 km 이하로 확대하고 다시 내려받으세요.";
@@ -51,10 +51,11 @@ pub const NOT_WHOLE: &str = "토양도 일부를 완전히 읽지 못했습니�
 pub const UNREADABLE: &str = "토양도에 읽을 수 없는 구역이 있습니다. 기존 지도는 유지됩니다. 잠시 후 다시 내려받으세요.";
 /// `:342`.
 pub const NO_DATA: &str = "이 범위에는 토양도 데이터가 없습니다. 다른 위치를 확인하세요. 기존 지도는 유지됩니다.";
+/// HTTP 503 maintenance/outage notice for NAAS (흙토람) 분포지형 service with local library/import guidance.
+pub const SOIL_UNAVAILABLE: &str = "흙토람(국립농업과학원) 분포지형 토양도 서버가 점검 중이거나 일시 중단되었습니다(HTTP 503). '토양' 우클릭 → '공용 토양도 보관 폴더 설정…' 또는 '토양도 파일 불러오기(SHP·GPKG)'를 이용하세요.";
 
-/// Fetches the soil units around the survey and stores them beside `requested` (the path the map is known
-/// by; the file itself is written into a new folder next to it, see `new_storage`). `scope` is in
-/// EPSG:5186. `download` sends the requests; `cancelled` is asked between the steps.
+/// Fetches the NAAS (흙토람) 분포지형 (`soil_type_geo`) soil units around the survey and stores them
+/// beside `requested` (exact C++ route; never substitutes non-landform layers). `scope` is in EPSG:5186.
 ///
 /// # Errors
 /// `Stopped::Cancelled` when the user stopped it, `Stopped::Failed` with the C++ sentence otherwise. Nothing
@@ -90,6 +91,7 @@ fn fetch_table(table: u8, range: &Range, download: Download<'_>, cancelled: &dyn
     let counted = match download(&Request::plain(features_url(table, range, true), USER_AGENT)) {
         Ok(body) => number_matched(&body),
         Err(TransferFailure::Cancelled) => return Err(stop()),
+        Err(TransferFailure::ServiceUnavailable) => return Err(failed(Why::Service, SOIL_UNAVAILABLE)),
         Err(_) => None,
     };
     if cancelled() {
@@ -104,6 +106,7 @@ fn fetch_table(table: u8, range: &Range, download: Download<'_>, cancelled: &dyn
         Ok(body) => body,
         Err(TransferFailure::Cancelled) => return Err(stop()),
         Err(TransferFailure::Timeout) => return Err(failed(Why::Service, TOO_SLOW)),
+        Err(TransferFailure::ServiceUnavailable) => return Err(failed(Why::Service, SOIL_UNAVAILABLE)),
         Err(TransferFailure::Network) => return Err(failed(Why::Service, NOT_REACHED)),
     };
     let collection = complete_feature_collection(&body).map_err(|text| failed(Why::Service, &text))?;
@@ -124,11 +127,16 @@ fn build(scope: &Scope, range: &Range, gpkg: &Path, download: Download<'_>, canc
         let Some(collection) = fetch_table(table, range, download, cancelled)? else {
             continue;
         };
+        let features = collection.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        // Empty GeoServer collections carry `"crs": null`; skip them before CRS checks (geology_prepare.rs:152).
+        if features.is_empty() {
+            continue;
+        }
         // The request asks for EPSG:5186. An answer that names another system is carried there; one that
         // names a system nobody knows cannot be placed (the C++ copies the coordinates as they come).
         let source = declared_epsg(&collection).ok_or_else(|| failed(Why::Service, NOT_WHOLE))?;
         let carry = Transformer::new(source, STORED_EPSG).map_err(|_| failed(Why::Service, NOT_WHOLE))?;
-        for feature in collection.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
+        for feature in features {
             if cancelled() {
                 return Err(stop());
             }

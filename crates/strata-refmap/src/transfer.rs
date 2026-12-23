@@ -14,6 +14,8 @@ pub const CANCELLED: &str = "지도 내려받기를 취소했습니다. 기존 �
 pub const TOO_SLOW: &str = "지도 서버의 응답이 늦어 요청을 중단했습니다. 인터넷 연결을 확인한 뒤 다시 내려받으세요.";
 /// `PreparedReferenceMap.cpp:87`.
 pub const NOT_REACHED: &str = "지도 서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 내려받으세요.";
+/// HTTP 503 temporary maintenance / service outage.
+pub const SERVICE_UNAVAILABLE: &str = "지도 서버가 점검 중이거나 일시 중단되었습니다(HTTP 503). 잠시 후 다시 시도하세요.";
 /// `PreparedReferenceMap.cpp:23`.
 pub const NO_FOLDER: &str = "지도를 저장할 임시 폴더를 만들지 못했습니다. 저장 폴더의 쓰기 권한과 남은 공간을 확인하세요.";
 /// `PreparedReferenceMap.cpp:141`.
@@ -59,6 +61,7 @@ impl Request {
 pub enum TransferFailure {
     Cancelled,
     Timeout,
+    ServiceUnavailable,
     Network,
 }
 

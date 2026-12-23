@@ -34,9 +34,10 @@ pub const ERA_COLUMN: &str = "era_class";
 /// The colour the unit is drawn with, `#RRGGBB`. The C++ keeps the colours in the project's layer style;
 /// here they are kept in the file, so that the file alone can be drawn.
 pub const COLOUR_COLUMN: &str = "ka_color";
-/// The unit's symbol and era text as the service names them (`kSymbolField`, `kEraSrcField`, `:62-64`).
+/// The unit's symbol, formation name, and era text (`kSymbolField`, `kEraSrcField`, `:62-64`).
 pub const SYMBOL_COLUMN: &str = "기호";
-const ERA_TEXT_COLUMN: &str = "시대";
+pub const FORMATION_COLUMN: &str = "지층";
+pub const ERA_TEXT_COLUMN: &str = "시대";
 /// `maxSpanMeters`, `GeologyMapService.h:74`.
 const MAX_SPAN: f64 = 80_000.0;
 
@@ -64,6 +65,7 @@ fn fetch_piece(layer: &str, range: &Range, download: Download<'_>) -> Piece {
         Ok(body) => body,
         Err(TransferFailure::Cancelled) => return piece(Outcome::Cancelled, ""),
         Err(TransferFailure::Timeout) => return piece(Outcome::Slow, TOO_SLOW),
+        Err(TransferFailure::ServiceUnavailable) => return piece(Outcome::Fatal, crate::transfer::SERVICE_UNAVAILABLE),
         Err(TransferFailure::Network) => return piece(Outcome::Transient, NOT_REACHED),
     };
     if !body.trim_ascii_start().starts_with(b"{") {

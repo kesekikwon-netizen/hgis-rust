@@ -49,6 +49,13 @@ impl StrataAppState {
                                 self.ribbon.app_bar.region_button_rect = Some([rect.left(), rect.top(), rect.right(), rect.bottom()]);
                                 self.ribbon.app_bar.region_popup_open = true;
                                 self.ribbon.app_bar.address_popup_open = false;
+                                self.ribbon.app_bar.region_filter.clear();
+                                self.ribbon.app_bar.region_search_status = None;
+                                self.ribbon.app_bar.region_inline_hits.clear();
+                                if self.ribbon.app_bar.selected_sido.is_empty() {
+                                    self.ribbon.app_bar.region_map_level = crate::ribbon::RegionMapLevel::Nation;
+                                }
+                                self.ensure_active_region_level_loaded();
                                 ui.close();
                             }
                             let search = ui.add_sized([190.0, 30.0], egui::TextEdit::singleline(&mut self.ribbon.app_bar.query).hint_text("주소·지번 찾기"));

@@ -36,12 +36,30 @@ fn nothing_is_sent_while_the_network_is_off() {
     assert!(commands.is_empty());
 }
 
-/// A time limit that ran out is told apart from every other failure (curl exit code 28).
+/// A time limit that ran out is told apart from every other failure (curl exit code 28),
+/// and HTTP 503 Service Unavailable (exit code 22 + `error: 503`) is distinguished cleanly.
 #[test]
 fn a_timeout_is_told_apart() {
-    assert_eq!(failure_of(Some(28)), ReferenceFailure::Timeout);
+    assert_eq!(failure_of(Some(28), b""), ReferenceFailure::Timeout);
+    assert_eq!(
+        failure_of(Some(22), b"curl: (22) The requested URL returned error: 503\n"),
+        ReferenceFailure::ServiceUnavailable
+    );
+    assert_eq!(
+        failure_of(Some(22), b"curl: (22) The requested URL returned error: 503 Service Unavailable"),
+        ReferenceFailure::ServiceUnavailable
+    );
+    // Non-503 codes or unrelated numbers (e.g. 5030, 502) must not false-match ServiceUnavailable.
+    assert_eq!(
+        failure_of(Some(22), b"curl: (22) The requested URL returned error: 5030"),
+        ReferenceFailure::Network
+    );
+    assert_eq!(
+        failure_of(Some(22), b"curl: (22) The requested URL returned error: 502"),
+        ReferenceFailure::Network
+    );
     for other in [Some(6), Some(7), Some(22), Some(35), Some(56), Some(1), None] {
-        assert_eq!(failure_of(other), ReferenceFailure::Network, "{other:?}");
+        assert_eq!(failure_of(other, b""), ReferenceFailure::Network, "{other:?}");
     }
 }
 

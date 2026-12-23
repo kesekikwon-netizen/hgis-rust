@@ -4,6 +4,7 @@
 //! TrenchGridGenerator.cpp:170-228). 도형은 열어 둔 표의 편집 버퍼(저장 안 한 것 포함)에서 읽는다.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use strata_storage::edit_buffer::{FeatureRecord, FeatureSnapshot};
 use strata_storage::survey_gpkg_read::SurveyFileTable;
@@ -18,6 +19,7 @@ struct TrenchAreaCache {
 
 thread_local! {
     static TRENCH_AREA_CACHE: RefCell<Option<TrenchAreaCache>> = const { RefCell::new(None) };
+    static LAYER_AREA_CACHE: RefCell<HashMap<String, (u64, f64)>> = RefCell::new(HashMap::new());
 }
 
 /// 도형 하나의 평면 넓이(면이 아니거나 비었으면 0).
@@ -28,8 +30,24 @@ pub(crate) fn feature_area_m2(f: &FeatureRecord) -> f64 {
     strata_engine::wkt_area(&f.wkt_geom).map_or(0.0, f64::abs)
 }
 
+/// Cached per-table planar area keyed by table name and monotonic `SharedFeatureRows::revision()`.
 fn layer_area_m2(t: &SurveyFileTable) -> f64 {
-    t.layer.features.iter().map(feature_area_m2).sum()
+    let rev = t.layer.features.revision();
+    if let Some(area) = LAYER_AREA_CACHE.with(|c| {
+        c.try_borrow().ok().and_then(|m| m.get(&t.table).filter(|(r, _)| *r == rev).map(|(_, a)| *a))
+    }) {
+        return area;
+    }
+    let area: f64 = t.layer.features.iter().map(feature_area_m2).sum();
+    LAYER_AREA_CACHE.with(|c| {
+        if let Ok(mut m) = c.try_borrow_mut() {
+            if m.len() >= 64 && !m.contains_key(&t.table) {
+                m.clear();
+            }
+            m.insert(t.table.clone(), (rev, area));
+        }
+    });
+    area
 }
 
 /// QLocale(한국어) `%L1` 의 소수 둘 — 천 단위 쉼표.

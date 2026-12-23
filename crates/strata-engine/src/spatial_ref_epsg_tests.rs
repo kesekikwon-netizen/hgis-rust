@@ -47,3 +47,16 @@ fn custom_wkt_with_mismatched_ellipsoid_units_pm_or_towgs84_is_rejected() {
     let valid_esri = r#"PROJCS["Korea_2000_Korea_East_Belt_2010",GEOGCS["GCS_Korea_2000",DATUM["D_Korea_2000",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],PARAMETER["False_Northing",600000.0],PARAMETER["Central_Meridian",129.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",38.0],UNIT["Meter",1.0]]"#;
     assert_eq!(spatial_ref_epsg(&SpatialRef::from_esri(valid_esri).unwrap()), Some(5187));
 }
+
+#[test]
+fn official_korean_bessel_prj_with_towgs84_resolves_to_epsg_5174_and_2097() {
+    let prj_5174 = r#"PROJCS["Korean_1985_Modified_Korea_Central_Belt",GEOGCS["GCS_Korean_1985",DATUM["D_Korean_1985",SPHEROID["Bessel_1841",6377397.155,299.1528128],TOWGS84[-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],PARAMETER["False_Northing",500000.0],PARAMETER["Central_Meridian",127.0028902777778],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",38.0],UNIT["Meter",1.0]]"#;
+    assert_eq!(spatial_ref_epsg(&SpatialRef::from_wkt(prj_5174).unwrap()), Some(5174));
+
+    let prj_2097 = r#"PROJCS["Korean_1985_Korea_Central_Belt",GEOGCS["GCS_Korean_1985",DATUM["D_Korean_1985",SPHEROID["Bessel_1841",6377397.155,299.1528128],TOWGS84[-145.907,505.034,685.756,-1.162,2.347,1.592,6.342]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],PARAMETER["False_Northing",500000.0],PARAMETER["Central_Meridian",127.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",38.0],UNIT["Meter",1.0]]"#;
+    assert_eq!(spatial_ref_epsg(&SpatialRef::from_wkt(prj_2097).unwrap()), Some(2097));
+
+    // Arbitrary bogus TOWGS84 on Bessel is still rejected.
+    let bad_bessel = r#"PROJCS["Korean_1985_Korea_Central_Belt",GEOGCS["GCS_Korean_1985",DATUM["D_Korean_1985",SPHEROID["Bessel_1841",6377397.155,299.1528128],TOWGS84[999,999,999,0,0,0,0]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",200000.0],PARAMETER["False_Northing",500000.0],PARAMETER["Central_Meridian",127.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",38.0],UNIT["Meter",1.0]]"#;
+    assert_eq!(spatial_ref_epsg(&SpatialRef::from_wkt(bad_bessel).unwrap()), None);
+}

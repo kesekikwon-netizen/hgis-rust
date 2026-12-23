@@ -22,6 +22,43 @@ fn label_setting(rule: &LabelRule) -> LabelSetting {
 }
 
 impl StrataAppState {
+    /// Zero-filesystem-stat label-column caption for per-frame layer row rendering (`gui_layer_panel_rows.rs`).
+    /// Matches `layer_menu_input(key).filter(|i| i.has_labeling).map(|i| i.label.caption)` without calling `Path::is_file`/`exists`.
+    pub(crate) fn layer_row_label_caption(&self, key: &str) -> Option<String> {
+        let entry = self.left_layers.entries.iter().find(|e| e.layer_key == key)?;
+        let t = self.survey_tables.iter().find(|t| t.table == key)?;
+        let g = t.geometry_type.to_ascii_uppercase();
+        let (geom_kind, polygon) = if g.contains("POLYGON") {
+            (GeomKind::Polygon, true)
+        } else if g.contains("LINE") {
+            (GeomKind::Line, false)
+        } else {
+            (GeomKind::Point, false)
+        };
+        let rule = self
+            .home_map
+            .real_survey
+            .label_views
+            .get(key)
+            .and_then(|v| v.rule.clone())
+            .unwrap_or_else(|| label_rule(key, geom_kind, &t.columns));
+        let setting = label_setting(&rule);
+        if setting == LabelSetting::Unconfigured {
+            return None;
+        }
+        let fields: Vec<String> = std::iter::once("fid".to_owned())
+            .chain(t.columns.iter().map(|(c, _)| c.clone()))
+            .collect();
+        let is_picture = key.starts_with(PICTURE_PREFIX) || self.pictures.layers.iter().any(|p| p.key == key);
+        let vector = entry.group != LegendGroup::Basemap
+            && key != "vworld_cadastral_wms"
+            && crate::ref_tile_layers::ref_tile_layer(key).is_none()
+            && !is_picture
+            && !matches!(self.ref_vectors.spec_of(key).map(|s| &s.look), Some(Look::Heights { .. } | Look::Relief { .. }));
+        let info = describe_label(&setting, &fields, vector, polygon, key, entry.group == LegendGroup::Cadastral);
+        Some(info.caption)
+    }
+
     /// 범례의 그 레이어(layer_key)로 메뉴 입력을 만든다. 없는 레이어면 None.
     pub(crate) fn layer_menu_input(&self, key: &str) -> Option<LayerMenuInput> {
         let entry = self.left_layers.entries.iter().find(|e| e.layer_key == key)?;

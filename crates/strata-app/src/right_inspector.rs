@@ -231,16 +231,29 @@ impl StrataAppState {
         if self.right_inspector.right_panel_collapsed {
             return;
         }
+        let max_w = (ui.available_width() - 320.0).clamp(240.0, 560.0);
         egui::Panel::right("ka_map_right_inspector")
-            .resizable(false)
-            .exact_size(crate::gui_tab_map::UX_MAP_RIGHT_WIDTH)
+            .resizable(!self.modal_window_open())
+            .default_size(crate::gui_tab_map::UX_MAP_RIGHT_WIDTH)
+            .size_range(220.0..=max_w)
             .frame(
                 egui::Frame::NONE
                     .fill(crate::gui_theme_fonts::ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| {
-            self.render_ri_body(ui);
+                // Pin reported content rect to the user/default panel width so dynamic child content
+                // never causes unintended frame-to-frame panel drift while still allowing manual resize.
+                let inner_rect = ui.available_rect_before_wrap();
+                let _ = ui.allocate_exact_size(inner_rect.size(), egui::Sense::hover());
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                child.set_clip_rect(inner_rect.intersect(ui.clip_rect()));
+                child.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                self.render_ri_body(&mut child);
             });
     }
 }

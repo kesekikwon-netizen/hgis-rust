@@ -7,18 +7,40 @@ use crate::gui_theme_fonts::ui_colors;
 use crate::right_inspector::InspectorCardTab;
 use eframe::egui::{self, Pos2, Stroke, Vec2};
 
+#[path = "ri_layer_props.rs"]
+mod ri_layer_props;
+#[path = "ri_layer_props_label.rs"]
+mod ri_layer_props_label;
+#[path = "ri_layer_props_actions.rs"]
+mod ri_layer_props_actions;
+
 impl StrataAppState {
     pub(crate) fn render_ri_body(&mut self, ui: &mut egui::Ui) {
+        ui.set_width(ui.available_width());
         let is_attr = self.right_inspector.active_card != InspectorCardTab::LayerStyleCard;
+        let panel_rect = ui.max_rect();
         // Paint uniform Ash-Gold backdrop behind both tabs (`속성` and `스타일`), including compact popups.
-        let bg = ui.max_rect().intersect(ui.clip_rect());
+        let bg = panel_rect.intersect(ui.clip_rect());
         ui.painter().rect_filled(bg, 0.0, ui_colors::chrome());
         ui.add_space(2.0);
-        // KaInspectorPanel.cpp:152-173 — 제목은 카드의 것(비면 「선택한 유구」), 고른 수 칩 「%1개 선택」.
-        let title = self.card_view_now().map_or("선택한 유구", |v| v.title);
+        // KaInspectorPanel.cpp:152-173 — 제목은 카드의 것, 없으면 선택한 레이어 이름, 모두 비면 「선택한 유구」.
+        self.drop_card_if_gone();
+        let card_view = self.card_view_now();
+        let selected_layer = self.selected_layer_entry_cloned();
+        let title: String = match card_view.as_ref() {
+            Some(v) => v.title.to_owned(),
+            None => selected_layer
+                .as_ref()
+                .map_or_else(|| "선택한 유구".to_owned(), |e| e.label_ko.clone()),
+        };
         let selected = usize::from(self.home_map.selected_shape.is_some());
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(title).size(13.5).strong().color(ui_colors::ink()));
+            let max_title_w = (ui.available_width() - 32.0 - if selected > 0 { 52.0 } else { 0.0 }).max(48.0);
+            ui.add_sized(
+                [max_title_w, 20.0],
+                egui::Label::new(egui::RichText::new(&title).size(13.5).strong().color(ui_colors::ink()))
+                    .truncate(),
+            );
             if selected > 0 {
                 ui.label(
                     egui::RichText::new(format!("{selected}개 선택"))
@@ -84,6 +106,22 @@ impl StrataAppState {
         });
         ui.add_space(4.0);
 
-        self.render_ri_body_cards(ui, is_attr);
+        self.render_ri_body_cards(ui, is_attr, card_view);
+
+        // Right-clicking anywhere inside the inspector opens the full context menu for the selected layer.
+        if let Some(entry) = selected_layer {
+            if !self.modal_window_open()
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.rect_contains_pointer(panel_rect)
+                && ui.input(|i| i.pointer.secondary_clicked())
+            {
+                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                    self.layer_context_menu_open = true;
+                    self.layer_context_menu_pos = [pos.x, pos.y];
+                    self.layer_context_menu_key = Some(entry.layer_key);
+                    self.home_map.layer_menu_group = None;
+                }
+            }
+        }
     }
 }

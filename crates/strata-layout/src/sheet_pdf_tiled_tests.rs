@@ -63,8 +63,7 @@ fn sample_doc<'a>(
         map_center_xy: [200_000.0, 400_000.0],
         rings,
         labels: &[],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     }
 }
 
@@ -213,8 +212,7 @@ fn long_korean_title_and_overview_lines_are_elided_to_fit_before_check_bar() {
         map_center_xy: [200_000.0, 400_000.0],
         rings: &[],
         labels: &[],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     };
     // A4 portrait with narrow content width 200mm; 5 cm check bar takes 50mm + 3mm gap on the right.
     let pages = [

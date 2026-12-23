@@ -14,7 +14,8 @@ use strata_layout::sheet_pdf_tiled::{
     format_scale_label, render_tiled_vector_sheet_pdf_styled_with_cancel, TiledPdfPage, TiledPdfPlan,
 };
 use strata_layout::sheet_pdf_vector::{
-    render_vector_sheet_pdf_styled, SheetPdfLabel, StyledSheetRing, VectorSheetPdf,
+    render_vector_sheet_pdf_styled, PdfCoordCallout, PdfLegendSpec, SheetPdfLabel, StyledSheetRing,
+    VectorSheetPdf,
 };
 use strata_types::crs::WorkCrs;
 
@@ -28,6 +29,8 @@ use crate::survey_style::{domain_style_for_key, label_ink, DomainStyle, LABEL_SI
 
 #[path = "sheet_pdf_backdrop.rs"]
 mod backdrop;
+#[path = "sheet_pdf_source_legend.rs"]
+mod legend;
 
 /// Converts a paper-mm marker diameter into a work-CRS half-size in metres
 /// (`LayerStyleDefaults.cpp:62-66`, `DrawingSheet::world_to_sheet_mm`), keeping paper size
@@ -45,6 +48,9 @@ pub(crate) struct SheetPdfInputs {
     crs: &'static str,
     legend: String,
     rows: Vec<String>,
+    pub(crate) legend_spec: PdfLegendSpec,
+    coord_callouts: Vec<PdfCoordCallout>,
+    pending_badges: Option<legend::PendingPdfBadges>,
     center: [f64; 2],
     rings: Vec<StyledSheetRing>,
     labels: Vec<SheetPdfLabel>,
@@ -57,6 +63,13 @@ impl SheetPdfInputs {
             scale_label: &self.scale, crs_label: self.crs, legend_title: &self.legend,
             legend_rows: &self.rows, north_label: "N", map_center_xy: self.center,
             rings: &[], labels: &self.labels, map_jpeg, map_jpeg_px,
+            legend_spec: Some(&self.legend_spec), coord_callouts: &self.coord_callouts,
+        }
+    }
+
+    pub(crate) fn resolve_pending_badges(&mut self) {
+        if let Some(pending) = self.pending_badges.take() {
+            legend::apply_worker_badges(&mut self.legend_spec, &pending);
         }
     }
 }
@@ -96,12 +109,14 @@ pub(crate) fn spawn_pdf_worker(
     target: PathBuf,
     cancel: Arc<AtomicBool>,
     tiled: Option<TiledPdfJob>,
-    inputs: SheetPdfInputs,
+    mut inputs: SheetPdfInputs,
     basemap: Option<(RasterInput, [f64; 4], f32)>,
 ) -> Receiver<Made> {
     let (send, receive) = channel();
     std::thread::spawn(move || {
         let stop = || drop(send.send(Made::Done(Err(CANCELLED.to_owned()))));
+        if cancel.load(Ordering::Acquire) { return stop(); }
+        inputs.resolve_pending_badges();
         if cancel.load(Ordering::Acquire) { return stop(); }
         let jpeg = basemap.and_then(|(raster, frame, dpi)| encode_basemap_jpeg(&raster, frame, dpi));
         if cancel.load(Ordering::Acquire) { return stop(); }
@@ -131,18 +146,20 @@ impl StrataAppState {
             WorkCrs::Epsg5186 => "중부원점(GRS80) · EPSG:5186",
             WorkCrs::Epsg5187 => "동부원점(GRS80) · EPSG:5187",
         };
-        let rows = self.sheet_legend_pdf_names();
-        let (rings, labels) = self.sheet_pdf_marks();
         let sheet = self.drawing.sheet.clone();
+        let (legend_spec, coord_callouts, pending_badges) = legend::build_pdf_legend_and_callouts(self, &sheet, center);
+        let rows = legend::pdf_legend_row_texts(&legend_spec);
+        let (rings, labels) = self.sheet_pdf_marks();
         let title = self.drawing.title_ko.clone();
         let legend = sheet.legend_title.clone();
-        SheetPdfInputs { sheet, title, lines, scale, crs, legend, rows, center, rings, labels }
+        SheetPdfInputs { sheet, title, lines, scale, crs, legend, rows, legend_spec, coord_callouts, pending_badges, center, rings, labels }
     }
 
     /// The PDF 「PDF 내보내기」 and submit package (`submit_package_write.rs`) write.
     #[cfg(test)]
     pub(crate) fn vector_sheet_pdf(&mut self, map_jpeg: Option<&[u8]>, map_jpeg_px: [u32; 2]) -> Result<Vec<u8>, String> {
-        let inputs = self.sheet_pdf_inputs();
+        let mut inputs = self.sheet_pdf_inputs();
+        inputs.resolve_pending_badges();
         build_vector_pdf(&inputs, map_jpeg, map_jpeg_px)
     }
 
@@ -266,20 +283,13 @@ fn push_part(rings: &mut Vec<StyledSheetRing>, part: &PaintPart, style: DomainSt
 
 fn push_poly(out: &mut Vec<StyledSheetRing>, xy: &[[f64; 2]], s: DomainStyle) {
     if xy.len() >= 2 {
-        out.push(StyledSheetRing {
-            xy: xy.to_vec(), closed: true, stroke_rgba: (s.stroke[3] > 0).then_some(s.stroke),
-            stroke_width_pt: mm_to_pdf_points(f64::from(s.stroke_width_mm)),
-            fill_rgba: (s.fill[3] > 0).then_some(s.fill), dashed: s.dashed,
-        });
+        out.push(StyledSheetRing { xy: xy.to_vec(), closed: true, stroke_rgba: (s.stroke[3] > 0).then_some(s.stroke), stroke_width_pt: mm_to_pdf_points(f64::from(s.stroke_width_mm)), fill_rgba: (s.fill[3] > 0).then_some(s.fill), dashed: s.dashed });
     }
 }
 
 fn push_line(out: &mut Vec<StyledSheetRing>, xy: &[[f64; 2]], stroke: [u8; 4], width_mm: f32, dashed: bool) {
     if xy.len() >= 2 && stroke[3] > 0 {
-        out.push(StyledSheetRing {
-            xy: xy.to_vec(), closed: false, stroke_rgba: Some(stroke),
-            stroke_width_pt: mm_to_pdf_points(f64::from(width_mm)), fill_rgba: None, dashed,
-        });
+        out.push(StyledSheetRing { xy: xy.to_vec(), closed: false, stroke_rgba: Some(stroke), stroke_width_pt: mm_to_pdf_points(f64::from(width_mm)), fill_rgba: None, dashed });
     }
 }
 

@@ -8,7 +8,7 @@ mod review;
 fn drawing_undo_restores_each_completed_move_before_placement_and_map_edits() {
     let mut h = start();
     let before = map_history(&h);
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     let original = item(&h, SheetItem::Legend);
     drag(&mut h, original.center(), egui::vec2(-30.0, 20.0));
     let first = h.app.drawing.item_offsets_mm.clone();
@@ -69,7 +69,7 @@ fn drawing_undo_empty_history_consumes_ctrl_z_with_map_history_still_present() {
 fn drawing_undo_layer_tree_focus_keeps_original_map_history_route() {
     let mut h = start();
     let before = map_history(&h);
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     let name = h
         .app
         .left_layers
@@ -119,7 +119,7 @@ fn drawing_undo_coordinate_priority_survives_leaving_coordinate_tool() {
 #[test]
 fn drawing_undo_resize_restores_size_and_offset_and_ignores_a_plain_click() {
     let mut h = start();
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     let original = item(&h, SheetItem::Legend);
     h.press(original.center(), PointerButton::Primary);
     drag(
@@ -232,7 +232,7 @@ fn drawing_undo_move_preserves_selection_for_follow_up_delete() {
 #[test]
 fn drawing_undo_placement_preserves_selection_of_another_item() {
     let mut h = start();
-    click_text(&mut h, "≡  범례");
+    click_text(&mut h, "범례");
     let at = item(&h, SheetItem::NorthArrow).center();
     h.press(at, PointerButton::Primary);
     key(&mut h, Key::Z, Modifiers::CTRL);

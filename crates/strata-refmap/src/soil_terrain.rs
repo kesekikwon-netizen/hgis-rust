@@ -57,3 +57,129 @@ pub fn terrain_colour(code: &str) -> [u8; 3] {
 pub fn label_text(code: &str) -> &'static str {
     class(code).map_or("", |terrain| terrain.label)
 }
+
+/// Normalizes a raw local SHP/GPKG landform value (2-digit NAAS code, 1-digit integer/decimal string, or
+/// official Korean landform name/label) to one of the eleven official NAAS `soil_type_geo` codes
+/// (`"01"`..`"10"`, `"99"`). Returns `None` for empty, unrecognised, or non-landform values.
+#[must_use]
+pub fn normalize_terrain_code(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(t) = class(trimmed) {
+        return Some(t.code);
+    }
+    if trimmed.len() == 1 && trimmed.as_bytes()[0].is_ascii_digit() {
+        let padded = format!("0{trimmed}");
+        if let Some(t) = class(&padded) {
+            return Some(t.code);
+        }
+    }
+    if let Ok(v) = trimmed.parse::<f64>() {
+        if v.is_finite() && (1.0..=99.0).contains(&v) && (v - v.round()).abs() < 1e-6 {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let n = v.round() as u32;
+            if let Some(t) = class(&format!("{n:02}")) {
+                return Some(t.code);
+            }
+        }
+    }
+    let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    match compact.as_str() {
+        "산악지" => Some("01"),
+        "구릉지" => Some("02"),
+        "산록경사지" | "산록경사" => Some("03"),
+        "곡간지/선상지" | "곡간지·선상지" | "곡간지및선상지" | "곡간및선상지" | "곡간/선상지" | "곡간·선상" | "곡간·선상지" | "곡간지" | "선상지" => Some("04"),
+        "해성평탄지" | "해성평탄" => Some("05"),
+        "하성평탄지" | "하성평탄" => Some("06"),
+        "고원지" => Some("07"),
+        "홍적대지" => Some("08"),
+        "용암류대지" | "용암대지" => Some("09"),
+        "용암류평탄" | "용암류평탄지" | "용암평탄" => Some("10"),
+        "기타" => Some("99"),
+        _ => None,
+    }
+}
+
+/// Extracts and normalizes an official NAAS `soil_type_geo` code from a GDAL table cell, supporting text,
+/// integer, and exact integral float cells (common in Korean ESRI `.dbf` numeric columns).
+#[must_use]
+pub fn cell_terrain_code(cell: Option<&strata_engine::Cell>) -> Option<&'static str> {
+    match cell {
+        Some(strata_engine::Cell::Text(s)) => normalize_terrain_code(s),
+        Some(strata_engine::Cell::Integer(n)) if (1..=99).contains(n) => {
+            normalize_terrain_code(&format!("{n:02}"))
+        }
+        Some(strata_engine::Cell::Real(v))
+            if v.is_finite() && *v >= 1.0 && *v <= 99.0 && (*v - v.round()).abs() < 1e-6 =>
+        {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let n = v.round() as u32;
+            normalize_terrain_code(&format!("{n:02}"))
+        }
+        _ => None,
+    }
+}
+
+fn is_blocked_non_landform_column(name: &str, low: &str) -> bool {
+    const BLOCKED_EN: [&str; 10] = [
+        "code_st", "code_dc", "code_ad", "code_sg", "deepsoil", "soildra", "soildep", "surston",
+        "slope", "erosion",
+    ];
+    const BLOCKED_ID_MEASURE_EN: [&str; 7] = ["_id", "_fid", "_gid", "_seq", "area", "len", "cnt"];
+    const BLOCKED_KO: [&str; 12] = [
+        "심토", "배수", "토심", "자갈", "경사", "침식", "화학", "비옥", "면적", "길이", "순번", "번호",
+    ];
+    BLOCKED_EN.iter().any(|b| low == *b || low.contains(b))
+        || BLOCKED_ID_MEASURE_EN.iter().any(|b| low.ends_with(b) || low.contains(b))
+        || BLOCKED_KO.iter().any(|b| name.contains(b))
+}
+
+fn landform_column_rank(name: &str) -> Option<u8> {
+    let trimmed = name.trim();
+    let low = trimmed.to_ascii_lowercase();
+    if low.is_empty() || is_blocked_non_landform_column(trimmed, &low) {
+        return None;
+    }
+    if low == "soil_type_geo" {
+        return Some(1);
+    }
+    if matches!(low.as_str(), "soil_type_" | "tpgrp_tpcd" | "tpgrp_cd" | "soil_t_geo" | "soil_geo" | "tpgrp") {
+        return Some(2);
+    }
+    // Include `"분포지"` / `"분포지\u{fffd}"`: exact 10-byte ESRI `.dbf` UTF-8 truncation of `"분포지형"` (12 bytes).
+    if matches!(low.as_str(), "tpgrp_nm" | "topography")
+        || matches!(trimmed, "분포지형" | "분포지형코드" | "분포지형명" | "분포지" | "분포지\u{fffd}")
+    {
+        return Some(3);
+    }
+    let has_code_or_name_hint = low.contains("cd")
+        || low.contains("code")
+        || low.contains("nm")
+        || low.contains("name")
+        || trimmed.contains("코드")
+        || trimmed.contains("명")
+        || trimmed.contains("유형")
+        || trimmed.contains("구분");
+    if trimmed.contains("분포지형")
+        || (trimmed.contains("분포") && trimmed.contains("지형"))
+        || (low.contains("tpgrp") && has_code_or_name_hint)
+    {
+        return Some(4);
+    }
+    None
+}
+
+/// Selects the highest-priority 분포지형 (`soil_type_geo`) column from a SHP/GPKG schema, returning the
+/// exact case-preserved column name. Explicitly rejects non-landform soil attributes (심토토성, 배수등급,
+/// 유효토심, 자갈함량, 경사, 침식).
+#[must_use]
+pub fn pick_landform_column(columns: &[(String, strata_engine::ColumnKind)]) -> Option<String> {
+    columns
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, (name, _))| landform_column_rank(name).map(|rank| (rank, idx, name)))
+        .min_by_key(|(rank, idx, _)| (*rank, *idx))
+        .map(|(_, _, name)| name.clone())
+}

@@ -234,6 +234,7 @@ impl StrataAppState {
             return;
         };
         let mpp = self.home_map.viewport.meters_per_pixel.max(1e-6);
+        let z_mpp = self.home_map.sheet_zoom.map_or(mpp, |zoom| mpp * f64::from(zoom));
         let view = TileView::from_viewport(&self.home_map.viewport, rect, self.work_crs);
         for (layer, opacity) in rows {
             let circle = ScreenCircle { center: view.meters_to_screen(rect, centre), radius: (layer.radius_m / mpp) as f32 };
@@ -242,7 +243,7 @@ impl StrataAppState {
                 p,
                 rect,
                 layer.kind,
-                crate::basemap_tiles::level_for(layer.kind.grid(), mpp, rect).min(layer.max_zoom),
+                crate::basemap_tiles::level_for(layer.kind.grid(), z_mpp, rect).min(layer.max_zoom),
                 &view,
                 &circle,
                 &mut self.basemap_textures,

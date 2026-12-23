@@ -36,6 +36,7 @@ pub struct DrawingSheet {
     pub legend_visible: bool,
     pub title_block_visible: bool,
     pub legend_font_pt: u32,
+    pub legend_heritage_font_pt: u32,
     pub legend_bold: bool,
     pub legend_italic: bool,
 }
@@ -74,14 +75,15 @@ impl DrawingSheet {
             grid_interval_m: 100.0,
             grid_follow_map: false,
             grid_offset_xy_m: [0.0, 0.0],
-            show_site_names_under_5000: false,
+            show_site_names_under_5000: true,
             north_arrow_style: NorthArrowStyle::SingleArrow,
             north_arrow_size_mm: 28.0,
             scale_bar_style: ScaleBarStyle::DoubleBox,
             legend_title: "범례".to_owned(),
             legend_visible: true,
             title_block_visible: true,
-            legend_font_pt: 10,
+            legend_font_pt: 6,
+            legend_heritage_font_pt: 6,
             legend_bold: true,
             legend_italic: false,
         };
@@ -143,7 +145,6 @@ impl DrawingSheet {
     /// (`target/cpp-ref/src/app/KaDrawingStudio.cpp:456-554, 1350-1356`).
     pub fn reset_paper_mm(&mut self, width_mm: f64, height_mm: f64) {
         let (w, h) = (width_mm.max(20.0), height_mm.max(20.0));
-        let (old_w, old_h) = (self.width_mm, self.height_mm);
         self.orientation = if w > h {
             SheetOrientation::Landscape
         } else {
@@ -156,20 +157,8 @@ impl DrawingSheet {
         self.height_mm = h;
         self.map_frame = default_map_rect_mm(w, h);
         if self.legend_kept_on_page {
-            if old_w >= 20.0 && old_h >= 20.0 {
-                let cx = self.legend_rect.x_mm + self.legend_rect.width_mm * 0.5;
-                let cy = self.legend_rect.y_mm + self.legend_rect.height_mm * 0.5;
-                if (-2.0..=old_w + 2.0).contains(&cx) && (-2.0..=old_h + 2.0).contains(&cy) {
-                    if self.legend_rect.y_mm > old_h * 0.55 {
-                        self.legend_rect.y_mm += h - old_h;
-                    }
-                    if self.legend_rect.x_mm > old_w * 0.5 {
-                        self.legend_rect.x_mm += w - old_w;
-                    }
-                }
-            } else {
-                self.legend_rect = default_legend_rect_mm(self.map_frame);
-            }
+            // Re-anchor legend inside the new paper's map frame so switching paper sizes auto-fits cleanly.
+            self.legend_rect = default_legend_rect_mm(self.map_frame);
         } else {
             self.legend_rect.x_mm = w + 15.0;
         }

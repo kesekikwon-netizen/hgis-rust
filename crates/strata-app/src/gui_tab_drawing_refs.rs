@@ -6,10 +6,11 @@ use eframe::egui::{Align2, Color32, FontFamily, FontId, Rect, Stroke};
 use strata_canvas2d::viewport::ViewportTransform;
 
 use super::gui_tab_drawing_frame::SheetFrame;
+use super::gui_tab_drawing_legend::ResolvedSheetLegend;
 use crate::app_state::StrataAppState;
 use crate::gui_tab_map::LABEL_FONT_FAMILY;
 use crate::gui_tab_map::{paint_placed_labels, LabelDraw};
-use crate::sheet_numbers::{badge_look, legend_site_rows, names_shown, Badge, SheetPaper, NAME_HALO_MM, NAME_MM};
+use crate::sheet_numbers::{badge_look, names_shown, Badge, BadgePlaceMode, SheetPaper, NAME_HALO_MM, NAME_MM};
 use crate::survey_style::mm_to_points;
 
 #[cfg(test)]
@@ -31,7 +32,7 @@ pub(crate) fn sheet_writes_labels_of(key: &str) -> bool {
 /// The names of the sites in place of their numbers: black letters of 2.2 mm with a white edge and no box,
 /// each centred on its place (`HeritageLayoutNumbers.cpp:1066-1083`).
 fn paint_site_names(f: &SheetFrame, badges: &[Badge]) {
-    let font = FontId::new(NAME_MM * f.px_per_mm, FontFamily::Proportional);
+    let font = FontId::new(f.font_px(NAME_MM * f.px_per_mm), FontFamily::Proportional);
     let draws: Vec<LabelDraw> = badges
         .iter()
         .map(|badge| {
@@ -56,49 +57,118 @@ impl StrataAppState {
     }
 
     /// The base map, tile maps, cadastral tiles, and aligned user pictures (`MainWindowAlign.cpp:653-664`)
-    /// checked on the map, clipped to the sheet map frame under the reference vector and survey layers.
-    pub(super) fn paint_sheet_tile_layers(&mut self, f: &SheetFrame, view: ViewportTransform, paper_zoom: f32) {
+    /// checked on the map, clipped to `target_rect` inside the sheet map frame.
+    pub(super) fn paint_sheet_tile_layers(
+        &mut self,
+        f: &SheetFrame,
+        target_rect: Rect,
+        view: ViewportTransform,
+        paper_zoom: f32,
+    ) {
         let ctx = f.map_p.ctx().clone();
         self.with_map_view(view, paper_zoom, |app| {
-            app.paint_basemap_layer(&ctx, &f.map_p, f.map_rect);
-            app.paint_reference_tile_layers(&ctx, &f.map_p, f.map_rect);
-            app.paint_cadastral_layer(&ctx, &f.map_p, f.map_rect);
-            app.paint_picture_layers(&ctx, &f.map_p, f.map_rect);
+            app.paint_basemap_layer(&ctx, &f.map_p, target_rect);
+            app.paint_reference_tile_layers(&ctx, &f.map_p, target_rect);
+            app.paint_cadastral_layer(&ctx, &f.map_p, target_rect);
+            app.paint_picture_layers(&ctx, &f.map_p, target_rect);
         });
     }
 
     /// Draws what is checked on the map into the map frame: the tile maps, the reference rows, and over them the survey's
     /// own layers (survey area, trenches, features, the distance rings), as the map draws them.
+    #[allow(dead_code)]
     pub(crate) fn paint_sheet_reference_layers(&mut self, f: &SheetFrame) {
-        let (view, paper_zoom) = sheet_reference_view(f.map_rect, f.m2w(f.map_rect.center()), f.px_per_meter, f.px_per_mm);
-        self.paint_sheet_tile_layers(f, view, paper_zoom);
-        let ctx = f.map_p.ctx().clone();
-        self.paint_reference_vector_layers_in(&ctx, &f.map_p, f.map_rect, &view, paper_zoom, sheet_writes_labels_of);
-        self.paint_survey_tables_in(&ctx, &f.map_p, f.map_rect, &view, paper_zoom);
-        self.paint_sheet_heritage_badges(f);
+        self.paint_sheet_reference_layers_with(f, None);
+    }
+
+    pub(crate) fn paint_sheet_reference_layers_with(&mut self, f: &SheetFrame, resolved: Option<&ResolvedSheetLegend>) {
+        // Intersect with visible desk viewport so zooming in deeply never blows the 256-tile cap
+        // or blurs rasterized reference vectors, while heritage badge numbering stays invariant over full `map_rect`.
+        let vis_map = f.map_rect.intersect(f.rect);
+        if vis_map.width() > 1.0 && vis_map.height() > 1.0 {
+            let (view, paper_zoom) =
+                sheet_reference_view(vis_map, f.m2w(vis_map.center()), f.px_per_meter, f.px_per_mm);
+            self.paint_sheet_tile_layers(f, vis_map, view, paper_zoom);
+            let ctx = f.map_p.ctx().clone();
+            let pt_per_mm = f64::from(mm_to_points(1.0));
+            let label_view = strata_mapengine::ViewBox {
+                centre: [f.scx, f.scy],
+                metres_per_point: (f.scale_denom / 1000.0) / pt_per_mm,
+                width_pt: f.map_frame.width_mm * pt_per_mm,
+                height_pt: f.map_frame.height_mm * pt_per_mm,
+            };
+            self.paint_reference_vector_layers_sheet(
+                &ctx, &f.map_p, vis_map, &view, paper_zoom, sheet_writes_labels_of, label_view, f.interactive,
+            );
+            self.paint_survey_tables_in(&ctx, &f.map_p, vis_map, &view, paper_zoom);
+        }
+        self.paint_sheet_heritage_badges_with(f, resolved);
     }
 
     /// The numbers of the heritage sites near the survey area, each on its site: a circle in the colour
     /// of the kind with the number in it, and no line to it (`HeritageLayoutNumbers.cpp:1027-1110`).
     pub(super) fn paint_sheet_heritage_badges(&mut self, f: &SheetFrame) {
-        let (north_west, south_east) = (f.m2w(f.map_rect.left_top()), f.m2w(f.map_rect.right_bottom()));
-        let sheet_box = [north_west[0], south_east[1], south_east[0], north_west[1]];
-        // At 1:5,000 and larger a sheet that asks for it writes the names in place of the numbers (`:630-632`).
-        let names = names_shown(f.scale_denom, self.drawing.sheet.show_site_names_under_5000);
+        self.paint_sheet_heritage_badges_with(f, None);
+    }
+
+    pub(super) fn paint_sheet_heritage_badges_with(&mut self, f: &SheetFrame, resolved: Option<&ResolvedSheetLegend>) {
+        // Pure-f64 paper-mm bounds: bit-for-bit invariant across interactive sheet pan/zoom!
+        let sheet_box = resolved.map_or_else(|| f.sheet_world_box_mm(), |r| r.sheet_box);
+        let names = resolved.map_or_else(
+            || names_shown(f.scale_denom, self.drawing.sheet.show_site_names_under_5000),
+            |r| r.names,
+        );
         let ctx = f.map_p.ctx().clone();
-        let numbered = self.sheet_heritage_badges_async(&ctx, sheet_box);
-        // The letters of a name, measured at a size of 100 and carried to 2.2 mm (`nameBoxMm`, `:117-123`).
-        let letters_mm = |name: &str| f64::from(ctx.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::new(100.0, FontFamily::Proportional), Color32::BLACK)).size().x / 100.0 * NAME_MM);
+        let numbered = match resolved {
+            Some(r) => std::sync::Arc::clone(&r.numbered),
+            None => {
+                let b = self.sheet_heritage_badges_async(&ctx, sheet_box);
+                self.drawing.legend_badges = std::sync::Arc::clone(&b);
+                b
+            }
+        };
+        // Measure site name width at resident 12 pt (cached by epaint's built-in GalleyCache)
+        // instead of rasterizing throwaway 100 pt CJK bitmaps into the 16k GlyphAtlas.
+        let letters_mm = |name: &str| {
+            f64::from(
+                ctx.fonts_mut(|fonts| {
+                    fonts.layout_no_wrap(name.to_owned(), FontId::new(12.0, FontFamily::Proportional), Color32::BLACK)
+                })
+                .size()
+                .x / 12.0
+                    * NAME_MM,
+            )
+        };
         let letters: Option<Vec<f64>> = names.then(|| numbered.iter().map(|badge| letters_mm(&badge.name)).collect());
-        // The paper in millimetres from the sheet's corner: the map frame, and the legend card over it.
-        let numbered = legend_site_rows(&numbered, names);
-        let (per_mm, corner) = (f64::from(f.px_per_mm), f.sheet_rect.min);
-        let mm = |rect: Rect| [f64::from(rect.left() - corner.x) / per_mm, f64::from(rect.top() - corner.y) / per_mm, f64::from(rect.right() - corner.x) / per_mm, f64::from(rect.bottom() - corner.y) / per_mm];
-        let per_metre = f.px_per_meter / per_mm;
-        let to_paper = strata_layout::badge_rings::ToPaper { scale: [per_metre, -per_metre], shift: [f64::from(f.mc.x - corner.x) / per_mm - f.scx * per_metre, f64::from(f.mc.y - corner.y) / per_mm + f.scy * per_metre] };
-        let card = self.sheet_legend_card(f, numbered).map(|card| card.rect).filter(|card| card.intersects(f.map_rect));
-        let paper = SheetPaper { to_paper, frame: mm(f.map_rect), blocks: card.map(mm).into_iter().collect(), scale: f.scale_denom, names: letters };
-        let badges = self.sheet_heritage_badges_placed_async(&ctx, sheet_box, paper);
+        let frame = f.map_frame_bounds_mm();
+        let to_paper = f.to_paper_mm();
+        let legend_rect_mm = match resolved {
+            Some(r) => r.legend_rect_mm,
+            None => {
+                let rows = self.sheet_legend_rows_for_box(sheet_box, &numbered, names);
+                let has_dem = self.sheet_legend_dem_ramp().is_some();
+                self.sheet_legend_rect_mm(&rows, &numbered, has_dem)
+            }
+        };
+        let blocks: Vec<[f64; 4]> = legend_rect_mm
+            .map(|(base, off)| {
+                let x0 = base.x_mm + f64::from(off[0]);
+                let y0 = base.y_mm + f64::from(off[1]);
+                [x0, y0, x0 + base.width_mm, y0 + base.height_mm]
+            })
+            .filter(|b| b[0] < frame[2] && b[2] > frame[0] && b[1] < frame[3] && b[3] > frame[1])
+            .into_iter()
+            .collect();
+        let paper = SheetPaper { to_paper, frame, blocks, scale: f.scale_denom, names: letters };
+        let mode = if f.interactive {
+            let dragging = self.drawing.canvas_legend_drag_active
+                || self.drawing.panel_legend_drag_active
+                || self.drawing.map_adjust_dragging;
+            BadgePlaceMode::Interactive { dragging }
+        } else {
+            BadgePlaceMode::Immediate
+        };
+        let badges = self.sheet_heritage_badges_placed_with_numbered(&ctx, numbered, paper, mode);
         if names {
             return paint_site_names(f, &badges);
         }
@@ -109,7 +179,7 @@ impl StrataAppState {
             let (at, [red, green, blue], [ink_red, ink_green, ink_blue]) = (f.w2m(badge.placed), badge.colour, look.ink);
             // The circle has a black edge of 0.15 mm (`:1046-1050`).
             f.map_p.circle(at, look.diameter * 0.5, Color32::from_rgb(red, green, blue), Stroke::new(0.15 * f.px_per_mm, Color32::BLACK));
-            f.map_p.text(at, Align2::CENTER_CENTER, badge.number.to_string(), FontId::new(look.letter, family.clone()), Color32::from_rgb(ink_red, ink_green, ink_blue));
+            f.map_p.text(at, Align2::CENTER_CENTER, badge.number.to_string(), FontId::new(f.font_px(look.letter), family.clone()), Color32::from_rgb(ink_red, ink_green, ink_blue));
         }
     }
 }

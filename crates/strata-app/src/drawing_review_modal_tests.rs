@@ -81,11 +81,11 @@ fn review_export_modal_blocks_real_sheet_undo_and_map_context() {
     move_legend(&mut h);
     let moved = h.app.drawing.item_offsets_mm.clone();
     let before = map_history(&h);
+    // Ctrl+E now runs direct merged-survey EPSG:5179 export without opening the complex review modal;
+    // open the dormant ExportSubmitPackage modal directly to verify it blocks sheet Undo and context menu.
+    h.app.modals.active = Some(Modal::ExportSubmitPackage);
     h.frame_with_modifiers(
-        vec![
-            key_event(Key::E, Modifiers::CTRL, true),
-            key_event(Key::Z, Modifiers::CTRL, true),
-        ],
+        vec![key_event(Key::Z, Modifiers::CTRL, true)],
         Modifiers::CTRL,
     );
     assert_eq!(h.app.modals.active, Some(Modal::ExportSubmitPackage));
@@ -93,7 +93,6 @@ fn review_export_modal_blocks_real_sheet_undo_and_map_context() {
         h.app.drawing.item_offsets_mm, moved,
         "opening export leaked Undo"
     );
-    up(&mut h, Key::E, Modifiers::CTRL);
     up(&mut h, Key::Z, Modifiers::CTRL);
     key(&mut h, Key::Z, Modifiers::CTRL);
     assert_eq!(h.app.drawing.item_offsets_mm, moved);

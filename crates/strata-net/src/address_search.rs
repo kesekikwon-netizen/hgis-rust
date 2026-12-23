@@ -13,6 +13,10 @@ mod address_catalog;
 mod address_parcel;
 #[path = "address_geocode.rs"]
 mod address_geocode;
+#[path = "address_vworld_parcel.rs"]
+mod address_vworld_parcel;
+#[path = "address_vworld_pnu.rs"]
+mod address_vworld_pnu;
 #[path = "address_vworld_search.rs"]
 mod address_vworld_search;
 #[path = "address_query.rs"]
@@ -28,3 +32,6 @@ pub use address_types::*;
 #[cfg(test)]
 #[path = "address_search_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "address_search_tests_v2.rs"]
+mod tests_v2;

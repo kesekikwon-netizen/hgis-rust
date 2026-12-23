@@ -65,3 +65,17 @@ fn the_magnet_takes_the_nearest_place_within_reach() {
     assert_eq!(nearest_on([30.3, 29.8], &square, &points, 1.0), Some([30.0, 30.0]));
     assert_eq!(nearest_on([5.0, 5.0], &square, &points, 1.0), None);
 }
+
+#[test]
+fn paper_bounded_box_flips_inside_sheet_and_vertical_attachment_hits_top_or_bottom() {
+    let paper = [210.0, 297.0];
+    let near_right = super::free_box_rect_in_paper([200.0, 15.0], &[], paper);
+    assert!(near_right.x >= 2.0 && near_right.x + near_right.w <= paper[0] - 2.0, "{near_right:?}");
+    assert!(near_right.y >= 2.0 && near_right.y + near_right.h <= paper[1] - 2.0, "{near_right:?}");
+
+    // Box centered above tip -> shaft attaches to bottom edge, not left edge.
+    let tip = [100.0, 80.0];
+    let above = BoxMm { x: 87.0, y: 64.8, w: 26.0, h: 7.2 };
+    let shape = callout_shape(tip, above);
+    assert!((shape.shaft[0][0] - 100.0).abs() < 1e-9 && (shape.shaft[0][1] - 72.0).abs() < 1e-9, "{:?}", shape.shaft[0]);
+}

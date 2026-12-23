@@ -16,7 +16,7 @@ use gdal::{Dataset, DriverManager};
 use crate::EngineError;
 
 /// The value that stands for "no height" in the grid while GDAL works on it (the NGII files use the same).
-const NO_DATA: f64 = -9999.0;
+pub(crate) const NO_DATA: f64 = -9999.0;
 /// More cells than this on a side is no DEM of a survey's surroundings.
 const MAX_SIDE: f64 = 20_000.0;
 /// Points GDAL puts on each edge of a file's box when it carries the box into the target CRS.
@@ -119,7 +119,7 @@ fn target_cell_side(
 }
 
 /// A file with its box in the target CRS and the side of its cells.
-fn opened(file: &Path, target: &SpatialRef) -> Result<(Dataset, [f64; 4], f64), EngineError> {
+pub(crate) fn opened(file: &Path, target: &SpatialRef) -> Result<(Dataset, [f64; 4], f64), EngineError> {
     let (source, gt, crs) = north_up(file)?;
     let (across, down) = source.raster_size();
     // Sizes of a raster file are far below 2^53.

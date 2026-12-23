@@ -199,6 +199,7 @@ pub(super) fn search_vworld_sync(
                 lat,
                 bbox: None,
                 pnu,
+                ring_wgs84: Vec::new(),
             });
         }
     }

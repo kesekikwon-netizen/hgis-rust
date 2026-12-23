@@ -98,3 +98,129 @@ fn execute_location_search_until_respects_cancel_and_avoids_double_nominatim() {
     );
 }
 
+#[test]
+fn parcel_parser_handles_unicode_dashes_spaces_zero_sub_and_loose_shorthand() {
+    assert_eq!(normalize_parcel_input("대구 동구 방촌동 산 12 － 3 번지"), "대구 동구 방촌동 산 12-3 번지");
+    assert!(looks_like_lot("방촌동 123 - 4 번지"));
+    assert!(looks_like_lot("방촌동 산 12－3"));
+    assert!(is_bare_lot_only("123-4"));
+    assert!(is_bare_lot_only("산 12 - 3 번지"));
+    assert!(!is_bare_lot_only("방촌동 123-4"));
+
+    let p = address_parcel::parse_parcel_address("대구 동구 방촌동 123 - 0 번지").expect("explicit -0 parses");
+    assert_eq!((p.mountain, p.main, p.sub), (false, 123, 0));
+    assert_eq!(p.area, vec!["대구광역시", "동구", "방촌동"]);
+
+    let m = address_parcel::parse_parcel_address("경북 경주시 인왕동 산 12－3").expect("unicode dash mountain parses");
+    assert_eq!((m.mountain, m.main, m.sub), (true, 12, 3));
+
+    let loose = address_parcel::parse_loose_parcel("방촌동 산 12-3").expect("shorthand dong+lot parses");
+    assert_eq!(loose.area_suffix, vec!["방촌동"]);
+    assert!(address_parcel::matches_loose_parcel(&loose, &address_parcel::ParcelAddress {
+        area: vec!["대구광역시".to_owned(), "동구".to_owned(), "방촌동".to_owned()],
+        mountain: true,
+        main: 12,
+        sub: 3,
+    }));
+}
+
+#[test]
+fn vworld_geocoder_parcel_verifies_exact_lot_rejects_centroid_fallback_and_synthesizes_pnu() {
+    let expected = address_parcel::parse_parcel_address("경상북도 경주시 인왕동 76-2").expect("expected parcel");
+    let exact_ok = r#"{
+        "response": {
+            "status": "OK",
+            "refined": {
+                "text": "경상북도 경주시 인왕동 76-2",
+                "structure": { "level4LC": "4713010100", "level5": "76-2대" }
+            },
+            "result": { "point": { "x": "129.2247", "y": "35.8347" } }
+        }
+    }"#.as_bytes();
+    let hit = address_vworld_parcel::parse_vworld_geocoder_parcel(exact_ok, &expected).expect("exact lot must match");
+    assert_eq!(hit.pnu, "4713010100100760002");
+
+    // Silent dong-centroid fallback with empty level5 / wrong lot must be rejected.
+    let centroid_fallback = r#"{
+        "response": {
+            "status": "OK",
+            "refined": {
+                "text": "경상북도 경주시 인왕동",
+                "structure": { "level4LC": "4713010100", "level5": "" }
+            },
+            "result": { "point": { "x": "129.2200", "y": "35.8300" } }
+        }
+    }"#.as_bytes();
+    assert!(address_vworld_parcel::parse_vworld_geocoder_parcel(centroid_fallback, &expected).is_none());
+
+    let poly_reply = r#"{
+        "response": {
+            "status": "OK",
+            "result": {
+                "featureCollection": {
+                    "features": [{
+                        "properties": { "pnu": "4713010100100760002" },
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[[129.224,35.834],[129.225,35.834],[129.225,35.835],[129.224,35.835],[129.224,35.834]]]
+                        }
+                    }]
+                }
+            }
+        }
+    }"#.as_bytes();
+    let (ring, bbox, pnu) = address_vworld_parcel::parse_parcel_polygon_reply(poly_reply).expect("parcel polygon parses");
+    assert_eq!(ring.len(), 5);
+    assert_eq!(pnu, "4713010100100760002");
+    assert!((bbox[0] - 129.224).abs() < 1e-6 && (bbox[3] - 35.835).abs() < 1e-6);
+}
+
+#[test]
+fn vworld_admin_map_parses_sido_sigungu_and_emd_boundaries() {
+    use crate::vworld_client::{parse_admin_boundary_features, AdminBoundaryLevel};
+    let sample = r#"{
+        "response": {
+            "status": "OK",
+            "result": {
+                "featureCollection": {
+                    "features": [{
+                        "properties": { "ctp_kor_nm": "대구광역시", "ctprvn_cd": "27" },
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[[128.4,35.7],[128.8,35.7],[128.8,36.1],[128.4,36.1],[128.4,35.7]]]
+                        }
+                    }]
+                }
+            }
+        }
+    }"#.as_bytes();
+    let list = parse_admin_boundary_features(sample, AdminBoundaryLevel::Sido, None, None).expect("sido parses");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].short_name, "대구");
+    assert_eq!(list[0].code, "27");
+
+    // Sejong EMD URL and parser must not require a spurious `"세종시"` token.
+    let sejong_url = crate::vworld_client::emd_boundaries_url("FAKE", "세종", "세종시", None);
+    assert!(sejong_url.contains("36110"), "Sejong EMD URL must query 36110: {sejong_url}");
+    let sejong_emd = r#"{
+        "response": {
+            "status": "OK",
+            "result": {
+                "featureCollection": {
+                    "features": [{
+                        "properties": { "emd_kor_nm": "조치원읍", "full_nm": "세종특별자치시 조치원읍", "emd_cd": "36110250" },
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[[127.28,36.59],[127.31,36.59],[127.31,36.62],[127.28,36.62],[127.28,36.59]]]
+                        }
+                    }]
+                }
+            }
+        }
+    }"#.as_bytes();
+    let emds = parse_admin_boundary_features(sejong_emd, AdminBoundaryLevel::Emd, Some("세종특별자치시"), Some("세종시"))
+        .expect("Sejong EMD parses");
+    assert_eq!(emds.len(), 1);
+    assert_eq!(emds[0].name, "조치원읍");
+}
+

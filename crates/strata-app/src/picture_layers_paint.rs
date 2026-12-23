@@ -2,14 +2,36 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Shape, TextureHandle};
-use strata_canvas2d::viewport::ViewportTransform;
+use eframe::egui::{self, Pos2, Rect, TextureHandle};
 use strata_engine::Transformer;
 
+use super::mesh::{paint_picture_composite, paint_picture_mesh_uv, windows_intersect};
+
+#[cfg(test)]
+pub(super) fn paint_picture_mesh(
+    layer: &PictureLayer,
+    shown: Wanted,
+    texture: &TextureHandle,
+    p: &egui::Painter,
+    rect: Rect,
+    viewport: &strata_canvas2d::viewport::ViewportTransform,
+    work_epsg_opacity: (u32, f32),
+) -> bool {
+    paint_picture_mesh_uv(
+        layer,
+        shown.window,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        texture,
+        p,
+        rect,
+        viewport,
+        work_epsg_opacity,
+    )
+}
 use super::read::{DETAIL_DEBOUNCE, SLOT_DRAWING, SLOT_MAP};
 use super::{pixel_at, place, PictureLayer, Wanted, MOST_SIDE, PICTURE_PREFIX};
 use crate::app_state::StrataAppState;
-use crate::gui_tab_map::{s2w, w2s};
+use crate::gui_tab_map::s2w;
 
 fn window_covers(outer: [usize; 4], inner: [usize; 4]) -> bool {
     outer[0] <= inner[0]
@@ -50,8 +72,8 @@ impl PictureLayer {
         }
     }
 
-    /// Visible source-pixel bounds `[c0, r0, cols, rows]` with optional fractional padding; rejects non-finite bounds.
-    pub(super) fn source_window(&self, view: [f64; 4], work_epsg: u32, pad_frac: f64) -> Option<[usize; 4]> {
+    /// Projects `view` into unpadded float source-pixel bounds `[lo_c, lo_r, hi_c, hi_r]` ONCE per frame.
+    fn source_pixel_bounds(&self, view: [f64; 4], work_epsg: u32) -> Option<[f64; 4]> {
         if !view.iter().all(|v| v.is_finite()) { return None; }
         let in_source = match self.source_epsg {
             Some(epsg) if epsg != work_epsg => Transformer::new(work_epsg, epsg).and_then(|carry| carry.transform_box(view)).ok()?,
@@ -62,6 +84,10 @@ impl PictureLayer {
         let (lo_c, hi_c) = pixels.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
         let (lo_r, hi_r) = pixels.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
         if !(lo_c.is_finite() && hi_c.is_finite() && lo_r.is_finite() && hi_r.is_finite()) { return None; }
+        Some([lo_c, lo_r, hi_c, hi_r])
+    }
+
+    fn bounds_to_window(&self, [lo_c, lo_r, hi_c, hi_r]: [f64; 4], pad_frac: f64) -> Option<[usize; 4]> {
         let (pad_c, pad_r) = ((hi_c - lo_c) * pad_frac, (hi_r - lo_r) * pad_frac);
         let (c0, c1) = ((lo_c - pad_c).floor().max(0.0), (hi_c + pad_c).ceil().min(self.size[0] as f64));
         let (r0, r1) = ((lo_r - pad_r).floor().max(0.0), (hi_r + pad_r).ceil().min(self.size[1] as f64));
@@ -71,12 +97,13 @@ impl PictureLayer {
 
     #[cfg(test)]
     pub(crate) fn wanted(&self, view: [f64; 4], mpp: f64, work_epsg: u32) -> Option<Wanted> {
-        self.wanted_bounded(view, mpp, work_epsg, MOST_SIDE)
+        let bounds = self.source_pixel_bounds(view, work_epsg)?;
+        self.wanted_from_bounds(bounds, mpp, work_epsg, MOST_SIDE)
     }
 
-    /// Projects 1-pixel ground spans per axis into `work_epsg` so EPSG:4326 degree rasters size in metres.
-    pub(super) fn wanted_bounded(&self, view: [f64; 4], mpp: f64, work_epsg: u32, max_side: usize) -> Option<Wanted> {
-        let window = self.source_window(view, work_epsg, 0.5)?;
+    /// Projects 1-pixel ground spans per axis into `work_epsg` using pre-computed `bounds`.
+    pub(super) fn wanted_from_bounds(&self, bounds: [f64; 4], mpp: f64, work_epsg: u32, max_side: usize) -> Option<Wanted> {
+        let window = self.bounds_to_window(bounds, 0.5)?;
         let (mid_c, mid_r) = (window[0] as f64 + window[2] as f64 * 0.5, window[1] as f64 + window[3] as f64 * 0.5);
         let (mut p0, mut px, mut py) = (place(&self.transform, mid_c, mid_r), place(&self.transform, mid_c + 1.0, mid_r), place(&self.transform, mid_c, mid_r + 1.0));
         if let Some(epsg) = self.source_epsg.filter(|&e| e != work_epsg) {
@@ -155,56 +182,23 @@ impl PictureLayer {
             (None, None, _) => None,
         }
     }
-}
-
-/// Builds and emits a textured mesh for `shown`; fails closed on PROJ transform error or non-finite coords.
-pub(super) fn paint_picture_mesh(
-    layer: &PictureLayer,
-    shown: Wanted,
-    texture: &TextureHandle,
-    p: &egui::Painter,
-    rect: Rect,
-    viewport: &ViewportTransform,
-    work_epsg_opacity: (u32, f32),
-) -> bool {
-    let (work_epsg, opacity) = work_epsg_opacity;
-    let carry = match layer.source_epsg.filter(|&epsg| epsg != work_epsg) {
-        Some(epsg) => match Transformer::new(epsg, work_epsg) {
-            Ok(tr) => Some(tr),
-            Err(_) => return false,
-        },
-        None => None,
-    };
-    let steps = if carry.is_some() { 8 } else { 1 };
-    let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let tint = Color32::from_rgba_premultiplied(alpha, alpha, alpha, alpha);
-    let mut mesh = Mesh::with_texture(texture.id());
-    for j in 0..=steps {
-        for i in 0..=steps {
-            let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
-            let col = shown.window[0] as f64 + f64::from(u) * shown.window[2] as f64;
-            let row = shown.window[1] as f64 + f64::from(v) * shown.window[3] as f64;
-            let mut xy = place(&layer.transform, col, row);
-            if let Some(carry) = &carry {
-                let Ok(mapped) = carry.transform(xy) else { return false };
-                xy = mapped;
-            }
-            if !(xy[0].is_finite() && xy[1].is_finite()) { return false; }
-            let pos: Pos2 = w2s(rect, viewport, xy);
-            if !(pos.x.is_finite() && pos.y.is_finite()) { return false; }
-            mesh.vertices.push(egui::epaint::Vertex { pos, uv: Pos2::new(u, v), color: tint });
+    /// Returns composite `(shown, overview)` when `shown` partially covers `vis` at higher density
+    /// with matching brightness so panning 1 px past the crop pad never flashes the whole viewport blurry.
+    fn composite_pair(&self, slot: usize, visible: Option<[usize; 4]>) -> Option<((Wanted, &TextureHandle), (Wanted, &TextureHandle), [usize; 4])> {
+        let vis = visible?;
+        let s = &self.cache.slots[slot];
+        let (sw, st, sb) = s.shown.as_ref()?;
+        let (ow, ot, ob) = s.overview.as_ref()?;
+        if sb == ob
+            && !window_covers(sw.window, vis)
+            && windows_intersect(sw.window, vis)
+            && min_density(sw) > min_density(ow)
+        {
+            Some(((*sw, st), (*ow, ot), vis))
+        } else {
+            None
         }
     }
-    let per_row = steps + 1;
-    for j in 0..steps {
-        for i in 0..steps {
-            let a = j * per_row + i;
-            mesh.add_triangle(a, a + 1, a + per_row + 1);
-            mesh.add_triangle(a, a + per_row + 1, a + per_row);
-        }
-    }
-    p.add(Shape::mesh(mesh));
-    true
 }
 
 impl StrataAppState {
@@ -237,35 +231,45 @@ impl StrataAppState {
             if let Some(why) = layer.take_arrived(slot, ctx) {
                 if first_error.is_none() { first_error = Some(why); }
             }
-            let visible = layer.source_window(view, work_epsg, 0.0);
+            let bounds = layer.source_pixel_bounds(view, work_epsg);
+            let visible = bounds.and_then(|b| layer.bounds_to_window(b, 0.0));
             let ready_for_brightness = immediate || layer.poll_brightness_at(now, ctx);
-            if ready_for_brightness && !layer.is_failed_for_current(slot) {
-                if let (Some(vis), Some(want)) = (visible, layer.wanted_bounded(view, eff_mpp, work_epsg, max_side)) {
-                    if layer.serves(slot, vis, &want) {
-                        layer.clear_pending_detail(slot);
-                    } else if layer.has_current_reading(slot) {
-                        layer.track_inflight_detail(slot, want, now, dragging);
-                    } else {
-                        let has_stand_in = layer.has_live_texture_for(slot, layer.brightness);
-                        let should_start = if immediate || !has_stand_in {
-                            true
-                        } else if dragging {
-                            layer.reset_detail_debounce(slot, want, now);
-                            false
+            if layer.is_failed_for_current(slot) {
+                layer.clear_pending_detail(slot);
+            } else if ready_for_brightness {
+                if let (Some(b), Some(vis)) = (bounds, visible) {
+                    if let Some(want) = layer.wanted_from_bounds(b, eff_mpp, work_epsg, max_side) {
+                        if layer.serves(slot, vis, &want) {
+                            layer.clear_pending_detail(slot);
+                        } else if layer.has_current_reading(slot) {
+                            layer.track_inflight_detail(slot, want, now, dragging);
                         } else {
-                            layer.poll_detail_debounce(slot, want, now, ctx)
-                        };
-                        if should_start {
-                            if !layer.start_reading(slot, want, ctx.clone()) {
+                            let has_stand_in = layer.has_live_texture_for(slot, layer.brightness);
+                            let should_start = if immediate || !has_stand_in {
+                                true
+                            } else if dragging {
                                 layer.reset_detail_debounce(slot, want, now);
+                                false
+                            } else {
+                                layer.poll_detail_debounce(slot, want, now, ctx)
+                            };
+                            if should_start {
+                                if layer.start_reading(slot, want, ctx.clone()) {
+                                    layer.clear_pending_detail(slot);
+                                } else {
+                                    layer.reset_detail_debounce(slot, want, now);
+                                }
+                                ctx.request_repaint_after(Duration::from_millis(60));
                             }
-                            ctx.request_repaint_after(Duration::from_millis(60));
                         }
                     }
                 }
             }
-            if let Some((shown, texture)) = layer.display_texture(slot, visible) {
-                paint_picture_mesh(layer, shown, texture, &clipped, rect, &viewport, (work_epsg, opacity));
+            if let Some((shown, overview, vis)) = layer.composite_pair(slot, visible) {
+                paint_picture_composite(layer, shown, overview, vis, &clipped, rect, &viewport, (work_epsg, opacity));
+            } else if let Some((shown, texture)) = layer.display_texture(slot, visible) {
+                let full = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                paint_picture_mesh_uv(layer, shown.window, full, texture, &clipped, rect, &viewport, (work_epsg, opacity));
             }
         }
         if let Some(err) = first_error {

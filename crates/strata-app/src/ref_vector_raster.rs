@@ -265,7 +265,7 @@ pub(crate) fn render(data: &RefVectorData, view: RasterView) -> Option<Raster> {
 
     // Then the lines: every look that shares a colour and a width goes into one mask.
     let (width, height) = (view.width as usize, view.height as usize);
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get).min(16);
+    let threads = crate::ref_vector::workers::stroke_thread_budget();
     let mut done: Vec<([u8; 4], u32)> = Vec::new();
     for look in &data.paints {
         let key = (look.stroke, look.width_mm.to_bits());

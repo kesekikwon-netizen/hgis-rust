@@ -73,6 +73,7 @@ pub(crate) struct OfflineJobState {
 #[derive(Debug, Clone)]
 pub(crate) struct Export5179Outcome {
     pub(crate) layer_name: String,
+    pub(crate) summary: Option<String>,
     pub(crate) result: Result<(PathBuf, u64), String>,
 }
 

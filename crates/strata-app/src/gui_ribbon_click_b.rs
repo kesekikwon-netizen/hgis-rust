@@ -73,7 +73,9 @@ impl StrataAppState {
                     self.handle_geotiff_ribbon_click();
                 }
             }
-            "검수·제출" => self.modals.active = Some(ActiveModalDialog::ExportSubmitPackage),
+            "검수·제출" => {
+                self.request_export_merged_survey_5179();
+            }
             // MainWindowRibbon.cpp:709-711 InstantPopup. The painted chip uses the same opener
             // (gui_ribbon_top.rs). Snap steps and handle_ribbon_click reach this arm directly.
             "더보기" => {

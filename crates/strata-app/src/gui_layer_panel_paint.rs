@@ -131,7 +131,7 @@ pub(crate) fn paint_symbol_swatch(p: &egui::Painter, center: Pos2, kind: SwatchK
 /// 행 배경 위에 그리고 상자 밖은 잘린다. 면은 외곽선이 상자 가장자리에 걸쳐 안쪽 절반만 보이고
 /// (0.5 mm 시굴격자는 테두리에 가린다), 점은 지름 크기×3.78+2 px, 선은 굵기×3.78 px 띠다.
 fn paint_framed_domain_swatch(p: &egui::Painter, center: Pos2, kind: SwatchKind) {
-    use super::gui_layer_panel_consts::{UX_LEGEND_SWATCH_FRAME, UX_LEGEND_SWATCH_SIZE};
+    use super::gui_layer_panel_consts::{ux_legend_swatch_frame, UX_LEGEND_SWATCH_SIZE};
     const PX_PER_MM: f32 = 96.0 / 25.4;
     const FRAME_W: f32 = 4.0 / 3.0;
     let frame = Rect::from_center_size(center, Vec2::from(UX_LEGEND_SWATCH_SIZE));
@@ -155,7 +155,7 @@ fn paint_framed_domain_swatch(p: &egui::Painter, center: Pos2, kind: SwatchKind)
         }
         _ => {}
     }
-    p.rect_stroke(frame, 0.0, Stroke::new(FRAME_W, UX_LEGEND_SWATCH_FRAME), egui::StrokeKind::Inside);
+    p.rect_stroke(frame, 0.0, Stroke::new(FRAME_W, ux_legend_swatch_frame()), egui::StrokeKind::Inside);
 }
 
 /// Theme-aware muted caption ink for `offContext` or hidden rows in the left layer panel

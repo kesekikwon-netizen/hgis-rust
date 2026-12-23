@@ -254,6 +254,7 @@ impl PendingCanvasInput {
                     }
                     EscapeAction::Tool => {
                         app.home_map.cad.on_escape(&mut app.home_map.scene);
+                        app.home_map.search_highlight = None;
                         app.ribbon.sub_toolbar_visible = false;
                         app.active_tool = MapToolKind::Pan;
                     }

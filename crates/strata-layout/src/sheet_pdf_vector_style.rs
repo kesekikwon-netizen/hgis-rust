@@ -228,6 +228,7 @@ fn push_one_label(
             color_rgb: Some(label.color_rgb),
             halo_rgb: label.halo_rgb,
             clip_pt: Some(clip_pt),
+            align_center: false,
         });
     }
 }

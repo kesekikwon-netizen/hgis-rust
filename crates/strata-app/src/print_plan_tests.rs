@@ -122,10 +122,13 @@ fn single_sheet_actual_size_reports_edge_clip_when_drawing_enters_printer_margin
         Some("종이 가장자리 5 mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다. 도면 테두리가 그보다 안쪽이면 괜찮습니다.")
     );
 
-    let smaller = build_plan([210.0, 297.0], &a3(), PrintMode::Single).expect("A4 on A3");
-    assert_eq!(smaller.ratio, 1.0);
-    assert!(!smaller.edge_may_clip, "A4 centered on A3 leaves >43 mm margin");
-    assert_eq!(smaller.edge_clip_warning(), None);
+    // A4 drawing printed onto A3 single-sheet auto-fits the A3 printable area rather than floating at 100%.
+    let enlarged = build_plan([210.0, 297.0], &a3(), PrintMode::Single).expect("A4 auto-fit on A3");
+    let expected_ratio = (287.0_f64 / 210.0).min(410.0 / 297.0);
+    assert!((enlarged.ratio - expected_ratio).abs() < 1e-12, "got {}", enlarged.ratio);
+    assert!(enlarged.ratio > 1.3, "A4 on A3 should scale up to fill A3 printable area");
+    assert!(!enlarged.edge_may_clip, "auto-fit stays strictly inside printable area");
+    assert_eq!(enlarged.edge_clip_warning(), None);
 
     let reduced = build_plan([297.0, 420.0], &a4, PrintMode::Single).expect("A3 on A4");
     assert!(reduced.ratio < 1.0);
@@ -145,4 +148,54 @@ fn single_sheet_actual_size_reports_edge_clip_when_drawing_enters_printer_margin
         clipped_wide.edge_clip_warning().as_deref(),
         Some("종이 가장자리 8.5 mm 안쪽은 프린터가 찍지 못해 비어 나올 수 있습니다. 도면 테두리가 그보다 안쪽이면 괜찮습니다.")
     );
+}
+
+#[test]
+fn clicking_a3_in_single_sheet_print_auto_refits_drawing_sheet_and_clears_offsets() {
+    use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
+    use strata_layout::sheet_composer::SheetPaperSize;
+    use crate::app_state::StrataAppState;
+    use crate::tab_drawing::SheetItem;
+
+    let mut app = StrataAppState::new_startup();
+    assert_eq!((app.drawing.sheet.width_mm, app.drawing.sheet.height_mm), (210.0, 297.0));
+    app.drawing.item_offsets_mm.insert(SheetItem::Legend, [12.0, -8.0]);
+    app.printing.single_sheet = true;
+    app.printing.paper = SheetPaperSize::A4;
+
+    let ctx = egui::Context::default();
+    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(340.0, 700.0));
+    let step = |app: &mut StrataAppState, events: Vec<Event>| {
+        let mut plan_out = None;
+        let mut out = ctx.run_pass(RawInput { screen_rect: Some(rect), events, ..Default::default() }, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    plan_out = super::super::dlg_drawing_print_options::render_print_options_with_plan(app, ui, None);
+                });
+            });
+        });
+        out.textures_delta.clear();
+        (out, plan_out)
+    };
+
+    let (out0, _) = step(&mut app, vec![]);
+    let a3_pos = out0.shapes.iter().find_map(|s| match &s.shape {
+        Shape::Text(t) if t.galley.text() == "A3" => Some(t.pos + t.galley.size() * 0.5),
+        _ => None,
+    }).expect("A3 paper button");
+
+    let _ = step(&mut app, vec![
+        Event::PointerMoved(a3_pos),
+        Event::PointerButton { pos: a3_pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+    ]);
+    let (_, plan_after) = step(&mut app, vec![
+        Event::PointerButton { pos: a3_pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+    ]);
+
+    assert_eq!(app.printing.paper, SheetPaperSize::A3);
+    assert_eq!((app.drawing.sheet.width_mm, app.drawing.sheet.height_mm), (297.0, 420.0));
+    assert!(app.drawing.item_offsets_mm.is_empty(), "paper change must clear manual legend offset");
+    assert!(app.drawing.sheet.all_decorations_inside_sheet());
+    let p = plan_after.expect("recomputed print plan on same frame");
+    assert!((p.ratio - 1.0).abs() < 1e-6, "refitted A3 sheet on A3 paper must print at 100%, got {}", p.ratio);
 }

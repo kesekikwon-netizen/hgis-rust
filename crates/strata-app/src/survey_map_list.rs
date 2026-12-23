@@ -15,7 +15,7 @@ use crate::left_layer_panel::LayerTreeEntry;
 use crate::ref_tile_layers::{ensure_row, history::MAP_1919, ref_tile_layer, RefTileLayer};
 use crate::ref_vector::cadastral::layer::{kept_style, CADASTRAL_KEY};
 use crate::ref_vector::data::{LabelLook, LoadSpec, Look, PolygonFill};
-use crate::ref_vector::map::{GEOLOGY, RIVER, SOIL};
+use crate::ref_vector::map::{dem_landform_spec, ref_map_kind_by_key, DEM_LANDFORM_KEY, DEM_LANDFORM_TITLE};
 use crate::topo_download::dem::{files_of, DEM_KEY, RELIEF_KEY};
 use crate::topo_download::post::{held_topographic_merge, topo_spec, TOPO_KEY, TOPO_TITLE};
 
@@ -29,7 +29,8 @@ const CONTOUR_PREFIX: &str = "contour:";
 
 /// Rows whose layers can be reconstructed from files in the survey folder or tile definitions.
 fn kept_key(key: &str) -> bool {
-    [TOPO_KEY, DEM_KEY, RELIEF_KEY, CADASTRAL_KEY, SOIL.key, GEOLOGY.key, RIVER.key].contains(&key)
+    [TOPO_KEY, DEM_KEY, RELIEF_KEY, CADASTRAL_KEY, DEM_LANDFORM_KEY].contains(&key)
+        || ref_map_kind_by_key(key).is_some()
         || ref_tile_layer(key).is_some()
         || (key.starts_with(USER_PREFIX) && !key.starts_with("user:buffer_"))
         || key.starts_with(PICTURE_PREFIX)
@@ -165,8 +166,11 @@ impl StrataAppState {
                 let style = file.parent().and_then(Path::parent).and_then(|dir| kept_style(dir, &file));
                 self.show_cadastral_layer(file, style);
             }
+            DEM_LANDFORM_KEY => {
+                self.show_reference_vector_layer(DEM_LANDFORM_KEY, DEM_LANDFORM_TITLE, dem_landform_spec(file, work_epsg));
+            }
             key => {
-                let Some(kind) = [&SOIL, &GEOLOGY, &RIVER].into_iter().find(|k| k.key == key) else { return false };
+                let Some(kind) = ref_map_kind_by_key(key) else { return false };
                 let spec = self.load_spec(kind, file);
                 self.show_reference_vector_layer(kind.key, kind.title, spec);
             }

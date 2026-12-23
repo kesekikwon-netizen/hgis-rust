@@ -32,6 +32,7 @@ fn has_persisted_sheet_state(d: &DrawingTabState) -> bool {
         || !d.item_offsets_mm.is_empty()
         || d.legend_size_mm.is_some()
         || !d.removed_items.is_empty()
+        || !d.hidden_legend_rows.is_empty()
         || !d.coord_callouts.is_empty()
     {
         return true;

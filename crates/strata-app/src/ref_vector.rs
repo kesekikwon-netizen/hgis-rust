@@ -48,6 +48,8 @@ pub(crate) mod text;
 pub(crate) mod stroke;
 #[path = "ref_vector_view.rs"]
 mod view;
+#[path = "ref_vector_workers.rs"]
+pub(crate) mod workers;
 #[cfg(test)]
 #[path = "ref_vector_tests.rs"]
 mod tests;
@@ -136,14 +138,14 @@ impl RefVectorLayers {
     /// Whether a layer is still being read or drawn (the scripted screenshots wait for it).
     pub(crate) fn is_busy(&self) -> bool {
         self.labels.is_busy()
-            || self.layers.iter().any(|l| matches!(l.shapes, Shapes::Loading(_)) || l.slots.iter().any(|s| s.drawing.is_some()))
+            || self.layers.iter().any(|l| matches!(l.shapes, Shapes::Loading(_)) || l.slots.iter().any(SlotCache::is_pending))
     }
 
     /// Whether the swapped-in offscreen picture set or any shown layer's shape load is busy.
     pub(crate) fn is_shown_busy(&self, shown: &[&str]) -> bool {
         self.labels.is_busy()
             || self.layers.iter().any(|l| {
-                l.slots.iter().any(|s| s.drawing.is_some())
+                l.slots.iter().any(SlotCache::is_pending)
                     || (shown.contains(&l.key.as_str()) && matches!(l.shapes, Shapes::Loading(_)))
             })
     }
@@ -231,7 +233,7 @@ impl RefVectorLayers {
                 for slot in &mut layer.slots { slot.clear_all(); }
             } else if !shown.contains(&layer.key.as_str()) {
                 if matches!(layer.shapes, Shapes::Loading(_)) { layer.shapes = Shapes::Wanted; }
-                for slot in &mut layer.slots { slot.drawing = None; }
+                for slot in &mut layer.slots { (slot.drawing, slot.ready_upload) = (None, None); }
             }
         }
         let mut refs: Vec<(&str, &mut [SlotCache; 2])> = self.layers.iter_mut().map(|l| (l.key.as_str(), &mut l.slots)).collect();
@@ -239,10 +241,10 @@ impl RefVectorLayers {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint(&mut self, key: &str, slot_kind: RefSlot, ctx: &egui::Context, p: &egui::Painter, rect: Rect, vp: &strata_canvas2d::viewport::ViewportTransform, opacity: f32, paper_zoom: f32) -> Painted {
+    fn paint(&mut self, key: &str, slot_kind: RefSlot, rest_decision: crate::basemap_tile_key::RestDecision, uploads_left: &mut usize, ctx: &egui::Context, p: &egui::Painter, rect: Rect, vp: &strata_canvas2d::viewport::ViewportTransform, opacity: f32, paper_zoom: f32) -> Painted {
         let mut painted = Painted::default();
         let slot_idx = slot_kind.index();
-        let rest_decision = self.policy.observe_rest(slot_kind, ctx, rect, vp);
+        let use_permits = self.policy.rest_debounce_enabled;
         let Some(layer) = self.layers.iter_mut().find(|l| l.key == key) else { return painted };
         if matches!(layer.shapes, Shapes::Wanted) {
             let (send, receive) = channel();
@@ -271,7 +273,7 @@ impl RefVectorLayers {
         let touch = self.policy.next_tick();
         let (drawn, made, painted_any) = paint_slot(
             &mut layer.slots[slot_idx], key, slot_kind, data, &layer.spec.look,
-            &self.runner, rest_decision, touch, ctx, p, rect, vp, opacity, paper_zoom,
+            &self.runner, rest_decision, use_permits, uploads_left, touch, ctx, p, rect, vp, opacity, paper_zoom,
         );
         painted.drawn = drawn;
         if made { self.pictures_made += 1; }

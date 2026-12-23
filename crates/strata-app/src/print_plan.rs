@@ -90,19 +90,25 @@ pub(crate) fn build_plan_scaled(drawing: [f64; 2], paper: &DevicePaper, mode: Pr
             {
                 return Err("도면이나 용지 크기를 알 수 없습니다.".to_owned());
             }
-            let actual = drawing[0] <= paper_mm[0] + 0.5 && drawing[1] <= paper_mm[1] + 0.5;
-            let ratio = if actual { 1.0 } else { (printable[2] / drawing[0]).min(printable[3] / drawing[1]) };
+            // Same paper size within 1 mm -> 100% actual size; otherwise auto-fit to printable area
+            // so changing paper size (A4 <-> A3) fills the chosen paper cleanly without blank borders.
+            let same_paper = (drawing[0] - paper_mm[0]).abs() <= 1.0 && (drawing[1] - paper_mm[1]).abs() <= 1.0;
+            let ratio = if same_paper {
+                1.0
+            } else {
+                (printable[2] / drawing[0]).min(printable[3] / drawing[1])
+            };
             let size = drawing.map(|v| v * ratio);
             let margin_left = printable[0];
             let margin_top = printable[1];
             let margin_right = (paper_mm[0] - (printable[0] + printable[2])).max(0.0);
             let margin_bottom = (paper_mm[1] - (printable[1] + printable[3])).max(0.0);
             // TilePrint.cpp:318-323: actual size centered on paper may cross unprintable edges.
-            let edge_may_clip = actual
+            let edge_may_clip = same_paper
                 && ((paper_mm[0] - drawing[0]) * 0.5 + 0.01 < margin_left.max(margin_right)
                     || (paper_mm[1] - drawing[1]) * 0.5 + 0.01 < margin_top.max(margin_bottom));
-            // TilePrint.cpp:474-476: actual size centres on the physical sheet; reduced fit centres in printable.
-            let target_mm = if actual {
+            // TilePrint.cpp:474-476: same-size sheet centres on the physical paper; auto-fit centres in printable.
+            let target_mm = if same_paper {
                 [(paper_mm[0] - size[0]) * 0.5, (paper_mm[1] - size[1]) * 0.5, size[0], size[1]]
             } else {
                 [printable[0] + (printable[2] - size[0]) * 0.5, printable[1] + (printable[3] - size[1]) * 0.5, size[0], size[1]]

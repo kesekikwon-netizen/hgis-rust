@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use eframe::egui::{self, Color32, Pos2, Rect};
 use strata_engine::Transformer;
+#[cfg(test)]
 use strata_geo::crs_transform::TmParams;
 
 use crate::basemap_cadastral_jobs::{
@@ -18,7 +19,7 @@ use crate::basemap_cadastral_jobs::{
 };
 use crate::basemap_fetch::tile_filename_key;
 use crate::basemap_mesh::{
-    paint_tile_mesh, paint_tile_overlay, params_match_work_crs, screen_tile_range_with,
+    paint_tile_mesh, paint_tile_overlay, screen_tile_range_with,
     tile_grid_points_with, TILE_MESH_STEPS,
 };
 use crate::basemap_tiles::{TileGrid, TileKind};
@@ -134,32 +135,16 @@ where
         RestDecision::Dragging | RestDecision::Waiting(_) => {}
     }
 
-    if textures.len() > BASEMAP_TEXTURE_LIMIT {
-        // Unused pictures of both background kinds go (also those of the kind switched away from); the
-        // reference tile kinds look after their own (ref_tile_paint.rs).
-        textures.retain_kinds(&[TileKind::Satellite, TileKind::Base], &used);
-    }
+    textures.touch_used(&used);
+    // Evict oldest unused Satellite/Base tiles only when Satellite+Base count exceeds limit,
+    // preserving neighbors/stand-ins and isolating from reference tile layers.
+    textures.evict_kinds_lru(&[TileKind::Satellite, TileKind::Base], &used, BASEMAP_TEXTURE_LIMIT);
     painted
 }
 
 /// Draws a stand-in from an ancestor tile (up to 3 zoom levels up) or direct children (1 level down)
 /// already in memory while `(z, tx, ty)` is still loading.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_tile_stand_in(
-    painter: &egui::Painter, view: &TileView, params: &TmParams, rect: Rect, key: CadKey,
-    pts: &[Pos2], max_zoom: u8, tint: Color32, lift: u8,
-    use_tile: impl FnMut(u8, u32, u32) -> Option<egui::TextureId>,
-) {
-    if !params_match_work_crs(params, view.work_crs) {
-        return;
-    }
-    let Ok(to_work) = Transformer::new(4326, view.work_crs.epsg_code()) else {
-        return;
-    };
-    paint_tile_stand_in_with(painter, (view, rect), &to_work, key, pts, (max_zoom, tint, lift), use_tile);
-}
-
-fn paint_tile_stand_in_with(
+pub(crate) fn paint_tile_stand_in_with(
     painter: &egui::Painter,
     (view, rect): (&TileView, Rect),
     to_work: &Transformer,
@@ -252,6 +237,7 @@ impl TileView {
 }
 
 /// WorkCrs 에 맞는 TM 투영 파라미터 (out-of-scope legacy callers only; basemap rendering uses PROJ).
+#[cfg(test)]
 pub(crate) fn tm_params_for(crs: strata_types::crs::WorkCrs) -> Option<TmParams> {
     use strata_types::crs::WorkCrs;
     let code = match crs {

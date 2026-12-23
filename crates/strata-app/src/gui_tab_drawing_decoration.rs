@@ -42,9 +42,10 @@ impl StrataAppState {
         let raw_bar_w = ((seg_m * (seg_count as f64) * px_per_meter) as f32)
             .max(38.0 * s).min(max_bar_w.min(chrome_bar_r.width().max(68.0 * s)));
         let seg_w = raw_bar_w / (seg_count as f32);
+        let vz = f.view_zoom;
         let bar_x0 = chrome_bar_r.left();
         let bar_y0 = map_rect.bottom() + 9.5 * px_per_mm;
-        let bar_h = (4.0 * px_per_mm).clamp(2.8, 7.2);
+        let bar_h = (4.0 * f.fit_px_per_mm).clamp(2.8, 7.2) * vz;
         // Each of the four is an item the user can take (gui_tab_drawing_items.rs).
         let mut start = sheet_shapes(f);
 
@@ -109,7 +110,7 @@ impl StrataAppState {
                 }
             }
         }
-        let dist_font_sz = (4.2 * px_per_mm).clamp(3.6, 7.0);
+        let dist_font_sz = f.font_px((4.2 * f.fit_px_per_mm).clamp(3.6, 7.0) * vz);
         for i in [0usize, 2, seg_count] {
             let tx = bar_x0 + (i as f32) * seg_w;
             let dist_val = seg_m * (i as f64);
@@ -135,7 +136,7 @@ impl StrataAppState {
         let bar_frame = Rect::from_min_max(Pos2::new(bar_x0, bar_y0 - 5.0 * px_per_mm), Pos2::new(bar_x0 + raw_bar_w, bar_y0 + bar_h));
         self.place_sheet_item(f, SheetItem::ScaleBar, start, bar_frame);
         start = sheet_shapes(f);
-        let scale_font_sz = (4.8 * px_per_mm).clamp(4.0, 8.2);
+        let scale_font_sz = f.font_px((4.8 * f.fit_px_per_mm).clamp(4.0, 8.2) * vz);
         let scale_words = sheet_p.text(
             Pos2::new(
                 bar_x0 + raw_bar_w * 0.5,
@@ -150,7 +151,7 @@ impl StrataAppState {
         self.place_sheet_item(f, SheetItem::ScaleText, start, scale_words);
         start = sheet_shapes(f);
         // 좌표계 라벨 (chrome.crs)
-        let crs_font_sz = (4.5 * px_per_mm).clamp(3.8, 7.5);
+        let crs_font_sz = f.font_px((4.5 * f.fit_px_per_mm).clamp(3.8, 7.5) * vz);
         let crs_words = sheet_p.text(
             Pos2::new(north_rect.left() - 3.0 * px_per_mm, map_rect.bottom() + 4.5 * px_per_mm),
             egui::Align2::RIGHT_CENTER,
@@ -167,10 +168,11 @@ impl StrataAppState {
         // (4) 방위표 (도북 화살, KaDrawingNorth::paintMark 1:1)
         let nc = north_rect.center();
         let nr = north_rect.width() * 0.44;
+        let base_s = s / vz.max(0.05);
         match self.drawing.sheet.north_arrow_style {
             NorthArrowStyle::LetterOnly => {
                 let tri = vec![
-                    Pos2::new(nc.x, north_rect.top() + 2.0),
+                    Pos2::new(nc.x, north_rect.top() + 2.0 * vz),
                     Pos2::new(nc.x + nr * 0.55, nc.y),
                     Pos2::new(nc.x - nr * 0.55, nc.y),
                 ];
@@ -179,7 +181,7 @@ impl StrataAppState {
                     Pos2::new(nc.x, nc.y + nr * 0.52),
                     egui::Align2::CENTER_CENTER,
                     "N",
-                    layout_font(&sheet_p, 9.5),
+                    layout_font(&sheet_p, f.font_px(9.5 * vz)),
                     ink,
                 );
             }
@@ -188,7 +190,7 @@ impl StrataAppState {
                     Pos2::new(nc.x, north_rect.top() + north_rect.height() * 0.16),
                     egui::Align2::CENTER_CENTER,
                     "N",
-                    layout_font(&sheet_p, (8.5 * s).clamp(4.8, 9.5)),
+                    layout_font(&sheet_p, f.font_px((8.5 * base_s).clamp(4.8, 9.5) * vz)),
                     ink,
                 );
                 let tip = Pos2::new(nc.x, north_rect.top() + north_rect.height() * 0.34);
@@ -209,35 +211,35 @@ impl StrataAppState {
                 ));
             }
             NorthArrowStyle::CompassRose => {
-                let c_pos = Pos2::new(nc.x, nc.y + 2.0);
+                let c_pos = Pos2::new(nc.x, nc.y + 2.0 * vz);
                 sheet_p.circle_stroke(c_pos, nr * 0.78, Stroke::new(1.1, ink));
                 sheet_p.circle_stroke(c_pos, nr * 0.46, Stroke::new(0.8, ink));
                 let needle = vec![
-                    Pos2::new(nc.x, north_rect.top() + 1.5),
-                    Pos2::new(nc.x + 3.2, c_pos.y - nr * 0.45),
-                    Pos2::new(nc.x - 3.2, c_pos.y - nr * 0.45),
+                    Pos2::new(nc.x, north_rect.top() + 1.5 * vz),
+                    Pos2::new(nc.x + 3.2 * vz, c_pos.y - nr * 0.45),
+                    Pos2::new(nc.x - 3.2 * vz, c_pos.y - nr * 0.45),
                 ];
                 sheet_p.add(egui::Shape::convex_polygon(needle, ink, Stroke::NONE));
                 sheet_p.text(
                     c_pos,
                     egui::Align2::CENTER_CENTER,
                     "N",
-                    layout_font(&sheet_p, 7.5),
+                    layout_font(&sheet_p, f.font_px(7.5 * vz)),
                     ink,
                 );
             }
             NorthArrowStyle::WindRose => {
                 let v_diamond = vec![
-                    Pos2::new(nc.x, north_rect.top() + 2.0),
-                    Pos2::new(nc.x + 3.0, nc.y + 1.0),
-                    Pos2::new(nc.x, north_rect.bottom() - 2.0),
-                    Pos2::new(nc.x - 3.0, nc.y + 1.0),
+                    Pos2::new(nc.x, north_rect.top() + 2.0 * vz),
+                    Pos2::new(nc.x + 3.0 * vz, nc.y + 1.0 * vz),
+                    Pos2::new(nc.x, north_rect.bottom() - 2.0 * vz),
+                    Pos2::new(nc.x - 3.0 * vz, nc.y + 1.0 * vz),
                 ];
                 let h_diamond = vec![
-                    Pos2::new(north_rect.left() + 2.0, nc.y + 1.0),
-                    Pos2::new(nc.x, nc.y - 1.8),
-                    Pos2::new(north_rect.right() - 2.0, nc.y + 1.0),
-                    Pos2::new(nc.x, nc.y + 3.8),
+                    Pos2::new(north_rect.left() + 2.0 * vz, nc.y + 1.0 * vz),
+                    Pos2::new(nc.x, nc.y - 1.8 * vz),
+                    Pos2::new(north_rect.right() - 2.0 * vz, nc.y + 1.0 * vz),
+                    Pos2::new(nc.x, nc.y + 3.8 * vz),
                 ];
                 sheet_p.add(egui::Shape::convex_polygon(
                     h_diamond,
@@ -246,10 +248,10 @@ impl StrataAppState {
                 ));
                 sheet_p.add(egui::Shape::convex_polygon(v_diamond, ink, Stroke::NONE));
                 sheet_p.text(
-                    Pos2::new(nc.x + 6.5, north_rect.top() + 5.0),
+                    Pos2::new(nc.x + 6.5 * vz, north_rect.top() + 5.0 * vz),
                     egui::Align2::CENTER_CENTER,
                     "N",
-                    layout_font(&sheet_p, 7.5),
+                    layout_font(&sheet_p, f.font_px(7.5 * vz)),
                     ink,
                 );
             }

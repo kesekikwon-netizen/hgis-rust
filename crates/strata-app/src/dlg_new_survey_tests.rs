@@ -9,7 +9,7 @@ use strata_types::crs::WorkCrs;
 
 use crate::app_state::StrataAppState;
 
-const CENTER_MARK: Color32 = crate::gui_theme_fonts::ui_colors::gold_bright();
+fn center_mark() -> Color32 { crate::gui_theme_fonts::ui_colors::gold_bright() }
 
 struct FrameScan {
     texts: Vec<String>,
@@ -27,12 +27,12 @@ fn collect_shapes(
     match shape {
         Shape::Text(t) => texts.push(t.galley.job.text.clone()),
         Shape::LineSegment { stroke, .. } => {
-            if stroke.color == CENTER_MARK {
+            if stroke.color == center_mark() {
                 *clay_lines += 1;
             }
         }
         Shape::Path(path) => {
-            if path.fill == CENTER_MARK && path.points.len() == 3 {
+            if path.fill == center_mark() && path.points.len() == 3 {
                 *clay_polygons += 1;
             }
         }

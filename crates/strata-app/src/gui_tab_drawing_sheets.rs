@@ -53,6 +53,7 @@ impl StrataAppState {
             item_offsets_mm: d.item_offsets_mm.clone(),
             legend_size_mm: d.legend_size_mm,
             removed_items: d.removed_items.clone(),
+            hidden_legend_rows: d.hidden_legend_rows.clone(),
             coord_callouts: d.coord_callouts.clone(),
         };
         self.store_layer_set(name);
@@ -79,7 +80,17 @@ impl StrataAppState {
         d.item_offsets_mm = kept.item_offsets_mm;
         d.legend_size_mm = kept.legend_size_mm;
         d.removed_items = kept.removed_items;
+        d.hidden_legend_rows = kept.hidden_legend_rows;
         d.coord_callouts = kept.coord_callouts;
+        d.sheet_view_zoom = 1.0;
+        d.sheet_view_pan_px = [0.0, 0.0];
+        d.sheet_middle_panning = false;
+        d.canvas_legend_drag_active = false;
+        d.panel_legend_drag_active = false;
+        d.item_rects.clear();
+        d.item_base_mm.clear();
+        d.legend_row_rects.clear();
+        d.legend_row_rects_mm.clear();
         (d.coord_callout_mode, d.selected_item, d.scale_entry) = (false, None, None);
         d.mark_user_composed();
         self.is_dirty = true;

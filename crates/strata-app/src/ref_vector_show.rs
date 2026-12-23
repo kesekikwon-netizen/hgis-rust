@@ -44,8 +44,9 @@ impl StrataAppState {
             self.left_layers.entries.insert(at, row);
         }
         // The check mark is kept by the row's present name (the user may have renamed the row).
-        if let Some(name) = self.left_layers.entries.iter().find(|e| e.layer_key == key).map(|e| e.label_ko.clone()) {
-            self.home_map.real_survey.layer_visible.insert(name, true);
+        if let Some(entry) = self.left_layers.entries.iter_mut().find(|e| e.layer_key == key) {
+            entry.visible = true;
+            self.home_map.real_survey.layer_visible.insert(entry.label_ko.clone(), true);
         }
         // A received map is unsaved work until 저장 keeps it for the next open (`setDirty(true)` after each
         // received map, MainWindowCadastral.cpp:167, MainWindowDownloads.cpp:156, MainWindowOverlay.cpp:671).
@@ -79,18 +80,48 @@ impl StrataAppState {
         if self.follow_dem_view(ctx.input(|i| i.time)) {
             ctx.request_repaint_after(std::time::Duration::from_millis(360));
         }
-        self.paint_reference_vector_layers_slot(ctx, p, rect, &viewport, 1.0, |_| true, RefSlot::Map);
+        self.paint_reference_vector_layers_slot(ctx, p, rect, &viewport, 1.0, |_| true, RefSlot::Map, None, false);
         self.zoom_to_new_dem();
     }
 
     /// Paints the checked reference vector rows into the Drawing sheet map frame (using the dedicated
     /// `RefSlot::Drawing` cache so switching between Map and Drawing tabs does not overwrite Map textures).
     pub(crate) fn paint_reference_vector_layers_in(&mut self, ctx: &egui::Context, p: &egui::Painter, rect: Rect, viewport: &ViewportTransform, paper_zoom: f32, labels_of: fn(&str) -> bool) {
-        self.paint_reference_vector_layers_slot(ctx, p, rect, viewport, paper_zoom, labels_of, RefSlot::Drawing);
+        self.paint_reference_vector_layers_slot(ctx, p, rect, viewport, paper_zoom, labels_of, RefSlot::Drawing, None, false);
+    }
+
+    /// Drawing sheet variant accepting a pure-mm `label_view_override` (invariant to desk pan/zoom)
+    /// and interactive font quantization flag.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_reference_vector_layers_sheet(
+        &mut self,
+        ctx: &egui::Context,
+        p: &egui::Painter,
+        rect: Rect,
+        viewport: &ViewportTransform,
+        paper_zoom: f32,
+        labels_of: fn(&str) -> bool,
+        label_view_override: strata_mapengine::ViewBox,
+        quantize_fonts: bool,
+    ) {
+        self.paint_reference_vector_layers_slot(
+            ctx, p, rect, viewport, paper_zoom, labels_of, RefSlot::Drawing, Some(label_view_override), quantize_fonts,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_reference_vector_layers_slot(&mut self, ctx: &egui::Context, p: &egui::Painter, rect: Rect, viewport: &ViewportTransform, paper_zoom: f32, labels_of: fn(&str) -> bool, slot: RefSlot) {
+    fn paint_reference_vector_layers_slot(
+        &mut self,
+        ctx: &egui::Context,
+        p: &egui::Painter,
+        rect: Rect,
+        viewport: &ViewportTransform,
+        paper_zoom: f32,
+        labels_of: fn(&str) -> bool,
+        slot: RefSlot,
+        label_view_override: Option<strata_mapengine::ViewBox>,
+        quantize_fonts: bool,
+    ) {
         let rows: Vec<&str> = self.left_layers.entries.iter().map(|e| e.layer_key.as_str()).filter(|k| self.ref_vectors.has(k)).collect();
         let shown: Vec<(String, f32)> = self
             .left_layers
@@ -103,10 +134,12 @@ impl StrataAppState {
         let shown_keys: Vec<&str> = shown.iter().map(|(key, _)| key.as_str()).collect();
         self.ref_vectors.follow_work_crs(strata_types::crs::CrsCode::from(self.work_crs).epsg_number());
         self.ref_vectors.release(&rows, &shown_keys);
+        let rest_decision = self.ref_vectors.policy.observe_rest(slot, ctx, rect, viewport);
+        let mut uploads_left = if self.ref_vectors.policy.rest_debounce_enabled { 2usize } else { usize::MAX };
         // Labels go over every reference picture, placed among all layers at once by the map engine.
         let mut labelled = Vec::new();
         for (key, opacity) in &shown {
-            let mut painted = self.ref_vectors.paint(key, slot, ctx, p, rect, viewport, *opacity, paper_zoom);
+            let mut painted = self.ref_vectors.paint(key, slot, rest_decision, &mut uploads_left, ctx, p, rect, viewport, *opacity, paper_zoom);
             labelled.extend(painted.labelled.take().filter(|_| labels_of(key)));
             if let Some(rows) = painted.rows {
                 self.left_layers.update_feature_count_badge(key, usize::try_from(rows).unwrap_or(usize::MAX));
@@ -136,6 +169,8 @@ impl StrataAppState {
             }
         }
         let (runner, work_epsg) = (Arc::clone(&self.ref_vectors.runner), strata_types::crs::CrsCode::from(self.work_crs).epsg_number());
-        self.ref_vectors.labels.paint_zoomed(ctx, p, rect, viewport, work_epsg, labelled, &runner, paper_zoom);
+        self.ref_vectors.labels.paint_zoomed_in(
+            ctx, p, rect, viewport, work_epsg, labelled, &runner, paper_zoom, slot, rest_decision, label_view_override, quantize_fonts,
+        );
     }
 }

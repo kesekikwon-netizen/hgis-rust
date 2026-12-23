@@ -24,7 +24,7 @@ impl ThemeTokens {
     }
 
     #[must_use]
-    pub const fn for_options(_opts: &DisplayOptions) -> Self {
-        Self::ash_gold()
+    pub const fn for_options(opts: &DisplayOptions) -> Self {
+        Self::for_app_theme(opts.app_theme)
     }
 }

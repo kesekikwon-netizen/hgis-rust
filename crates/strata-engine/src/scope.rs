@@ -34,6 +34,7 @@ impl std::fmt::Debug for Scope {
 
 /// A scope made ready for many touch tests (GEOS prepared geometry, as the C++ `prepareGeometry`, :99).
 pub struct ScopeTest<'a> {
+    area: &'a Geometry,
     prepared: PreparedGeometry<'a>,
 }
 
@@ -194,7 +195,7 @@ impl Scope {
     /// # Errors
     /// GEOS cannot prepare the area.
     pub fn test(&self) -> Result<ScopeTest<'_>, EngineError> {
-        Ok(ScopeTest { prepared: self.area.to_prepared_geom()? })
+        Ok(ScopeTest { area: &self.area, prepared: self.area.to_prepared_geom()? })
     }
 
     /// The parts of a polygon (rings, outer first) that lie inside the scope. A shape that crosses itself is
@@ -257,5 +258,30 @@ impl ScopeTest<'_> {
             Some(shape) => Ok(self.prepared.intersects(&shape)?),
             None => Ok(false),
         }
+    }
+
+    /// Prepared-geometry polygon clipper: fast-rejects disjoint polygons and fast-accepts polygons fully
+    /// covered by the scope without running GEOS `intersection`; only boundary-straddling shapes are cut.
+    ///
+    /// # Errors
+    /// GEOS cannot build, validate, or cut the polygon.
+    pub fn cut_polygon(&self, rings: &[Vec<[f64; 2]>]) -> Result<Vec<PolygonRings>, EngineError> {
+        let Some(mut shape) = polygon(rings)? else {
+            return Ok(Vec::new());
+        };
+        if !shape.is_valid()? {
+            shape = shape.make_valid()?;
+        }
+        if !self.prepared.intersects(&shape)? {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let can_fast_cover = matches!(shape.geometry_type()?, GeometryTypes::Polygon | GeometryTypes::MultiPolygon);
+        if can_fast_cover && self.prepared.covers(&shape)? {
+            collect_polygons(&shape, &mut out)?;
+        } else {
+            collect_polygons(&self.area.intersection(&shape)?, &mut out)?;
+        }
+        Ok(out)
     }
 }

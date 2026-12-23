@@ -51,6 +51,7 @@ pub(crate) fn xy_text(map_x: f64, map_y: f64) -> String {
 /// The box of a point among the boxes `used`: the first of six places that keeps 2 mm off them, else the
 /// first (`freeBoxRect`, `:46-69`). The points are laid out again in every frame from their ground, as the
 /// C++ lays them out again whenever the map changes (`relayoutCoordCallouts`).
+#[cfg(test)]
 pub(crate) fn free_box_rect(tip: [f64; 2], used: &[BoxMm]) -> BoxMm {
     let gap = 8.0;
     let [x, y] = tip;
@@ -65,10 +66,56 @@ pub(crate) fn free_box_rect(tip: [f64; 2], used: &[BoxMm]) -> BoxMm {
     places.into_iter().find(|place| !used.iter().any(|other| place.grown(2.0).meets(*other))).unwrap_or(places[0])
 }
 
+/// Places the callout box within `paper_wh` mm margins (2 mm edge inset), avoiding `used` boxes
+/// (`clickBoxRect`/`freeBoxRect`, `KaDrawingCoordCallout.cpp:39-69`).
+pub(crate) fn free_box_rect_in_paper(tip: [f64; 2], used: &[BoxMm], paper_wh: [f64; 2]) -> BoxMm {
+    let gap = 8.0;
+    let [x, y] = tip;
+    let places = [
+        BoxMm { x: x + gap, y: y - BOX_H - 4.0, w: BOX_W, h: BOX_H },
+        BoxMm { x: x + gap, y: y + 4.0, w: BOX_W, h: BOX_H },
+        BoxMm { x: x - gap - BOX_W, y: y - BOX_H - 4.0, w: BOX_W, h: BOX_H },
+        BoxMm { x: x - gap - BOX_W, y: y + 4.0, w: BOX_W, h: BOX_H },
+        BoxMm { x: x - BOX_W * 0.5, y: y - BOX_H - gap, w: BOX_W, h: BOX_H },
+        BoxMm { x: x - BOX_W * 0.5, y: y + gap, w: BOX_W, h: BOX_H },
+    ];
+    let margin = 2.0;
+    let fits_paper = |b: BoxMm| {
+        b.x >= margin
+            && b.y >= margin
+            && b.x + b.w <= paper_wh[0] - margin
+            && b.y + b.h <= paper_wh[1] - margin
+    };
+    let clear = |b: BoxMm| !used.iter().any(|other| b.grown(2.0).meets(*other));
+    if let Some(found) = places.into_iter().find(|&p| fits_paper(p) && clear(p)) {
+        return found;
+    }
+    if let Some(found) = places.into_iter().find(|&p| fits_paper(p)) {
+        return found;
+    }
+    let fallback = places.into_iter().find(|&p| clear(p)).unwrap_or(places[0]);
+    BoxMm {
+        x: fallback.x.clamp(margin, (paper_wh[0] - margin - fallback.w).max(margin)),
+        y: fallback.y.clamp(margin, (paper_wh[1] - margin - fallback.h).max(margin)),
+        w: fallback.w,
+        h: fallback.h,
+    }
+}
+
 /// The arrow from the near side of the box to the point, and the letter above the point (`add`, `:88-133`).
+/// When `tip` sits horizontally within the box span (candidates 4/5 or paper-clamped vertical slots),
+/// the shaft attaches to the top/bottom edge instead of cutting diagonally to a side edge.
 pub(crate) fn callout_shape(tip: [f64; 2], box_mm: BoxMm) -> CalloutShape {
+    let vert_span = tip[0] >= box_mm.x && tip[0] <= box_mm.x + box_mm.w;
+    let outside_y = tip[1] < box_mm.y || tip[1] > box_mm.y + box_mm.h;
     let right = box_mm.x + box_mm.w * 0.5 >= tip[0];
-    let attach = [if right { box_mm.x } else { box_mm.x + box_mm.w }, box_mm.y + box_mm.h * 0.5];
+    let attach = if vert_span && outside_y {
+        let ax = tip[0].clamp(box_mm.x + 2.0, box_mm.x + box_mm.w - 2.0);
+        let ay = if box_mm.y + box_mm.h * 0.5 < tip[1] { box_mm.y + box_mm.h } else { box_mm.y };
+        [ax, ay]
+    } else {
+        [if right { box_mm.x } else { box_mm.x + box_mm.w }, box_mm.y + box_mm.h * 0.5]
+    };
     let (dx, dy) = (tip[0] - attach[0], tip[1] - attach[1]);
     let length = dx.hypot(dy);
     let dir = if length > 0.4 { [dx / length, dy / length] } else { [if right { -1.0 } else { 1.0 }, 0.0] };

@@ -12,22 +12,37 @@ impl StrataAppState {
         if self.right_inspector.left_panel_collapsed || self.right_inspector.map_focused {
             return;
         }
+        let max_w = (ui.available_width() - 320.0).clamp(240.0, 620.0);
         egui::Panel::left("ka_cpp_left_panel")
-            .resizable(false)
-            .exact_size(UX_LEFT_PANEL_WIDTH)
+            .resizable(!self.modal_window_open())
+            .default_size(UX_LEFT_PANEL_WIDTH)
+            .size_range(220.0..=max_w)
             .frame(
                 egui::Frame::NONE
                     .fill(ui_colors::chrome())
                     .inner_margin(egui::Margin::symmetric(6, 0)),
             )
             .show(ui, |ui| {
-                let height = ui.available_height();
-                // target/cpp-ref/src/app/KaDrawingStudio.cpp:795: desktop controls do not drag-scroll their containing pane.
-                let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
-                egui::ScrollArea::vertical().id_salt("layer_pane_contents").scroll_source(no_drag).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_height(height.max(683.0));
-                    self.paint_layer_pane_body(ui, show_set_btn);
-                });
+                // Keep reported content rect locked to current panel size so inner rows never cause auto-drift.
+                let inner_rect = ui.available_rect_before_wrap();
+                let _ = ui.allocate_exact_size(inner_rect.size(), egui::Sense::hover());
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                child.set_clip_rect(inner_rect.intersect(ui.clip_rect()));
+                let height = child.available_height();
+                if height < 360.0 {
+                    // target/cpp-ref/src/app/KaDrawingStudio.cpp:795: desktop controls do not drag-scroll their containing pane.
+                    let no_drag = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
+                    egui::ScrollArea::vertical().id_salt("layer_pane_contents").scroll_source(no_drag).max_height(height).auto_shrink([false, false]).show(&mut child, |ui| {
+                        ui.set_height(360.0);
+                        self.paint_layer_pane_body(ui, show_set_btn);
+                    });
+                } else {
+                    self.paint_layer_pane_body(&mut child, show_set_btn);
+                }
             });
     }
 

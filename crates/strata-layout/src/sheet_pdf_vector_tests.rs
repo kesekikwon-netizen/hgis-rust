@@ -42,8 +42,7 @@ fn paint<'a>(
         map_center_xy: center,
         rings,
         labels: &[],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     })
     .unwrap()
 }
@@ -176,8 +175,7 @@ fn a_feature_label_is_extractable_text() {
         map_center_xy: center,
         rings: &[],
         labels: &[label],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     })
     .unwrap();
     let text = extracted_text(&pdf);
@@ -215,8 +213,7 @@ fn font_failure_or_empty_ttf_returns_error_and_never_emits_zero_byte_fontfile2()
         map_center_xy: [200_000.0, 400_000.0],
         rings: &[],
         labels: &[],
-        map_jpeg: None,
-        map_jpeg_px: [0, 0],
+        map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     };
     let (runs, body) = sheet_runs_and_body(&doc);
     let err_none = render_vector_sheet_pdf_with_face(&doc, runs, body, None)
@@ -273,7 +270,7 @@ fn styled_rings_and_labels_emit_extgstate_widths_halos_and_tiled_form_resources(
     let doc = VectorSheetPdf {
         sheet: &sheet, title: "유구", lines: &[], scale_label: "축척 1 : 5000", crs_label: "EPSG:5187",
         legend_title: "범례", legend_rows: &[], north_label: "N", map_center_xy: center,
-        rings: &[], labels: &labels, map_jpeg: None, map_jpeg_px: [0, 0],
+        rings: &[], labels: &labels, map_jpeg: None, map_jpeg_px: [0, 0], legend_spec: None, coord_callouts: &[],
     };
     let pdf = render_vector_sheet_pdf_styled(&doc, &styled).expect("styled vector PDF");
     let raw = String::from_utf8_lossy(&pdf);

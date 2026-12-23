@@ -14,8 +14,8 @@ use strata_types::crs::WorkCrs;
 use crate::app_state::StrataAppState;
 use crate::gui_layer_panel::gui_layer_panel_row_spec::layer_rows;
 use crate::gui_layer_panel::{
-    UX_LEGEND_ALT_ROW, UX_LEGEND_BAND_HEIGHT, UX_LEGEND_BAND_INK, UX_LEGEND_BAND_RULE,
-    UX_LEGEND_ROW_HEIGHT, UX_LEGEND_SWATCH_FRAME, UX_LEGEND_SWATCH_SIZE,
+    ux_legend_alt_row, ux_legend_band_ink, ux_legend_band_rule, ux_legend_swatch_frame,
+    UX_LEGEND_BAND_HEIGHT, UX_LEGEND_ROW_HEIGHT, UX_LEGEND_SWATCH_SIZE,
 };
 use crate::gui_theme_fonts::ui_colors;
 
@@ -72,10 +72,10 @@ fn legend_layout_follows_the_cpp_measurements_and_bands_sit_on_the_first_row() {
     assert_eq!(UX_LEGEND_ROW_HEIGHT, 22.0);
     assert_eq!(UX_LEGEND_BAND_HEIGHT, 16.0);
     assert_eq!(UX_LEGEND_SWATCH_SIZE, [20.0, 14.0]);
-    assert_eq!(UX_LEGEND_ALT_ROW, ui_colors::alt_row());
-    assert_eq!(UX_LEGEND_BAND_RULE, ui_colors::border_strong());
-    assert_eq!(UX_LEGEND_BAND_INK, ui_colors::ink_muted());
-    assert_eq!(UX_LEGEND_SWATCH_FRAME, ui_colors::border_strong());
+    assert_eq!(ux_legend_alt_row(), ui_colors::alt_row());
+    assert_eq!(ux_legend_band_rule(), ui_colors::border_strong());
+    assert_eq!(ux_legend_band_ink(), ui_colors::ink_muted());
+    assert_eq!(ux_legend_swatch_frame(), ui_colors::border_strong());
 
     let (app, _dir) = opened(WorkCrs::Epsg5187, [1000.0, 600.0]);
     let c = Color32::BLACK;

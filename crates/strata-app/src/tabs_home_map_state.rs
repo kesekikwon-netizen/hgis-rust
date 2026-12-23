@@ -17,6 +17,19 @@ use super::tabs_home_map_undo::{HGIS_BASEMAP_DEFAULT_BRIGHTNESS, HGIS_BASEMAP_DE
 /// 도형선택 겹친 도형 돌기 — (지난 후보 (표, fid), 고른 차례, 누른 화면 자리).
 pub type PickCycle = (Vec<(String, i64)>, usize, [f32; 2]);
 
+/// Highlighted parcel polygon + pin or administrative boundary outline placed by location search
+/// (`EPSG:4326`; reprojected and triangulated once per `(rev, work_epsg)` in `gui_tab_map_search_highlight.rs`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHighlight {
+    pub title: String,
+    pub lon: f64,
+    pub lat: f64,
+    pub ring_wgs84: Vec<[f64; 2]>,
+    pub polygons_wgs84: Vec<Vec<Vec<[f64; 2]>>>,
+    pub is_parcel: bool,
+    pub rev: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct HomeMapTabState {
     pub recent_filter: String,
@@ -112,6 +125,10 @@ pub struct HomeMapTabState {
     )>,
     /// Real Terrain 3D session, cached render texture, and background worker state (`gui_tab_terrain3d_view.rs`).
     pub(crate) terrain3d: crate::gui_tab_terrain3d::Terrain3dSessionState,
+    /// Temporary parcel highlight + pin from accurate address/jibun search (cleared on Escape).
+    pub search_highlight: Option<SearchHighlight>,
+    /// Last chosen VWorld cadastral zoom per slot `[Map, Drawing]` for N-S pan hysteresis.
+    pub(crate) last_cadastral_z: [Option<u8>; 2],
 }
 
 impl Default for HomeMapTabState {
@@ -177,6 +194,8 @@ impl Default for HomeMapTabState {
             real_survey,
             dem_grid: None,
             terrain3d: crate::gui_tab_terrain3d::Terrain3dSessionState::default(),
+            search_highlight: None,
+            last_cadastral_z: [None, None],
         }
     }
 }

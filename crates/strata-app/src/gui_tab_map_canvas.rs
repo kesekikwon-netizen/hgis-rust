@@ -29,13 +29,7 @@ impl StrataAppState {
         tab_clip: Rect,
         input: MapFrameInput,
     ) {
-        let MapFrameInput {
-            is_trench,
-            is_measure,
-            is_draw_tool,
-            is_select_tool,
-            is_style,
-        } = input;
+        let MapFrameInput { is_trench, is_measure, is_draw_tool, is_select_tool, is_style } = input;
         if is_trench {
             let (trench_cnt, trench_area) = crate::trench_place::placed_trench_totals(self);
             let survey_area: f64 = self.trench_survey_area_m2().max(1.0);
@@ -79,7 +73,10 @@ impl StrataAppState {
         let rail_guide = self.map_guide_band_spec(flags).is_some();
         let modal_blocks = self.modal_window_open() || self.home_map.section_split_open;
         let dragging_select = self.home_map.held_vertex.is_some() || self.home_map.select_box.is_some();
-        let rail_pointer = !modal_blocks && !dragging_select && self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide);
+        let rail_pointer = !modal_blocks
+            && !dragging_select
+            && (self.handle_map_opacity_pointer(ui, rect.intersect(tab_clip), rail_guide)
+                || self.handle_search_highlight_pointer(ui, rect.intersect(tab_clip)));
         // Qt: a press on the canvas gives it the keyboard focus, so Delete is the map's again.
         if !rail_pointer && !modal_blocks && response.is_pointer_button_down_on() {
             self.home_map.legend_focus = false;
@@ -109,6 +106,7 @@ impl StrataAppState {
         let capture = capture || self.handle_vertex_handles(ui, &response, rect);
         // A drag on bare map in 「도형선택」 draws the selection box.
         let capture = capture || self.handle_select_box(ui, &response, rect);
+        let vp_before = (self.home_map.viewport.center_xy, self.home_map.viewport.meters_per_pixel);
         if !modal_blocks && !rail_pointer && !paused && response.hovered() {
             crate::map_wheel_zoom::apply_map_wheel_zoom(
                 ui,
@@ -125,6 +123,19 @@ impl StrataAppState {
             self.home_map
                 .viewport
                 .pan_by_pixels(f64::from(d.x), f64::from(d.y));
+        }
+        // Re-evaluate hover/snap/HUD coordinates after wheel zoom or pan so rubberband and snap
+        // markers render at the current frame's viewport with 0-frame lag.
+        if (self.home_map.viewport.center_xy, self.home_map.viewport.meters_per_pixel) != vp_before {
+            let post_hover = response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp));
+            if !modal_blocks && !rail_pointer {
+                if let Some(wxy) = post_hover {
+                    self.home_map.cursor_world_xy = wxy;
+                    self.home_map.cursor_seen = true;
+                }
+            }
+            self.update_map_snap_hover(effective_tool, (!modal_blocks && !rail_pointer).then_some(post_hover).flatten());
+            flags.cursor_world = post_hover.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         }
         if !capture && !modal_blocks && response.clicked() {
             if let Some(cp) = response.interact_pointer_pos() {
@@ -153,26 +164,8 @@ impl StrataAppState {
                             .iter()
                             .enumerate()
                             .find(|(_, t)| {
-                                let min_x = t
-                                    .ring
-                                    .iter()
-                                    .map(|p| p[0])
-                                    .fold(f64::INFINITY, f64::min);
-                                let max_x = t
-                                    .ring
-                                    .iter()
-                                    .map(|p| p[0])
-                                    .fold(f64::NEG_INFINITY, f64::max);
-                                let min_y = t
-                                    .ring
-                                    .iter()
-                                    .map(|p| p[1])
-                                    .fold(f64::INFINITY, f64::min);
-                                let max_y = t
-                                    .ring
-                                    .iter()
-                                    .map(|p| p[1])
-                                    .fold(f64::NEG_INFINITY, f64::max);
+                                let (min_x, max_x) = t.ring.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+                                let (min_y, max_y) = t.ring.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
                                 strata_canvas2d::canvas_painter::perform_canvas_hit_test_10px(
                                     Some(([min_x, min_y], [max_x, max_y], 1)),
                                     None,
@@ -242,6 +235,7 @@ impl StrataAppState {
             self.paint_select_box(&p);
             self.paint_polygon_sketch(&p, rect, response.hover_pos());
             self.paint_align_marks(&p, rect);
+            self.paint_search_highlight(ui, &p, rect);
         } else {
             self.basemap_tiles_painted = 0;
             self.paint_map_render_paused(&p, rect);

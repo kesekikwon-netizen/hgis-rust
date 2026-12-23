@@ -18,8 +18,15 @@ use crate::app_state::StrataAppState;
 use crate::ref_vector::data::{LabelLook, Look, PolygonFill};
 use crate::survey_area_setup::is_survey_area_key;
 
+#[path = "dem_landform_run.rs"]
+pub(crate) mod dem_landform;
 #[path = "ref_map_run.rs"]
 pub(crate) mod run;
+#[path = "ref_map_soil_topics.rs"]
+pub(crate) mod soil_topics;
+pub(crate) use soil_topics::{
+    dem_landform_spec, is_categorized_ref_key, ref_map_kind_by_key, DEM_LANDFORM_KEY, DEM_LANDFORM_TITLE,
+};
 #[cfg(test)]
 #[path = "ref_map_tests.rs"]
 pub(crate) mod tests;
@@ -35,6 +42,9 @@ mod tests_river;
 #[cfg(test)]
 #[path = "ref_map_tests_soil.rs"]
 mod tests_soil;
+#[cfg(test)]
+#[path = "ref_map_tests_soil_b.rs"]
+mod tests_soil_b;
 
 type Fetch = fn(&Scope, &Path, Download<'_>, &dyn Fn() -> bool) -> Result<Prepared, Stopped>;
 type FetchWithKey = fn(&Scope, &Path, &str, Download<'_>, &dyn Fn() -> bool) -> Result<Prepared, Stopped>;
@@ -161,7 +171,7 @@ pub(crate) const AREA_UNREADABLE: &str = "조사구역 도형을 확인하지 �
 /// `MainWindowOverlay.cpp:607`.
 pub(crate) const BUSY: &str = "지도 자료를 내려받고 있습니다. 완료를 기다리거나 취소하세요.";
 /// Beside a kept map: the area it was fetched for, and whether it is whole.
-const SCOPE_NOTE: &str = "ka-hgis-scope.json";
+pub(super) const SCOPE_NOTE: &str = "ka-hgis-scope.json";
 
 fn polygon_wkt(rings: &[Vec<[f64; 2]>]) -> String {
     let ring = |r: &Vec<[f64; 2]>| format!("({})", r.iter().map(|p| format!("{} {}", p[0], p[1])).collect::<Vec<_>>().join(", "));
@@ -202,16 +212,13 @@ pub(crate) fn survey_area_rings(app: &StrataAppState) -> Result<Vec<PolygonRings
 
 /// What is written beside a stored map: the radius and the shape (stored CRS) of the scope it was fetched
 /// and cut for, and whether the map is whole (stored without a warning such as missing official colours).
+#[cfg(test)]
 pub(crate) fn scope_note(radius: f64, scope: &[PolygonRings], complete: bool) -> String {
     serde_json::json!({"radius_m": radius, "complete": complete, "scope": scope}).to_string()
 }
 
-pub(crate) fn write_scope_note(folder: &Path, radius: f64, scope: &[PolygonRings], complete: bool) -> std::io::Result<()> {
-    std::fs::write(folder.join(SCOPE_NOTE), scope_note(radius, scope, complete))
-}
-
 /// Whether the shape in a note is this scope: the same polygons, rings and points, each within a metre.
-fn same_scope(noted: &serde_json::Value, scope: &[PolygonRings]) -> bool {
+pub(super) fn same_scope(noted: &serde_json::Value, scope: &[PolygonRings]) -> bool {
     let Ok(noted) = serde_json::from_value::<Vec<PolygonRings>>(noted.clone()) else {
         return false;
     };
@@ -240,7 +247,6 @@ pub(crate) fn kept_map(survey_folder: &Path, kind: &RefMapKind, scope: &[Polygon
         let whole = note["complete"].as_bool() == Some(true);
         let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         if let (true, true, true, Some(written)) = (same_radius, whole, same_scope(&note["scope"], scope), written) {
-            // A file that does not open as the layer's table would end every press in 「열지 못했습니다」.
             if newest.as_ref().is_none_or(|(known, _)| written > *known) && strata_engine::table_facts(&file, kind.table).is_ok() {
                 newest = Some((written, file));
             }
@@ -255,8 +261,10 @@ impl crate::app_state::StrataAppState {
     /// otherwise proceeds to the real fetch / AccountSettings redirect path.
     pub(crate) fn request_reference_map_download(&mut self, kind: &'static RefMapKind) {
         self.active_tab = crate::app_state::MainTab::Map;
-        if let Some(name) = self.left_layers.entries.iter().find(|e| e.layer_key == kind.key).map(|e| e.label_ko.clone()) {
+        if let Some(entry) = self.left_layers.entries.iter_mut().find(|e| e.layer_key == kind.key) {
             if self.ref_vectors.spec_of(kind.key).is_some_and(|s| s.file.is_file()) {
+                entry.visible = true;
+                let name = entry.label_ko.clone();
                 self.home_map.real_survey.layer_visible.insert(name, true);
                 self.show_status_message(kind.kept);
                 return;

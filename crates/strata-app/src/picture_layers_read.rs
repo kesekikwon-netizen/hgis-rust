@@ -273,6 +273,7 @@ impl PictureLayer {
             Ok(Err(why)) => {
                 let done = self.cache.slots[slot].reading.take()?;
                 if done.read_gen != self.cache.slots[slot].read_gen { return None; }
+                self.cache.slots[slot].pending_detail = None;
                 self.cache.slots[slot].failed = Some(PictureFailure { key: self.key.clone(), file: self.file.clone(), message: why.clone() });
                 return Some(why);
             }
@@ -280,6 +281,7 @@ impl PictureLayer {
                 let done = self.cache.slots[slot].reading.take()?;
                 if done.read_gen != self.cache.slots[slot].read_gen { return None; }
                 let msg = "왼쪽에 그림을 띄우지 못했습니다.".to_owned();
+                self.cache.slots[slot].pending_detail = None;
                 self.cache.slots[slot].failed = Some(PictureFailure { key: self.key.clone(), file: self.file.clone(), message: msg.clone() });
                 return Some(msg);
             }
