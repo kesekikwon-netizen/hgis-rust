@@ -73,6 +73,17 @@ impl Transformer {
     }
 }
 
+/// Drops all cached PROJ transformers on the calling thread.
+///
+/// On Windows MSVC, `proj 0.31.0`'s `Drop for Proj` calls `proj_cleanup()`, which clears
+/// PROJ's C++ global `NetworkChunkCache`. Rust's Windows TLS destructor runs inside
+/// `LdrShutdownProcess` *after* MSVC CRT `atexit` destroys C++ statics, causing a
+/// `0xC0000005` use-after-free on exit if the main thread's cache still holds `Proj` handles.
+/// Call before returning from `main()`.
+pub fn clear_thread_transformer_cache() {
+    TRANSFORMER_CACHE.with(|cache| cache.borrow_mut().clear());
+}
+
 #[cfg(test)]
 pub(crate) fn cached_pair_count() -> usize {
     TRANSFORMER_CACHE.with(|cache| cache.borrow().len())

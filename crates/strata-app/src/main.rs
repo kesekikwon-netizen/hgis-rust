@@ -49,7 +49,13 @@ pub(crate) fn main_window_viewport(icon_data: std::sync::Arc<eframe::egui::IconD
         .with_active(true).with_visible(true).with_maximized(start_maximized).with_transparent(false)
 }
 
-fn main() {
+struct MainThreadProjCacheGuard;
+impl Drop for MainThreadProjCacheGuard {
+    fn drop(&mut self) { strata_engine::clear_thread_transformer_cache(); }
+}
+
+fn main() -> std::process::ExitCode {
+    let _proj_cache_guard = MainThreadProjCacheGuard;
     let args: Vec<String> = std::env::args().collect();
     strata_net::network::apply_startup_args(&args);
     if args.iter().any(|a| a == "--smoke-quit" || a == "--smoke") {
@@ -57,14 +63,11 @@ fn main() {
         println!("{}", app.smoke_summary());
         let (ok, report) = verify_harness::run_cpp_smoke_suite_report();
         println!("{report}");
-        if !ok {
-            std::process::exit(1);
-        }
-        return;
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
     }
     if args.iter().any(|a| a == "--diag-layout") {
         diag_layout::run();
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     if args.iter().any(|a| a == "--verify-all") {
         let gates = verify_harness::run_v1_to_v10_verification_harness();
@@ -78,9 +81,9 @@ fn main() {
             );
         }
         if gates.iter().any(|g| !g.passed) {
-            std::process::exit(1);
+            return std::process::ExitCode::FAILURE;
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     // --snap <폴더> --snap-steps 액션:이름,액션:이름 이면 스스로 캡처하고 끝난다.
     let snap_dir = args
@@ -139,8 +142,9 @@ fn main() {
         }),
     ) {
         eprintln!("Strata GUI 실행 오류: {err}");
-        std::process::exit(1);
+        return std::process::ExitCode::FAILURE;
     }
+    std::process::ExitCode::SUCCESS
 }
 #[cfg(test)]
 #[path = "svg_path_paint_tests.rs"]

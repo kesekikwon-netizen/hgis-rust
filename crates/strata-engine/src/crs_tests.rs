@@ -224,3 +224,16 @@ fn invalid_epsg_returns_err_and_does_not_pollute_cache() {
     let pt = after.transform(LONLAT[2]).expect("transform");
     assert!((pt[0] - TO_5186[2][0]).hypot(pt[1] - TO_5186[2][1]) <= MM);
 }
+
+#[test]
+fn clear_thread_transformer_cache_empties_current_thread_and_allows_reuse() {
+    let _ = Transformer::new(4326, 5186).expect("4326->5186");
+    let _ = Transformer::new(4326, 5187).expect("4326->5187");
+    assert!(super::cached_pair_count() >= 2);
+    super::clear_thread_transformer_cache();
+    assert_eq!(super::cached_pair_count(), 0);
+    let rebuilt = Transformer::new(4326, 5186).expect("rebuilt 4326->5186");
+    let pt = rebuilt.transform(LONLAT[0]).expect("transform");
+    assert!((pt[0] - TO_5186[0][0]).hypot(pt[1] - TO_5186[0][1]) <= MM);
+    assert_eq!(super::cached_pair_count(), 1);
+}

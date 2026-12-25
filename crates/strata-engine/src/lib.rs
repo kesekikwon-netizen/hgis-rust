@@ -47,7 +47,7 @@ mod submit_shp_names;
 #[cfg(feature = "gdal")]
 mod vector_table;
 
-pub use crs::{area_of_use, Transformer};
+pub use crs::{area_of_use, clear_thread_transformer_cache, Transformer};
 #[cfg(feature = "gdal")]
 pub use contour_dxf::read_dxf_survey_points;
 #[cfg(feature = "gdal")]
