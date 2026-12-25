@@ -6,10 +6,6 @@ use std::path::PathBuf;
 use geo::{LineString, Simplify};
 use strata_net::vworld_client::{AdminBoundaryFeature, AdminBoundaryLevel};
 
-pub(crate) fn sido_cache_key() -> String {
-    "sido_v3".to_owned()
-}
-
 pub(crate) fn sigungu_cache_key(canon_sido: &str) -> String {
     format!("sig_v3:{canon_sido}")
 }

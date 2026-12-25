@@ -16,6 +16,8 @@ use super::geom::{get_or_build_projected_layer, LayerCacheKey, RegionMapViewport
 mod draw;
 #[path = "region_map_labels.rs"]
 pub(crate) mod labels;
+#[path = "region_map_palette.rs"]
+mod palette;
 
 const MAX_VIEWPORT_STATES: usize = 8;
 const PAN_DRAG_THRESHOLD_PX: f32 = 4.0;
@@ -71,6 +73,7 @@ pub(super) fn paint_polygon_canvas(
     is_offline: bool,
     rev: u64,
     features: &[AdminBoundaryFeature],
+    context_layer: Option<(&str, &[AdminBoundaryFeature])>,
     selected_name: &str,
     external_hover: Option<&str>,
     nation_mode: bool,
@@ -82,12 +85,17 @@ pub(super) fn paint_polygon_canvas(
     let canvas_id = egui::Id::unique(("ka_reg_map_canvas", cache_key, is_offline));
     let resp = ui.interact(rect, canvas_id, egui::Sense::click_and_drag());
     let p = ui.painter_at(rect);
-    p.rect(rect, ui_colors::RADIUS_CTRL, ui_colors::desk(), Stroke::new(1.0, ui_colors::border()), egui::StrokeKind::Inside);
+    let pal = palette::RegionMapPalette::for_active_theme();
+    p.rect(rect, ui_colors::RADIUS_CTRL, pal.sea_bg, Stroke::new(1.0, ui_colors::border_strong()), egui::StrokeKind::Inside);
 
     let key = LayerCacheKey { cache_key: cache_key.to_owned(), is_offline, rev };
     let Some(layer) = get_or_build_projected_layer(key.clone(), features, nation_mode) else {
         return CanvasPaintOutcome { clicked: None, hovered_name: None };
     };
+    let ctx_proj = context_layer.and_then(|(ck, cf)| {
+        let ckey = LayerCacheKey { cache_key: format!("ctx:{ck}"), is_offline: false, rev: 0 };
+        get_or_build_projected_layer(ckey, cf, false)
+    });
     let controls_rect = Rect::from_min_size(Pos2::new(rect.right() - 98.0, rect.top() + 6.0), Vec2::new(92.0, 22.0));
     let pointer_pos = resp.hover_pos().or_else(|| ui.input(|i| i.pointer.interact_pos()));
     let over_controls = pointer_pos.is_some_and(|pos| controls_rect.contains(pos));
@@ -95,14 +103,15 @@ pub(super) fn paint_polygon_canvas(
     let press_started_in_controls = raw_press_origin.is_some_and(|pos| controls_rect.contains(pos));
 
     with_layer_viewport(&key, layer.bounds_5179, map_size, |vp| {
-        if resp.hovered() && !over_controls {
-            if let Some(factor) = wheel_mpp_factor_of_frame(ui) {
-                let anchor = match pointer_pos {
-                    Some(hp) => [f64::from(hp.x - rect.left()), f64::from(hp.y - rect.top())],
-                    None => [f64::from(rect.width()) * 0.5, f64::from(rect.height()) * 0.5],
-                };
-                vp.zoom_by(factor, anchor);
-            }
+        if resp.hovered()
+            && !over_controls
+            && let Some(factor) = wheel_mpp_factor_of_frame(ui)
+        {
+            let anchor = match pointer_pos {
+                Some(hp) => [f64::from(hp.x - rect.left()), f64::from(hp.y - rect.top())],
+                None => [f64::from(rect.width()) * 0.5, f64::from(rect.height()) * 0.5],
+            };
+            vp.zoom_by(factor, anchor);
         }
         let mut panned_this_gesture = false;
         GESTURE_STATE.with(|g| {
@@ -116,14 +125,15 @@ pub(super) fn paint_polygon_canvas(
                 let d = resp.drag_delta();
                 vp.pan_by(f64::from(d.x), f64::from(d.y));
                 st.did_pan = true;
-            } else if !over_controls && !press_started_in_controls && resp.dragged_by(egui::PointerButton::Primary) {
-                if let (Some(orig), Some(cur)) = (st.press_origin, pointer_pos) {
-                    if st.did_pan || (cur - orig).length() > PAN_DRAG_THRESHOLD_PX {
-                        st.did_pan = true;
-                        let d = resp.drag_delta();
-                        vp.pan_by(f64::from(d.x), f64::from(d.y));
-                    }
-                }
+            } else if !over_controls
+                && !press_started_in_controls
+                && resp.dragged_by(egui::PointerButton::Primary)
+                && let (Some(orig), Some(cur)) = (st.press_origin, pointer_pos)
+                && (st.did_pan || (cur - orig).length() > PAN_DRAG_THRESHOLD_PX)
+            {
+                st.did_pan = true;
+                let d = resp.drag_delta();
+                vp.pan_by(f64::from(d.x), f64::from(d.y));
             }
             panned_this_gesture = st.did_pan;
             if !primary_down && !middle_down {
@@ -146,7 +156,18 @@ pub(super) fn paint_polygon_canvas(
             .map(|f| f.feature.name.clone());
         let active_hover = map_hover.as_deref().or(external_hover);
 
-        draw::paint_layer_polygons_and_labels(&p, &layer, vp, rect, &planned, selected_name, active_hover);
+        draw::paint_layer_polygons_and_labels(
+            &p,
+            &layer,
+            ctx_proj.as_deref(),
+            vp,
+            rect,
+            &planned,
+            &pal,
+            selected_name,
+            active_hover,
+        );
+        palette::paint_map_hud(&p, rect, vp, active_hover.is_some());
         draw::paint_zoom_controls(ui, &p, controls_rect, vp, rect);
 
         if let Some(hov) = active_hover {
@@ -167,10 +188,10 @@ pub(super) fn paint_polygon_canvas(
         let mut clicked = None;
         if !panned_this_gesture && !over_controls && (resp.double_clicked() || resp.clicked()) {
             let is_dbl = resp.double_clicked();
-            if let Some(pos) = resp.interact_pointer_pos().filter(|pos| rect.contains(*pos) && !controls_rect.contains(*pos)) {
-                if let Some(hit) = hit_at(vp, pos) {
-                    clicked = Some((hit.feature.clone(), is_dbl));
-                }
+            if let Some(pos) = resp.interact_pointer_pos().filter(|pos| rect.contains(*pos) && !controls_rect.contains(*pos))
+                && let Some(hit) = hit_at(vp, pos)
+            {
+                clicked = Some((hit.feature.clone(), is_dbl));
             }
         }
         CanvasPaintOutcome { clicked, hovered_name: map_hover }

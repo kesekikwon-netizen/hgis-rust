@@ -9,6 +9,7 @@ use crate::survey_paint_layers::cache::CachedTriangulation;
 
 use super::super::geom::{ProjectedAdminFeature, ProjectedAdminLayer, RegionMapViewport};
 use super::labels::{rect_edge_toward, PlannedRegionLabel};
+use super::palette::{paint_sea_grid, tone_index, RegionMapPalette};
 
 fn append_tri_to_mesh(
     mesh: &mut Mesh,
@@ -107,21 +108,44 @@ pub(super) fn paint_zoom_controls(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn paint_layer_polygons_and_labels(
     p: &egui::Painter,
     layer: &ProjectedAdminLayer,
+    context_layer: Option<&ProjectedAdminLayer>,
     vp: &RegionMapViewport,
     rect: Rect,
     planned: &[PlannedRegionLabel],
+    pal: &RegionMapPalette,
     selected_name: &str,
     hovered_name: Option<&str>,
 ) {
-    let rest_fill = ui_colors::tile();
-    let rest_stroke = Stroke::new(1.0, ui_colors::border_strong());
-    let mut rest_mesh = Mesh::default();
+    let clip_rect = rect.expand(32.0);
+    paint_sea_grid(p, rect, vp, pal);
+
+    if let Some(ctx_l) = context_layer {
+        let mut ctx_mesh = Mesh::default();
+        for &idx in &ctx_l.draw_order {
+            let f = &ctx_l.features[idx];
+            if feature_screen_bbox(f, vp, rect).intersects(clip_rect) {
+                append_feature_fill(&mut ctx_mesh, f, vp, rect, pal.context_fill);
+            }
+        }
+        if !ctx_mesh.indices.is_empty() {
+            p.add(Shape::mesh(ctx_mesh));
+        }
+        for &idx in &ctx_l.draw_order {
+            let f = &ctx_l.features[idx];
+            let sbb = feature_screen_bbox(f, vp, rect);
+            if sbb.intersects(clip_rect) && (sbb.width() >= 2.0 || sbb.height() >= 2.0) {
+                paint_feature_borders(p, f, vp, rect, pal.context_stroke);
+            }
+        }
+    }
+
+    let mut tone_meshes: [Mesh; 6] = std::array::from_fn(|_| Mesh::default());
     let mut hovered_idx = None;
     let mut selected_idx = None;
-    let clip_rect = rect.expand(32.0);
 
     for &idx in &layer.draw_order {
         let f = &layer.features[idx];
@@ -136,18 +160,21 @@ pub(super) fn paint_layer_polygons_and_labels(
         } else if is_hov {
             hovered_idx = Some(idx);
         } else {
-            append_feature_fill(&mut rest_mesh, f, vp, rect, rest_fill);
+            let ti = tone_index(&f.feature.short_name);
+            append_feature_fill(&mut tone_meshes[ti], f, vp, rect, pal.land_tones[ti]);
         }
     }
-    if !rest_mesh.indices.is_empty() {
-        p.add(Shape::mesh(rest_mesh));
+    for mesh in tone_meshes {
+        if !mesh.indices.is_empty() {
+            p.add(Shape::mesh(mesh));
+        }
     }
     for &idx in &layer.draw_order {
         if Some(idx) == hovered_idx || Some(idx) == selected_idx { continue; }
         let f = &layer.features[idx];
         let sbb = feature_screen_bbox(f, vp, rect);
         if sbb.intersects(clip_rect) && (sbb.width() >= 2.0 || sbb.height() >= 2.0) {
-            paint_feature_borders(p, f, vp, rect, rest_stroke);
+            paint_feature_borders(p, f, vp, rect, pal.land_stroke);
         }
     }
     for (opt_idx, fill, stroke) in [
@@ -167,15 +194,12 @@ pub(super) fn paint_layer_polygons_and_labels(
 
     // Paint hairline leaders first (beneath pills), then resting labels (ALL visible dongs shown),
     // and finally hovered/selected gold pills + gold leaders on top at their stable planned rects.
-    let s = ui_colors::surface();
-    let pill_bg = Color32::from_rgba_unmultiplied(s.r(), s.g(), s.b(), 220);
-    let leader_stroke = Stroke::new(0.75, ui_colors::border_strong());
     let dot_color = ui_colors::ink_muted();
     for item in planned {
         if Some(item.feat_idx) == selected_idx || Some(item.feat_idx) == hovered_idx { continue; }
         if item.displaced {
             let edge = rect_edge_toward(item.rect, item.anchor);
-            p.line_segment([item.anchor, edge], leader_stroke);
+            p.line_segment([item.anchor, edge], pal.leader_stroke);
             p.circle_filled(item.anchor, 1.8, dot_color);
         }
     }
@@ -183,9 +207,9 @@ pub(super) fn paint_layer_polygons_and_labels(
         if Some(item.feat_idx) == selected_idx || Some(item.feat_idx) == hovered_idx { continue; }
         let f = &layer.features[item.feat_idx];
         if item.displaced {
-            p.rect(item.rect, 2.5, pill_bg, Stroke::new(0.6, ui_colors::border()), egui::StrokeKind::Inside);
+            p.rect(item.rect, 2.5, pal.pill_bg, Stroke::new(0.7, ui_colors::border_strong()), egui::StrokeKind::Inside);
         }
-        p.text(item.rect.center(), egui::Align2::CENTER_CENTER, &f.feature.short_name, FontId::proportional(item.font_size), ui_colors::ink());
+        p.text(item.rect.center(), egui::Align2::CENTER_CENTER, &f.feature.short_name, FontId::proportional(item.font_size), pal.label_ink);
     }
     for opt_idx in [hovered_idx, selected_idx] {
         let Some(idx) = opt_idx else { continue };
@@ -196,14 +220,14 @@ pub(super) fn paint_layer_polygons_and_labels(
                 p.line_segment([item.anchor, edge], Stroke::new(1.1, ui_colors::gold_solid()));
                 p.circle_filled(item.anchor, 2.4, ui_colors::gold_bright());
             }
-            p.rect(item.rect, 3.0, ui_colors::surface(), Stroke::new(1.1, ui_colors::gold_solid()), egui::StrokeKind::Inside);
+            p.rect(item.rect, 3.0, pal.pill_bg, Stroke::new(1.2, ui_colors::gold_solid()), egui::StrokeKind::Inside);
             p.text(item.rect.center(), egui::Align2::CENTER_CENTER, &f.feature.short_name, FontId::proportional(item.font_size), ui_colors::gold_bright());
         } else {
             let anchor = vp.world_to_pos(rect, f.label_xy_5179);
             if !rect.contains(anchor) { continue; }
             let est_w = (f.feature.short_name.chars().count() as f32 * 10.5 * 1.04 + 8.0).max(24.0);
             let est_r = Rect::from_center_size(anchor, Vec2::new(est_w, 15.5));
-            p.rect(est_r, 3.0, ui_colors::surface(), Stroke::new(1.1, ui_colors::gold_solid()), egui::StrokeKind::Inside);
+            p.rect(est_r, 3.0, pal.pill_bg, Stroke::new(1.2, ui_colors::gold_solid()), egui::StrokeKind::Inside);
             p.text(anchor, egui::Align2::CENTER_CENTER, &f.feature.short_name, FontId::proportional(10.5), ui_colors::gold_bright());
         }
     }

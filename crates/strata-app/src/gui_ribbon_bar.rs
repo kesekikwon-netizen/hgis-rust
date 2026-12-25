@@ -96,3 +96,6 @@ mod tests_ui_polish;
 #[cfg(test)]
 #[path = "region_map_tests.rs"]
 mod tests_region_map;
+#[cfg(test)]
+#[path = "region_map_builtin_tests.rs"]
+mod tests_region_map_builtin;

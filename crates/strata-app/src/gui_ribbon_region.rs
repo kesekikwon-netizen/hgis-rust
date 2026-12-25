@@ -63,6 +63,7 @@ impl StrataAppState {
         let mut close_popup = false;
 
         let has_key = !self.accounts.vworld_key.trim().is_empty();
+        let lot_empty = self.ribbon.app_bar.effective_lot_string().is_empty();
         let selected_sido = self.ribbon.app_bar.selected_sido.clone();
         let city_input = self.ribbon.app_bar.city_input.clone();
         let selected_emd = self.ribbon.app_bar.selected_emd_name.clone();
@@ -95,6 +96,7 @@ impl StrataAppState {
                                     &dong_input,
                                     prev_list_hover.as_deref(),
                                     has_key,
+                                    lot_empty,
                                     Vec2::new(map_w, map_h),
                                 );
                                 map_action = out.action.clone();
@@ -145,15 +147,14 @@ impl StrataAppState {
             && !popup_was_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input(|i| i.pointer.any_pressed())
+            && let Some(pos) = ctx.input(|i| i.pointer.interact_pos())
         {
-            if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
-                let btn_rect = self.ribbon.app_bar.region_button_rect.map(|b| {
-                    Rect::from_min_max(Pos2::new(b[0], b[1]), Pos2::new(b[2], b[3]))
-                });
-                let in_btn = btn_rect.is_some_and(|r| r.contains(pos));
-                if !area_resp.response.rect.contains(pos) && !in_btn {
-                    self.close_region_popup();
-                }
+            let btn_rect = self.ribbon.app_bar.region_button_rect.map(|b| {
+                Rect::from_min_max(Pos2::new(b[0], b[1]), Pos2::new(b[2], b[3]))
+            });
+            let in_btn = btn_rect.is_some_and(|r| r.contains(pos));
+            if !area_resp.response.rect.contains(pos) && !in_btn {
+                self.close_region_popup();
             }
         }
     }

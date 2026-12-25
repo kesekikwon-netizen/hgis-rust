@@ -185,8 +185,8 @@ pub fn fetch_admin_boundaries_with_emd(
         url,
         "ka-hgis/0.3",
         Some(VworldClient::REFERER_HEADER),
-        10,
         15,
+        30,
         give_up,
     )
     .map_err(|_| "행정경계 서버에 연결하지 못했습니다.".to_owned())?;

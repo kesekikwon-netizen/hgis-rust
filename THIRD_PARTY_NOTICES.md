@@ -161,3 +161,11 @@ OFL 글꼴(있으면 Noto Sans KR, 아니면 `data/fonts/IBMPlexSansKR-Regular.t
 | `self_cell` | 1.3.0 (2026-07-16) | **Apache-2.0** (`Apache-2.0 OR GPL-2.0-only` 이중 라이선스 중 Apache-2.0 선택) | https://github.com/Voultapher/self_cell |
 | `accesskit` 0.25.2 · `accesskit_consumer` 0.39.3 · `accesskit_windows` 0.35.3 · `accesskit_winit` 0.34.3 (`Apache-2.0`) | Cargo.lock 기록 판 (2026-12-06 이전 배포) | MIT 또는 Apache-2.0 / Apache-2.0 | https://github.com/AccessKit/accesskit |
 | 비 Windows 타깃 전용 전이 의존(`Cargo.lock` 기록용, Windows 빌드 미포함): `accesskit_atspi_common` 0.21.2 · `accesskit_ios` 0.3.0 · `accesskit_macos` 0.27.3 · `accesskit_unix` 0.24.2 · `atspi` 0.29.0 · `atspi-common` 0.13.0 · `atspi-proxies` 0.13.0 · `phf` / `phf_*` 0.14.0 · `zbus` / `zbus_*` 5.19.0 / 4.3.5 / 5.2.1 · `zbus-lockstep*` 0.5.2 · `zcheapstr` 1.4.0 · `zvariant*` 5.15.1 / 4.2.0 | Cargo.lock 기록 판 (모두 2026-12-06 이전 배포) | MIT 또는 Apache-2.0 (GPL·AGPL·LGPL·MPL 없음) | 각 크레이트 crates.io 기록 |
+
+## 내장 대한민국 행정경계 자료 (`data/korea_admin_boundaries.json`)
+
+지역 · 지번 검색 팝업이 오프라인이거나 VWorld 응답 전에도 즉시 실제 한반도 행정경계를 그리도록 시·도 17개와 시·군·구 250개 경계를 단순화·정수 양자화(`0..1023`)해 저장소에 동봉한다.
+
+| 자료 | 출처 | 라이선스 | 가공 내용 |
+| --- | --- | --- | --- |
+| `data/korea_admin_boundaries.json` (45,591 바이트) | 통계청 통계지리정보서비스(SGIS) 2018년 센서스용 행정구역 경계 (`southkorea/southkorea-maps`: `kostat/2018/json/skorea-provinces-2018-topo-simple.json`, `skorea-municipalities-2018-topo-simple.json`) | **공공누리 제1유형 (KOGL Type 1 — 출처표시)** · https://www.kogl.or.kr/info/license.do (상업적 이용·변형 허용, 카피레프트 없음) | 공유 아크 Douglas-Peucker 단순화, 극소 무인도 정리, `0..1023` 정수 델타 양자화, `강원특별자치도`·`전북특별자치도` 명칭 갱신, `군위군`(37310) → `대구광역시` 편입 반영 |

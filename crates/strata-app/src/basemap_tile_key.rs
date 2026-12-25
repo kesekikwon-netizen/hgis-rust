@@ -9,6 +9,9 @@ use eframe::egui;
 use crate::basemap_paint::TileView;
 use crate::basemap_tiles::TileKind;
 
+#[path = "basemap_cadastral_filter.rs"]
+mod cadastral_filter;
+
 /// Minimum interval between re-reading the VWorld API key from key stores.
 pub const KEY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -70,17 +73,15 @@ impl ViewRestState {
         now: Instant,
     ) -> RestDecision {
         let pass_nr = ctx.cumulative_pass_nr();
-        if let Some((prev_ctx, prev_pass)) = &self.last_ctx_pass {
-            if prev_ctx == ctx
-                && *prev_pass == pass_nr
-                && self.last_now == Some(now)
-                && self.last_view == Some(view)
-                && (self.last_decision == Some(RestDecision::Dragging)) == dragging
-            {
-                if let Some(decision) = self.last_decision {
-                    return decision;
-                }
-            }
+        if let Some((prev_ctx, prev_pass)) = &self.last_ctx_pass
+            && prev_ctx == ctx
+            && *prev_pass == pass_nr
+            && self.last_now == Some(now)
+            && self.last_view == Some(view)
+            && (self.last_decision == Some(RestDecision::Dragging)) == dragging
+            && let Some(decision) = self.last_decision
+        {
+            return decision;
         }
         let decision = if dragging {
             self.last_view = Some(view);
@@ -166,10 +167,10 @@ pub(crate) fn is_map_drag_in_progress(ctx: &egui::Context, rect: egui::Rect) -> 
                     _ => {}
                 }
             }
-            if !moved {
-                if let Some(pos) = i.pointer.interact_pos().or_else(|| i.pointer.latest_pos()) {
-                    moved = origin.distance(pos) > max_click_dist;
-                }
+            if !moved
+                && let Some(pos) = i.pointer.interact_pos().or_else(|| i.pointer.latest_pos())
+            {
+                moved = origin.distance(pos) > max_click_dist;
             }
         }
         Some(PressDragLatch { origin, start_time, moved_past_threshold: moved, aborted })
@@ -234,23 +235,24 @@ impl CachedApiKey {
     }
 }
 
-/// Fetches and decodes one cadastral WMS tile on a worker thread.
+/// Fetches and decodes one cadastral WMS tile on a worker thread, stripping parcel fill so only
+/// outlines, lot numbers, and halos draw over the basemap.
 #[must_use]
 pub fn load_cadastral_image(key: &str, z: u8, x: u32, y: u32) -> Option<egui::ColorImage> {
     let path = crate::basemap_cadastral::fetch_cadastral_tile(key, z, x, y)?;
-    decode_cached_tile_image(&path)
+    decode_tile_image_with(&path, true)
 }
 
 /// Fetches and decodes one satellite/base XYZ tile on a worker thread.
 #[must_use]
 pub fn load_basemap_image(kind: TileKind, key: &str, z: u8, x: u32, y: u32) -> Option<egui::ColorImage> {
     let path = crate::basemap_fetch::fetch_tile(kind, key, z, x, y)?;
-    decode_cached_tile_image(&path)
+    decode_tile_image_with(&path, false)
 }
 
-fn decode_cached_tile_image(path: &std::path::Path) -> Option<egui::ColorImage> {
+fn decode_tile_image_with(path: &std::path::Path, strip_cadastral: bool) -> Option<egui::ColorImage> {
     let decoded = image::open(path).ok().map(|img| img.to_rgba8());
-    let Some(rgba) = decoded else {
+    let Some(mut rgba) = decoded else {
         let _ = std::fs::remove_file(path);
         return None;
     };
@@ -258,6 +260,9 @@ fn decode_cached_tile_image(path: &std::path::Path) -> Option<egui::ColorImage> 
     if w == 0 || h == 0 {
         let _ = std::fs::remove_file(path);
         return None;
+    }
+    if strip_cadastral {
+        cadastral_filter::strip_cadastral_parcel_fill(rgba.as_mut());
     }
     Some(egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw()))
 }

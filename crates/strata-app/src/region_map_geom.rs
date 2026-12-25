@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use geo::{Area, Contains, InteriorPoint, LineString, Point, Polygon};
 use strata_engine::Transformer;
-use strata_net::address_search::KoreaRegionCatalog;
 use strata_net::vworld_client::AdminBoundaryFeature;
 
 use crate::survey_paint_layers::cache::{triangulate_local, CachedTriangulation};
 
+#[path = "region_map_builtin.rs"]
+pub(crate) mod builtin;
 #[path = "region_map_viewport.rs"]
 mod viewport;
 pub(crate) use viewport::RegionMapViewport;
@@ -70,30 +71,13 @@ fn extend_bbox(b: &mut [f64; 4], xy: [f64; 2]) {
     }
 }
 
-/// Offline-only nudge so rectangular fallback boxes (`경기`/`충남`/`경북`/`전남`) don't cover enclaves.
-fn offline_nation_label_lon_lat(feat: &AdminBoundaryFeature) -> [f64; 2] {
-    let [w, s, e, n] = feat.bbox_wgs84;
-    let (cx, cy) = ((w + e) * 0.5, (s + n) * 0.5);
-    match feat.short_name.as_str() {
-        "경기" => [cx + 0.14, s + (n - s) * 0.25],
-        "인천" => [w + (e - w) * 0.12, cy - 0.04],
-        "충남" => [w + (e - w) * 0.32, cy],
-        "세종" => [cx, n - (n - s) * 0.28],
-        "대전" => [cx + 0.06, s + (n - s) * 0.28],
-        "경북" => [cx + 0.08, n - (n - s) * 0.34],
-        "전남" | "전남·광주" => [cx + 0.05, s + (n - s) * 0.32],
-        "경남" => [w + (e - w) * 0.42, cy],
-        _ => [cx, cy],
-    }
-}
-
 impl ProjectedAdminLayer {
     /// Projects all features once (`EPSG:4326 -> EPSG:5179` via PROJ), builds local-origin Earcut
     /// meshes, and computes guaranteed-interior `geo::InteriorPoint` label anchors.
     pub(crate) fn build(
         raw_features: &[AdminBoundaryFeature],
-        nation_mode: bool,
-        is_offline: bool,
+        _nation_mode: bool,
+        _is_offline: bool,
     ) -> Option<Self> {
         let fwd = Transformer::new(4326, KOREA_PROJ_EPSG).ok()?;
         let mut features = Vec::with_capacity(raw_features.len());
@@ -140,12 +124,7 @@ impl ProjectedAdminLayer {
                 continue;
             }
             let fallback_center = [(feat_bbox[0] + feat_bbox[2]) * 0.5, (feat_bbox[1] + feat_bbox[3]) * 0.5];
-            let label_xy_5179 = if nation_mode && is_offline {
-                let ll = offline_nation_label_lon_lat(raw);
-                fwd.transform(ll).ok().filter(|p| p[0].is_finite() && p[1].is_finite()).unwrap_or(fallback_center)
-            } else {
-                best_label_xy.unwrap_or(fallback_center)
-            };
+            let label_xy_5179 = best_label_xy.unwrap_or(fallback_center);
             features.push(ProjectedAdminFeature {
                 feature: raw.clone(),
                 parts,
@@ -157,10 +136,10 @@ impl ProjectedAdminLayer {
         if features.is_empty() {
             return None;
         }
-        if !(layer_bounds[0].is_finite() && layer_bounds[2] > layer_bounds[0] && layer_bounds[3] > layer_bounds[1]) {
-            if let (Ok(sw), Ok(ne)) = (fwd.transform([125.9, 33.1]), fwd.transform([129.7, 38.7])) {
-                layer_bounds = [sw[0], sw[1], ne[0], ne[1]];
-            }
+        if !(layer_bounds[0].is_finite() && layer_bounds[2] > layer_bounds[0] && layer_bounds[3] > layer_bounds[1])
+            && let (Ok(sw), Ok(ne)) = (fwd.transform([125.9, 33.1]), fwd.transform([129.7, 38.7]))
+        {
+            layer_bounds = [sw[0], sw[1], ne[0], ne[1]];
         }
         let mut draw_order: Vec<usize> = (0..features.len()).collect();
         draw_order.sort_by(|&a, &b| features[b].area_m2.total_cmp(&features[a].area_m2));
@@ -221,24 +200,9 @@ pub(crate) fn get_or_build_projected_layer(
     Some(built)
 }
 
-/// Offline, copyright-clean geographic fallback features derived solely from `KoreaRegionCatalog::overview_bounds`.
+/// Bundled real South Korea province polygons (KOSTAT/SGIS 2018, KOGL Type 1; `region_map_builtin.rs`).
 pub(crate) fn offline_sido_features() -> Vec<AdminBoundaryFeature> {
-    KoreaRegionCatalog::all_sido()
-        .iter()
-        .filter_map(|s| {
-            let b = KoreaRegionCatalog::overview_bounds(s.name)?;
-            let bbox = [b.west, b.south, b.east, b.north];
-            let ring = vec![[b.west, b.south], [b.east, b.south], [b.east, b.north], [b.west, b.north], [b.west, b.south]];
-            Some(AdminBoundaryFeature {
-                name: s.name.to_owned(),
-                short_name: s.short_name.to_owned(),
-                full_name: s.name.to_owned(),
-                code: String::new(),
-                bbox_wgs84: bbox,
-                polygons: vec![vec![ring]],
-            })
-        })
-        .collect()
+    builtin::builtin_sido_features()
 }
 
 /// Hole-aware `geo::Contains` hit-test in `EPSG:4326` (preserved for existing unit tests).

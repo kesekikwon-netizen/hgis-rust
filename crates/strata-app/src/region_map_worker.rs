@@ -9,13 +9,13 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use eframe::egui;
 use strata_net::vworld_client::{
     emd_boundaries_url, emd_code_prefix8, fetch_admin_boundaries_with_emd, ri_boundaries_url,
-    sido_boundaries_url, sigungu_boundaries_url, AdminBoundaryFeature, AdminBoundaryLevel,
+    AdminBoundaryFeature, AdminBoundaryLevel,
 };
 
 #[path = "region_map_cache.rs"]
 mod cache;
 
-pub(super) use cache::{emd_cache_key, ri_cache_key, sido_cache_key, sigungu_cache_key};
+pub(super) use cache::{emd_cache_key, ri_cache_key, sigungu_cache_key};
 use cache::{is_ri_cache_key, read_disk_cache, simplify_features, write_disk_cache};
 
 const MAX_ADMIN_FETCH_THREADS: usize = 4;
@@ -161,6 +161,13 @@ pub(super) fn loader_status(cache_key: &str) -> (bool, Option<String>) {
     (loading, st.errors.get(cache_key).cloned())
 }
 
+/// Clears any recorded error for `cache_key` so an explicit retry can run again.
+pub(super) fn clear_error_for(cache_key: &str) {
+    if let Ok(mut st) = store().lock() {
+        st.errors.remove(cache_key);
+    }
+}
+
 struct FetchSpec {
     cache_key: String,
     url: String,
@@ -227,26 +234,6 @@ fn spawn_fetch(spec: FetchSpec) {
         )
         .map(|list| simplify_features(list, spec.level));
         let _ = tx.send(res);
-    });
-}
-
-pub(super) fn request_sido_boundaries(api_key: &str) {
-    let key = api_key.trim();
-    if key.is_empty() { return; }
-    spawn_fetch(FetchSpec {
-        cache_key: sido_cache_key(), url: sido_boundaries_url(key), level: AdminBoundaryLevel::Sido,
-        filter_sido: None, filter_city: None, filter_emd: None, code_prefix: None,
-    });
-}
-
-pub(super) fn request_sigungu_boundaries(api_key: &str, canon_sido: &str, bbox_wgs84: [f64; 4], sido_code: Option<&str>) {
-    let key = api_key.trim();
-    if key.is_empty() || canon_sido.trim().is_empty() { return; }
-    let pfx = sido_code.filter(|c| c.len() >= 2 && c.chars().all(|ch| ch.is_ascii_digit())).map(|c| c[..2].to_owned());
-    spawn_fetch(FetchSpec {
-        cache_key: sigungu_cache_key(canon_sido), url: sigungu_boundaries_url(key, bbox_wgs84, pfx.as_deref()),
-        level: AdminBoundaryLevel::Sigungu, filter_sido: Some(canon_sido.to_owned()),
-        filter_city: None, filter_emd: None, code_prefix: pfx,
     });
 }
 

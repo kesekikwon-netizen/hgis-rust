@@ -71,9 +71,15 @@ impl StrataAppState {
             .iter()
             .filter(|it| q_filter.is_empty() || it.display_name.to_lowercase().contains(&q_filter) || it.short_name.to_lowercase().contains(&q_filter))
             .collect();
-        if filter_resp.lost_focus() && crate::ime_guard::enter_confirmed(ctx) {
-            if let Some(first) = filtered.first() {
-                out.action = Some(action_for_item(level, first, false));
+        if filter_resp.lost_focus()
+            && crate::ime_guard::enter_confirmed(ctx)
+            && let Some(first) = filtered.first()
+        {
+            let lot_empty = self.ribbon.app_bar.effective_lot_string().is_empty();
+            let terminal = !first.drills_deeper;
+            out.action = Some(action_for_item(level, first, terminal && lot_empty));
+            if terminal && !lot_empty {
+                out.run_search = true;
             }
         }
         ui.add_space(4.0);
@@ -138,10 +144,11 @@ impl StrataAppState {
                         };
                         let resp = ui.add(btn);
                         if resp.hovered() { out.hovered_name = Some(item.match_name.clone()); }
-                        if resp.double_clicked() && !item.drills_deeper {
-                            out.action = Some(action_for_item(level, item, true));
-                        } else if resp.clicked() {
-                            out.action = Some(action_for_item(level, item, false));
+                        if resp.clicked() {
+                            let lot_empty = self.ribbon.app_bar.effective_lot_string().is_empty();
+                            let terminal = !item.drills_deeper;
+                            out.action = Some(action_for_item(level, item, terminal && lot_empty));
+                            if terminal && !lot_empty { out.run_search = true; }
                         }
                     }
                 });
