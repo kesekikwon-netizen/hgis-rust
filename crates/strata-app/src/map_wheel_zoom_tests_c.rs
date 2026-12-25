@@ -46,11 +46,10 @@ pub(super) fn find_text_center(shapes: &[egui::epaint::ClippedShape], needle: &s
     for c in shapes {
         let mut hit = None;
         walk_shapes(&c.shape, &mut |s| {
-            if let Shape::Text(t) = s {
-                if t.galley.text() == needle {
+            if let Shape::Text(t) = s
+                && t.galley.text() == needle {
                     hit = Some(Rect::from_min_size(t.pos, t.galley.size()).center());
                 }
-            }
         });
         if hit.is_some() {
             return hit;

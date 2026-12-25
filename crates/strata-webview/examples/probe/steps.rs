@@ -126,14 +126,13 @@ impl Probe {
         self.entered = true;
         let done: Option<bool> = match self.step {
             0 => {
-                if enter {
-                    if let Err(e) = self.start(frame) {
+                if enter
+                    && let Err(e) = self.start(frame) {
                         println!("PROBE start error: {e}");
                         self.check("the session starts", false);
                         self.step = 99;
                         return;
                     }
-                }
                 let at = |want_start: bool| {
                     self.seen.iter().position(|e| match e {
                         BrowserEvent::PageLoadStarted { url, .. } => want_start && url.ends_with("/main"),

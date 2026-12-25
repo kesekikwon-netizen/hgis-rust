@@ -111,11 +111,10 @@ fn find_text_rect(shapes: &[egui::epaint::ClippedShape], pred: impl Fn(&str) -> 
     let mut found = None;
     for c in shapes {
         walk_shapes(&c.shape, &mut |s| {
-            if let Shape::Text(t) = s {
-                if found.is_none() && pred(t.galley.text()) {
+            if let Shape::Text(t) = s
+                && found.is_none() && pred(t.galley.text()) {
                     found = Some(Rect::from_min_size(t.pos, t.galley.size()));
                 }
-            }
         });
     }
     found
@@ -125,15 +124,14 @@ fn swatch_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<(Rect, f32)> {
     let mut out: Vec<(Rect, f32)> = Vec::new();
     for c in shapes {
         walk_shapes(&c.shape, &mut |s| {
-            if let Shape::Rect(r) = s {
-                if (r.rect.width() - 44.0).abs() < 1.0 && (r.rect.height() - 24.0).abs() < 1.0 {
+            if let Shape::Rect(r) = s
+                && (r.rect.width() - 44.0).abs() < 1.0 && (r.rect.height() - 24.0).abs() < 1.0 {
                     if let Some(prev) = out.iter_mut().find(|(p, _)| (p.center() - r.rect.center()).length() < 2.0) {
                         prev.1 = prev.1.max(r.stroke.width);
                     } else {
                         out.push((r.rect, r.stroke.width));
                     }
                 }
-            }
         });
     }
     out

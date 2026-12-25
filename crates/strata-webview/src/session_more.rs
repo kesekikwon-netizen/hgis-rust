@@ -34,12 +34,11 @@ impl HiddenBrowser {
     /// The engine says a download ended. A complete one names its file; one that broke off or was refused
     /// names only its address.
     pub(crate) fn transfer_ended(&mut self, part_path: Option<PathBuf>, url: &str, success: bool, events: &mut Vec<BrowserEvent>) {
-        if part_path.is_none() {
-            if let Some(at) = self.refused_ends.iter().position(|refused| refused == url) {
+        if part_path.is_none()
+            && let Some(at) = self.refused_ends.iter().position(|refused| refused == url) {
                 self.refused_ends.remove(at);
                 return;
             }
-        }
         let at = self.transfers.iter().position(|t| part_path.as_ref().map_or(t.url == url, |p| *p == t.plan.part_path));
         let Some(transfer) = at.map(|i| self.transfers.remove(i)) else {
             return;

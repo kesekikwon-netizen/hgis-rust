@@ -33,13 +33,11 @@ fn get_or_collect(app: &StrataAppState, force: bool) -> Vec<ReferenceStatusEntry
     let key = (app.survey_path.clone(), app.left_layers.entries.len());
     CACHE.with(|c| {
         let mut guard = c.borrow_mut();
-        if !force {
-            if let Some(cached) = guard.as_ref() {
-                if cached.survey_path == key.0 && cached.layer_count == key.1 {
+        if !force
+            && let Some(cached) = guard.as_ref()
+                && cached.survey_path == key.0 && cached.layer_count == key.1 {
                     return cached.rows.clone();
                 }
-            }
-        }
         #[cfg(test)]
         COLLECT_COUNT.with(|cnt| *cnt.borrow_mut() += 1);
         let rows = collect_reference_status_rows(app);

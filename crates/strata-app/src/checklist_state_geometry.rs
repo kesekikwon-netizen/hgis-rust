@@ -165,8 +165,8 @@ pub(crate) fn scan_geometry(layers: &[DomainLayer<'_>], work_epsg: u32, st: &mut
         }
     }
     // 유구는 조사구역 상자가 아니라 조사구역 면 안에 있어야 한다(0.5 m 허용).
-    if !survey_wkts.is_empty() && !placed.is_empty() {
-        if let Ok(Some(area)) = SurveyArea::new(&survey_wkts, 0.5) {
+    if !survey_wkts.is_empty() && !placed.is_empty()
+        && let Ok(Some(area)) = SurveyArea::new(&survey_wkts, 0.5) {
             for (layer, fid, label, wkt) in &placed {
                 if !area.contains(wkt).unwrap_or(false) {
                     within = false;
@@ -174,7 +174,6 @@ pub(crate) fn scan_geometry(layers: &[DomainLayer<'_>], work_epsg: u32, st: &mut
                 }
             }
         }
-    }
     for (k, v) in [
         ("geometries_valid", valid),
         ("geometries_nonempty", no_empty),

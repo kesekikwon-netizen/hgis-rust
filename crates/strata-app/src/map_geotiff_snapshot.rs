@@ -20,11 +20,10 @@ use crate::survey_paint_layers::{build_paint_layers_styled, paint_order};
 pub(crate) fn canonical_cmp_key(path: &Path) -> String {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| {
         let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        if let (Some(parent), Some(name)) = (abs.parent(), abs.file_name()) {
-            if let Ok(cp) = std::fs::canonicalize(parent) {
+        if let (Some(parent), Some(name)) = (abs.parent(), abs.file_name())
+            && let Ok(cp) = std::fs::canonicalize(parent) {
                 return cp.join(name);
             }
-        }
         abs
     });
     let s = resolved.to_string_lossy();

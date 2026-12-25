@@ -120,10 +120,12 @@ fn reproject_unstated_shapefile(
     Ok((out, written))
 }
 
+pub(crate) type UserShapefileLoad = (LoadSpec, u64, Option<[f64; 4]>, bool);
+
 /// The layer of a user shapefile, with its number of shapes, its box in the work CRS (none when the file
 /// has no box), and whether a known EPSG code was identified (`facts.epsg.is_some()` or PROJ-ranked).
 /// An unstated shapefile whose coordinates fit the work CRS stays zero-copy (`openVectorLayer`, :2618-2624).
-pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<(LoadSpec, u64, Option<[f64; 4]>, bool), Refused> {
+pub(crate) fn user_shapefile(path: &Path, work_epsg: u32) -> Result<UserShapefileLoad, Refused> {
     let encoding = strata_refmap::heritage::shapefile_encoding(path);
     let facts = strata_engine::shapefile_facts(path, &encoding).map_err(|_| Refused::Unreadable)?;
     let source_box = strata_engine::shapefile_extent(path, &encoding).ok().filter(|b| b.iter().all(|v| v.is_finite()) && b[2] >= b[0] && b[3] >= b[1]);

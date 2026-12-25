@@ -201,11 +201,10 @@ impl StrataAppState {
                     let report = self.align.report();
                     for index in 0..self.align.pairs.len() {
                         let selected = self.align.ui_ref().is_some_and(|u| u.selected == Some(index));
-                        if ui.selectable_label(selected, strata_geo::align_fit::row_text(&report, index)).clicked() {
-                            if let Some(s) = active_ui_mut(&mut self.align.raster, &mut self.align.vector) {
+                        if ui.selectable_label(selected, strata_geo::align_fit::row_text(&report, index)).clicked()
+                            && let Some(s) = active_ui_mut(&mut self.align.raster, &mut self.align.vector) {
                                 *s.selected = Some(index);
                             }
-                        }
                     }
                     if self.align.pending_source.is_some() {
                         ui.label(format!("{}번  왼쪽만 — 오른쪽 모서리를 찍으세요", self.align.pairs.len() + 1));
@@ -233,22 +232,19 @@ impl StrataAppState {
             }
             let mut action = None;
             if !s.busy && s.view.is_ready() {
-                if response.drag_started_by(egui::PointerButton::Primary) {
-                    if let Some(at) = ui.input(|i| i.pointer.press_origin()) {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(at) = ui.input(|i| i.pointer.press_origin()) {
                         *s.drag = self.align.pairs.iter().enumerate().find(|(_, pair)| s.view.screen(rect, pair.src).distance(at) <= 10.0).map(|(index, _)| (true, index));
                     }
-                }
                 if response.drag_stopped_by(egui::PointerButton::Primary) {
-                    if let (Some((true, index)), Some(at)) = (s.drag.take(), response.interact_pointer_pos()) {
-                        if rect.contains(at) {
+                    if let (Some((true, index)), Some(at)) = (s.drag.take(), response.interact_pointer_pos())
+                        && rect.contains(at) {
                             action = Some((Some(index), s.view.to_source(rect, at)));
                         }
-                    }
-                } else if response.clicked() {
-                    if let Some(at) = response.interact_pointer_pos().filter(|at| rect.contains(*at)) {
+                } else if response.clicked()
+                    && let Some(at) = response.interact_pointer_pos().filter(|at| rect.contains(*at)) {
                         action = Some((None, s.view.to_source(rect, at)));
                     }
-                }
             }
             source_error = s.view.paint(ui.ctx(), &p, rect);
             if let Some((moved, pt)) = action {
@@ -263,11 +259,10 @@ impl StrataAppState {
                     mark(&p, at, index, false);
                 }
             }
-            if let Some(point) = self.align.pending_source {
-                if let Some(at) = self.align.source_screen(rect, point) {
+            if let Some(point) = self.align.pending_source
+                && let Some(at) = self.align.source_screen(rect, point) {
                     mark(&p, at, self.align.pairs.len(), true);
                 }
-            }
         });
         if let Some(why) = source_error {
             let lead = if is_vector { "왼쪽에 도면을 띄우지 못했습니다" } else { "왼쪽에 그림을 띄우지 못했습니다" };

@@ -124,11 +124,10 @@ impl StrataAppState {
             .set_title("GeoTIFF로 내보내기")
             .add_filter("GeoTIFF (*.tif)", &["tif", "tiff"])
             .set_file_name(&default_name);
-        if let Some(dir) = self.survey_path.as_deref().and_then(Path::parent) {
-            if dir.is_dir() {
+        if let Some(dir) = self.survey_path.as_deref().and_then(Path::parent)
+            && dir.is_dir() {
                 dialog = dialog.set_directory(dir);
             }
-        }
         let Some(mut dest) = dialog.save_file() else { return };
         if dest.extension().is_none() {
             dest.set_extension("tif");

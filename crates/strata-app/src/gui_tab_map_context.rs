@@ -140,12 +140,11 @@ impl StrataAppState {
             // fall back to the map context menu when nothing is selected or under the click.
             if self.active_tool == MapToolKind::Select {
                 let mut all = self.all_selected();
-                if all.is_empty() {
-                    if let Some(hit) = self.pick_at_work_xy(self.map_context_menu_world).into_iter().next() {
+                if all.is_empty()
+                    && let Some(hit) = self.pick_at_work_xy(self.map_context_menu_world).into_iter().next() {
                         self.home_map.selected_shape = Some(hit);
                         all = self.all_selected();
                     }
-                }
                 if !all.is_empty() {
                     let items = self.build_select_context_menu(self.map_context_menu_world);
                     self.map_context_menu_open = false;

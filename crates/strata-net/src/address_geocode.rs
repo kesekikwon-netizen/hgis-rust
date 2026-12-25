@@ -235,13 +235,11 @@ pub fn execute_location_search_with_bjd_until(
         if let Some(parsed) = parse_parcel_address(q_trim) {
             return search_exact_parcel_sync(&parsed, bjd_code10, key, give_up);
         }
-        if let Some((bjd, (mtn, main, sub))) = bjd_code10.zip(extract_lot_tail(q_trim)) {
-            if let Some(pnu19) = build_pnu_19(bjd, mtn, main, sub) {
-                if let Some(hit) = lookup_parcel_by_pnu_sync(&pnu19, &[], q_trim, key, give_up)? {
+        if let Some((bjd, (mtn, main, sub))) = bjd_code10.zip(extract_lot_tail(q_trim))
+            && let Some(pnu19) = build_pnu_19(bjd, mtn, main, sub)
+                && let Some(hit) = lookup_parcel_by_pnu_sync(&pnu19, &[], q_trim, key, give_up)? {
                     return Ok(vec![hit]);
                 }
-            }
-        }
         if let Some(loose) = parse_loose_parcel(q_trim) {
             return search_loose_parcel_sync(&loose, key, give_up);
         }
@@ -251,11 +249,10 @@ pub fn execute_location_search_with_bjd_until(
         );
     }
     if !key.is_empty() {
-        if let Ok(hits) = search_vworld_sync(q_trim, false, false, key, give_up) {
-            if !hits.is_empty() {
+        if let Ok(hits) = search_vworld_sync(q_trim, false, false, key, give_up)
+            && !hits.is_empty() {
                 return Ok(hits);
             }
-        }
         if give_up() {
             return Err("cancelled".to_owned());
         }

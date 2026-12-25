@@ -50,21 +50,19 @@ pub(super) fn dataset_bytes(path: &Path) -> Option<u64> {
     if ext == "shp" {
         for companion in ["shx", "dbf", "prj", "cpg", "qix"] {
             let part = path.with_extension(companion);
-            if let Ok(m) = std::fs::metadata(&part) {
-                if m.is_file() {
+            if let Ok(m) = std::fs::metadata(&part)
+                && m.is_file() {
                     total = total.saturating_add(m.len());
                 }
-            }
         }
     } else if ext == "gpkg" {
         let mut wal_os = path.as_os_str().to_os_string();
         wal_os.push("-wal");
         let wal = PathBuf::from(wal_os);
-        if let Ok(m) = std::fs::metadata(&wal) {
-            if m.is_file() {
+        if let Ok(m) = std::fs::metadata(&wal)
+            && m.is_file() {
                 total = total.saturating_add(m.len());
             }
-        }
     }
     Some(total)
 }

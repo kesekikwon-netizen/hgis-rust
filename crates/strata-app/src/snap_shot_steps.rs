@@ -54,11 +54,10 @@ impl StrataAppState {
                 }
             }
             _ if action.starts_with("@record_set=") => {
-                if let (Some((field, text)), Some(form)) = (action["@record_set=".len()..].split_once('='), self.home_map.feature_record.as_mut()) {
-                    if let Some(row) = form.rows.iter_mut().find(|r| r.field == field) {
+                if let (Some((field, text)), Some(form)) = (action["@record_set=".len()..].split_once('='), self.home_map.feature_record.as_mut())
+                    && let Some(row) = form.rows.iter_mut().find(|r| r.field == field) {
                         row.text = text.to_owned();
                     }
-                }
             }
             "@record_save" => self.save_feature_record(),
             // 도형선택으로 표;fid 를 고른 것처럼(카드가 따라간다), 카드 칸=글 고치기.

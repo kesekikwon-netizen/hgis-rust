@@ -104,31 +104,28 @@ impl SecretStore {
             return Ok(portable);
         }
         let dpapi_k = format!("{group}/password_dpapi");
-        if let Some(v) = map.get(&dpapi_k).filter(|v| !v.trim().is_empty()) {
-            if let Ok(bytes) = unprotect_bytes(v) {
+        if let Some(v) = map.get(&dpapi_k).filter(|v| !v.trim().is_empty())
+            && let Ok(bytes) = unprotect_bytes(v) {
                 return Ok(String::from_utf8_lossy(&bytes).into_owned());
             }
-        }
         Ok(map.get(&format!("{group}/password")).cloned().unwrap_or_default())
     }
 
     pub fn has_undecryptable_password(map: &BTreeMap<String, String>, group: &str) -> bool {
         let port_k = format!("{group}/password_portable");
-        if let Some(v) = map.get(&port_k) {
-            if !v.trim().is_empty() && Self::unwrap_portable(v).is_ok() {
+        if let Some(v) = map.get(&port_k)
+            && !v.trim().is_empty() && Self::unwrap_portable(v).is_ok() {
                 return false;
             }
-        }
         let plain_k = format!("{group}/password");
         if map.get(&plain_k).is_some_and(|v| !v.is_empty()) {
             return false;
         }
         let dpapi_k = format!("{group}/password_dpapi");
-        if let Some(v) = map.get(&dpapi_k) {
-            if !v.trim().is_empty() {
+        if let Some(v) = map.get(&dpapi_k)
+            && !v.trim().is_empty() {
                 return unprotect_bytes(v).is_err();
             }
-        }
         false
     }
 }

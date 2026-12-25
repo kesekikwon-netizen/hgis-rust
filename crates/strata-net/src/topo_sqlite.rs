@@ -210,11 +210,10 @@ impl SqliteReader {
                     };
                     let Some(plen) = read_varint(&page, &mut pos).and_then(|v| usize::try_from(v).ok()) else { continue };
                     if read_varint(&page, &mut pos).is_none() { continue }
-                    if let Some(payload) = self.assemble_payload(&page, pos, plen) {
-                        if let Some(row) = decode_record(&payload) {
+                    if let Some(payload) = self.assemble_payload(&page, pos, plen)
+                        && let Some(row) = decode_record(&payload) {
                             out.push(row);
                         }
-                    }
                 }
             }
         }

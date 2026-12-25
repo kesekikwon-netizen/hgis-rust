@@ -89,11 +89,10 @@ pub fn inner_piece_at(parts: &[Rings], point: [f64; 2], tolerance: f64) -> Optio
         for (ring_index, ring) in rings.iter().enumerate().skip(1) {
             consider(ring, part, ring_index);
         }
-        if parts.len() > 1 && lies_in_another_part(parts, part) {
-            if let Some(outer) = rings.first() {
+        if parts.len() > 1 && lies_in_another_part(parts, part)
+            && let Some(outer) = rings.first() {
                 consider(outer, part, 0);
             }
-        }
     }
     best
 }

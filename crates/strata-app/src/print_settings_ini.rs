@@ -57,27 +57,21 @@ pub(crate) fn load_print_settings(path: &Path) -> Result<PrintIniSettings, Strin
     if let Some(v) = ini.value(SECTION, "printer") {
         s.printer = read_string(v).trim().to_owned();
     }
-    if let Some(v) = ini.value(SECTION, "sheet") {
-        if let Ok(parsed) = v.trim().parse::<i32>() {
-            if parsed == 0 || parsed == 1 {
+    if let Some(v) = ini.value(SECTION, "sheet")
+        && let Ok(parsed) = v.trim().parse::<i32>()
+            && (parsed == 0 || parsed == 1) {
                 s.sheet = Some(parsed);
             }
-        }
-    }
-    if let Some(v) = ini.value(SECTION, "overlap") {
-        if let Ok(parsed) = v.trim().parse::<f64>() {
-            if parsed.is_finite() {
+    if let Some(v) = ini.value(SECTION, "overlap")
+        && let Ok(parsed) = v.trim().parse::<f64>()
+            && parsed.is_finite() {
                 s.overlap = parsed.clamp(0.0, 30.0);
             }
-        }
-    }
-    if let Some(v) = ini.value(SECTION, "dpi") {
-        if let Ok(parsed) = v.trim().parse::<u32>() {
-            if parsed == 300 || parsed == 600 {
+    if let Some(v) = ini.value(SECTION, "dpi")
+        && let Ok(parsed) = v.trim().parse::<u32>()
+            && (parsed == 300 || parsed == 600) {
                 s.dpi = parsed;
             }
-        }
-    }
     if let Some(v) = ini.value(SECTION, "marks") {
         s.marks = parse_bool(v, s.marks);
     }

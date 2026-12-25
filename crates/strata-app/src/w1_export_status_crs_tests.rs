@@ -74,11 +74,10 @@ fn export_modal_caches_checklist_and_preserves_submit_status_message() {
     );
 
     // Mutating a feature attribute must invalidate cache and re-evaluate once.
-    if let Some(t) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly") {
-        if let Some(f) = t.layer.features.first_mut() {
+    if let Some(t) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly")
+        && let Some(f) = t.layer.features.first_mut() {
             f.attributes.insert("note".to_owned(), "cache-bust".to_owned());
         }
-    }
     ctx.run_pass(raw.clone(), |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);
@@ -121,11 +120,10 @@ fn export_modal_invalidates_checklist_cache_when_table_columns_change() {
         "adding a column to t.columns must invalidate checklist_revision_key"
     );
 
-    if let Some(t) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly") {
-        if let Some(last) = t.columns.last_mut() {
+    if let Some(t) = app.survey_tables.iter_mut().find(|t| t.table == "feature_poly")
+        && let Some(last) = t.columns.last_mut() {
             last.1 = "INTEGER".to_owned();
         }
-    }
     ctx.run_pass(raw, |ctx| {
         let mut open = true;
         crate::modal_export::render_export_submit_package(&mut app, ctx, &mut open);

@@ -279,10 +279,9 @@ impl PendingCanvasInput {
             }
             ctx.request_repaint();
         }
-        if let Some(parcel) = self.parcel {
-            if app.active_tool == tool && app.active_tab == tab && app.execute_parcel_key_action(ctx, parcel) {
+        if let Some(parcel) = self.parcel
+            && app.active_tool == tool && app.active_tab == tab && app.execute_parcel_key_action(ctx, parcel) {
                 ctx.request_repaint();
             }
-        }
     }
 }

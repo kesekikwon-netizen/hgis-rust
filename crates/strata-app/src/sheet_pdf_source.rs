@@ -223,13 +223,11 @@ impl StrataAppState {
             let halo_rgb = view.and_then(|v| v.halo).unwrap_or(true).then_some([255, 255, 255]);
             for feature in &layer.features {
                 let style = fade_style(feature.classification.resolve(layer.style).0, opacity);
-                if letters {
-                    if let (Some(text), Some(anchor)) = (&feature.label, feature.anchor) {
-                        if !text.is_empty() {
+                if letters
+                    && let (Some(text), Some(anchor)) = (&feature.label, feature.anchor)
+                        && !text.is_empty() {
                             labels.push(SheetPdfLabel { text: text.clone(), xy: anchor.xy, size_pt, color_rgb, halo_rgb });
                         }
-                    }
-                }
                 let half_m = point_marker_half_m(style.marker_size_mm, scale_denom);
                 for part in &feature.parts {
                     push_part(&mut rings, part, style, half_m);

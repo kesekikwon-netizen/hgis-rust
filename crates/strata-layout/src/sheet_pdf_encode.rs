@@ -63,8 +63,8 @@ pub fn extracted_text(pdf: &[u8]) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i + 4 < pdf.len() {
-        if pdf[i] == b'<' && pdf.get(i + 1).is_some_and(u8::is_ascii_hexdigit) {
-            if let Some(end) = pdf[i + 1..]
+        if pdf[i] == b'<' && pdf.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+            && let Some(end) = pdf[i + 1..]
                 .iter()
                 .position(|b| *b == b'>')
                 .map(|n| i + 1 + n)
@@ -75,7 +75,6 @@ pub fn extracted_text(pdf: &[u8]) -> String {
                 i = end + 1;
                 continue;
             }
-        }
         i += 1;
     }
     out

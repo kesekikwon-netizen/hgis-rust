@@ -107,20 +107,16 @@ pub(crate) fn paint_submit_phase(app: &mut StrataAppState, ui: &mut egui::Ui) {
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(primary_btn("UTF-8")).clicked() {
-                        if let Err(err) = app.choose_submit_encoding(SubmitEncoding::Utf8) {
-                            if !err.is_empty() && app.modals.submit_result_banner.is_none() {
+                    if ui.add(primary_btn("UTF-8")).clicked()
+                        && let Err(err) = app.choose_submit_encoding(SubmitEncoding::Utf8)
+                            && !err.is_empty() && app.modals.submit_result_banner.is_none() {
                                 app.modals.submit_result_banner = Some(Err(err));
                             }
-                        }
-                    }
-                    if ui.add(secondary_btn("EUC-KR")).clicked() {
-                        if let Err(err) = app.choose_submit_encoding(SubmitEncoding::EucKr) {
-                            if !err.is_empty() && app.modals.submit_result_banner.is_none() {
+                    if ui.add(secondary_btn("EUC-KR")).clicked()
+                        && let Err(err) = app.choose_submit_encoding(SubmitEncoding::EucKr)
+                            && !err.is_empty() && app.modals.submit_result_banner.is_none() {
                                 app.modals.submit_result_banner = Some(Err(err));
                             }
-                        }
-                    }
                     if ui.add(secondary_btn("취소")).clicked() {
                         app.cancel_submit_package();
                     }

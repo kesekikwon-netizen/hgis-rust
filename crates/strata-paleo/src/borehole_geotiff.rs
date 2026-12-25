@@ -83,11 +83,10 @@ pub fn write_float32_geotiff(
             values.len()
         )));
     }
-    if let Some(parent) = out_path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
 
     let width = u32::try_from(tf.width).map_err(|_| {
         StrataError::InvalidInput(format!("GeoTIFF 폭 {} 가 u32 범위를 넘습니다", tf.width))

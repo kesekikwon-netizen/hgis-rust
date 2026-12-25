@@ -76,11 +76,10 @@ fn split_paren_groups(body: &str) -> Vec<&str> {
             }
             ')' => {
                 depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    if let Some(s) = start.take() {
+                if depth == 0
+                    && let Some(s) = start.take() {
                         out.push(&body[s..=idx]);
                     }
-                }
             }
             _ => {}
         }

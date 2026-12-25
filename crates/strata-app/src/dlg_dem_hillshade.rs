@@ -95,11 +95,10 @@ impl StrataAppState {
             let mut dialog = rfd::FileDialog::new()
                 .set_title("DEM GeoTIFF 파일 선택")
                 .add_filter("DEM GeoTIFF (*.tif)", &["tif", "tiff"]);
-            if let Some(dir) = self.survey_path.as_deref().and_then(Path::parent) {
-                if dir.is_dir() {
+            if let Some(dir) = self.survey_path.as_deref().and_then(Path::parent)
+                && dir.is_dir() {
                     dialog = dialog.set_directory(dir);
                 }
-            }
             dialog.pick_file()
         };
         if let Some(path) = picked {

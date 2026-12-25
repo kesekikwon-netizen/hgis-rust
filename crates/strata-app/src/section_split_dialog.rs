@@ -127,8 +127,8 @@ impl StrataAppState {
             let boundary = state.poly_keys.get(state.boundary_idx).map(|(k, _)| k.clone());
             ctx.data_mut(|d| d.remove::<SectionSplitDialogState>(dialog_id()));
             self.home_map.section_split_open = false;
-            if let (Some(t), Some(b)) = (target, boundary) {
-                if let Err(err) = self.clip_layer_by_boundary(&t, &b) {
+            if let (Some(t), Some(b)) = (target, boundary)
+                && let Err(err) = self.clip_layer_by_boundary(&t, &b) {
                     // target/cpp-ref/src/app/MainWindowEditing.cpp:1357-1375: KaUserError::warn.
                     let (what, why, how) = if err == super::SECTION_SPLIT_SAME_LAYER {
                         (
@@ -146,7 +146,6 @@ impl StrataAppState {
                     self.warn_field(crate::app_state::user_error::FieldError::warn("구간 분리", what, why, how));
                     self.show_status_message(err);
                 }
-            }
         } else if cancel {
             ctx.data_mut(|d| d.remove::<SectionSplitDialogState>(dialog_id()));
             self.home_map.section_split_open = false;

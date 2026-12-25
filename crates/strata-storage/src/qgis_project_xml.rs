@@ -179,12 +179,11 @@ impl ParseState {
             // Root <layer-tree-group> has no checkbox in QGIS; ignore any checked attribute on it.
             self.tree_group_checked.push(is_root_tree || checked.as_deref() != Some("Qt::Unchecked"));
         }
-        if is_tree_layer {
-            if let Some(layer_id) = id.filter(|s| !s.is_empty()) {
+        if is_tree_layer
+            && let Some(layer_id) = id.filter(|s| !s.is_empty()) {
                 let vis = checked.as_deref() != Some("Qt::Unchecked") && self.tree_group_checked.iter().all(|&c| c);
                 self.tree_layers.insert(layer_id, (vis, name.filter(|s| !s.is_empty())));
             }
-        }
         if let (Some(op), Some(layer)) = (opacity, self.current_layer.as_mut()) { layer.raster_opacity = Some(op); }
         if !is_empty {
             if depth == 2 && self.stack[1] == Tag::ProjectLayers && tag == Tag::MapLayer {
@@ -222,9 +221,8 @@ impl ParseState {
     }
 
     fn on_end(&mut self) -> Result<(), String> {
-        if self.captures_depth() {
-            if let Some((_, target, text)) = self.active_text.take() { self.commit_text(target, text); }
-        }
+        if self.captures_depth()
+            && let Some((_, target, text)) = self.active_text.take() { self.commit_text(target, text); }
         if self.stack.pop().is_none() { return Err("malformed .qgs XML: unexpected closing tag".to_owned()); }
         let closed = self.stack.len();
         if self.user_sheet_depth == Some(closed) { self.user_sheet_depth = None; }

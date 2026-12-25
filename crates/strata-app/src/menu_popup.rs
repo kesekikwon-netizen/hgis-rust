@@ -163,8 +163,8 @@ pub(crate) fn show_menu(ctx: &egui::Context, id: egui::Id, entries: &[MenuEntry]
         });
     });
     let mut rects = vec![area.response.rect];
-    if let Some((i, row)) = submenu_at {
-        if let Some(MenuEntry::Row(MenuRow { submenu: Some(items), .. })) = entries.get(i) {
+    if let Some((i, row)) = submenu_at
+        && let Some(MenuEntry::Row(MenuRow { submenu: Some(items), .. })) = entries.get(i) {
             let child_width = width_of(ctx, items) + popup_frame(ctx).total_margin().sum().x;
             let right = area.response.rect.right() - 2.0;
             let x = if right + child_width <= ctx.content_rect().right() - 4.0 { right } else { area.response.rect.left() - child_width + 2.0 };
@@ -172,7 +172,6 @@ pub(crate) fn show_menu(ctx: &egui::Context, id: egui::Id, entries: &[MenuEntry]
             pick = pick.or(sub_pick);
             rects.extend(sub_rects);
         }
-    }
     (pick, rects)
 }
 

@@ -215,12 +215,11 @@ impl StrataAppState {
     pub(crate) fn erase_overlap_with_shape(&mut self) {
         let selected = self.all_selected();
         let drawn = self.home_map.last_drawn_shape.clone().filter(|shape| self.erasable(&shape.0) && self.shape_polygons(shape).is_some());
-        if selected.is_empty() {
-            if let Some(drawn) = drawn {
+        if selected.is_empty()
+            && let Some(drawn) = drawn {
                 self.home_map.selected_shape = Some(drawn);
                 return self.show_status_message("방금 그린 도형을 골랐습니다. 이 모양대로 아래 도형에서 지우려면 [겹친 곳 지우기]를 한 번 더 누르세요.");
             }
-        }
         let (cutters, targets) = match self.erase_plan(&selected) {
             Ok(plan) => plan,
             Err(hint) => return self.show_status_message(hint),

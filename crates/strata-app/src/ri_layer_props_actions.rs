@@ -65,11 +65,10 @@ fn find_menu_row<'a>(entries: &'a [MenuEntry], id: &str) -> Option<&'a MenuRow> 
             if r.id == id {
                 return Some(r);
             }
-            if let Some(sub) = &r.submenu {
-                if let Some(found) = find_menu_row(sub, id) {
+            if let Some(sub) = &r.submenu
+                && let Some(found) = find_menu_row(sub, id) {
                     return Some(found);
                 }
-            }
         }
     }
     None

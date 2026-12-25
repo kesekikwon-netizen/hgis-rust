@@ -36,12 +36,11 @@ pub(super) fn focus_request(ctx: &egui::Context, kind: super::RailKind) -> Optio
 }
 
 fn restore_keyboard_focus(ctx: &egui::Context, kind: super::RailKind) {
-    if let Some(FocusRequest::Keep(owner)) = focus_request(ctx, kind) {
-        if ctx.read_response(owner).is_some_and(|r| r.enabled() && r.sense.is_focusable()) {
+    if let Some(FocusRequest::Keep(owner)) = focus_request(ctx, kind)
+        && ctx.read_response(owner).is_some_and(|r| r.enabled() && r.sense.is_focusable()) {
             ctx.memory_mut(|m| m.request_focus(owner));
             ctx.request_repaint();
         }
-    }
 }
 
 fn state_id(kind: super::RailKind) -> Id {
@@ -170,11 +169,10 @@ impl StrataAppState {
                         } else {
                             Gesture::Control
                         });
-                        if button == egui::PointerButton::Primary {
-                            if let Some(control) = control {
+                        if button == egui::PointerButton::Primary
+                            && let Some(control) = control {
                                 focus = Some(FocusRequest::Slider(control));
                             }
-                        }
                     }
                     if state.gesture.is_some() {
                         owned = true;

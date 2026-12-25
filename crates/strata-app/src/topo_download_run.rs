@@ -225,8 +225,8 @@ impl StrataAppState {
                     OrderOf::Sheets => self.begin_topographic_post(received, portal, job),
                     OrderOf::Dem => self.begin_dem_post(received, job),
                 };
-            } else if !cancelled {
-                if let Some(DownloadJobState::Stopped { code, reason }) = slot.shown.clone() {
+            } else if !cancelled
+                && let Some(DownloadJobState::Stopped { code, reason }) = slot.shown.clone() {
                     if code == StopCode::Acc2 {
                         self.accounts.pending_portal_retry = Some(match of {
                             OrderOf::Sheets => PendingPortalRetry::NgiiSheets,
@@ -241,7 +241,6 @@ impl StrataAppState {
                     };
                     self.warn_field(FieldError::warn(of.job_title(), &format!("{} 받지 못했습니다.", of.object()), &reason, how));
                 }
-            }
         }
     }
 }

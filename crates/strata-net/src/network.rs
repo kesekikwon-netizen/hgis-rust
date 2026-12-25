@@ -143,11 +143,10 @@ pub fn is_local_target(url: &str) -> bool {
             Some((h, p)) => (h, Some(p)),
         }
     };
-    if let Some(port) = port_opt {
-        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || !port.parse::<u16>().is_ok_and(|p| p > 0) {
+    if let Some(port) = port_opt
+        && (port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || !port.parse::<u16>().is_ok_and(|p| p > 0)) {
             return false;
         }
-    }
     host == "127.0.0.1" || host == "[::1]" || host.eq_ignore_ascii_case("localhost")
 }
 

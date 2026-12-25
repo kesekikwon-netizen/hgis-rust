@@ -44,12 +44,10 @@ fn demo_copy(dir: &Path) -> StrataResult<PathBuf> {
 
 fn rows(conn: &Connection, sql: &str) -> StrataResult<Vec<String>> {
     let mut stmt = conn.prepare(sql).map_err(db)?;
-    let out = stmt
-        .query_map([], |r| r.get::<_, String>(0))
+    stmt.query_map([], |r| r.get::<_, String>(0))
         .map_err(db)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(db);
-    out
+        .map_err(db)
 }
 
 fn one(conn: &Connection, sql: &str) -> StrataResult<String> {

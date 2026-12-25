@@ -43,11 +43,10 @@ fn load_ini_value(path: &Path, target_key: &str) -> Option<String> {
         if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            if k.trim() == target_key {
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim() == target_key {
                 found = Some(v.to_owned());
             }
-        }
     }
     found
 }
@@ -85,23 +84,21 @@ fn rewrite_ini_key(path: &Path, target_key: &str, new_value: Option<&str>) {
                     continue;
                 }
                 if key == target_key {
-                    if let Some(val) = new_value {
-                        if !wrote {
+                    if let Some(val) = new_value
+                        && !wrote {
                             entries.push(format!("{target_key}={val}"));
                             wrote = true;
                         }
-                    }
                 } else {
                     entries.push(format!("{key}={raw_v}"));
                 }
             }
         }
     }
-    if let Some(val) = new_value {
-        if !wrote {
+    if let Some(val) = new_value
+        && !wrote {
             entries.push(format!("{target_key}={val}"));
         }
-    }
     let mut out = String::with_capacity(HEADER_COMMENT.len() + entries.len() * 24 + 2);
     out.push_str(HEADER_COMMENT);
     out.push('\n');

@@ -58,11 +58,10 @@ fn find_zoom_button(shapes: &[egui::epaint::ClippedShape], glyph: &str) -> Pos2 
     let mut found = None;
     for c in shapes {
         walk_shapes(&c.shape, &mut |s| {
-            if let Shape::Text(t) = s {
-                if t.galley.text() == glyph && t.pos.x > 1000.0 && t.pos.y < 300.0 {
+            if let Shape::Text(t) = s
+                && t.galley.text() == glyph && t.pos.x > 1000.0 && t.pos.y < 300.0 {
                     found = Some(Rect::from_min_size(t.pos, t.galley.size()).center());
                 }
-            }
         });
     }
     found.unwrap_or_else(|| panic!("missing overlay zoom button {glyph:?}"))

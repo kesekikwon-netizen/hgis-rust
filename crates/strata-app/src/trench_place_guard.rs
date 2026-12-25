@@ -110,11 +110,10 @@ fn fnv1a_128_hex(text: &str) -> String {
 
 fn cached_layout_signature(app: &StrataAppState, table: &SurveyFileTable) -> String {
     let snapshot = table.layer.snapshot();
-    if let Ok(guard) = app.drawing.pdf.1.trench_sig_cache.try_borrow() {
-        if let Some((_, sig)) = guard.as_ref().filter(|(s, _)| s.same_revision(&snapshot)) {
+    if let Ok(guard) = app.drawing.pdf.1.trench_sig_cache.try_borrow()
+        && let Some((_, sig)) = guard.as_ref().filter(|(s, _)| s.same_revision(&snapshot)) {
             return sig.clone();
         }
-    }
     let sig = layout_signature(table);
     if let Ok(mut guard) = app.drawing.pdf.1.trench_sig_cache.try_borrow_mut() {
         *guard = Some((snapshot, sig.clone()));

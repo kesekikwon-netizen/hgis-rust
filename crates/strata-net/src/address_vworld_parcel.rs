@@ -189,11 +189,10 @@ pub(super) fn search_exact_parcel_sync(
     let lot_str = format_parcel_lot(parsed.mountain, parsed.main, parsed.sub);
     let normalized_q = format!("{} {lot_str}", parsed.area.join(" "));
     // Tier 0: direct authoritative 19-digit PNU lookup when user picked a verified boundary code.
-    if let Some(pnu19) = bjd_code10.and_then(|c| build_pnu_19(c, parsed.mountain, parsed.main, parsed.sub)) {
-        if let Some(hit) = lookup_parcel_by_pnu_sync(&pnu19, &parsed.area, &normalized_q, key, give_up)? {
+    if let Some(pnu19) = bjd_code10.and_then(|c| build_pnu_19(c, parsed.mountain, parsed.main, parsed.sub))
+        && let Some(hit) = lookup_parcel_by_pnu_sync(&pnu19, &parsed.area, &normalized_q, key, give_up)? {
             return Ok(vec![hit]);
         }
-    }
     // Tier 1: exact Geocoder lookup (fast, authoritative even when Search API returns >1000 fuzzy hits).
     if let Some(hit) = try_geocoder_parcel(&normalized_q, parsed, key, give_up)? {
         return Ok(vec![hit]);
@@ -208,11 +207,10 @@ pub(super) fn search_exact_parcel_sync(
             area[0] = legacy.to_owned();
             format!("{} {lot_str}", area.join(" "))
         });
-    if let Some(ref lq) = legacy_q {
-        if let Some(hit) = try_geocoder_parcel(lq, parsed, key, give_up)? {
+    if let Some(ref lq) = legacy_q
+        && let Some(hit) = try_geocoder_parcel(lq, parsed, key, give_up)? {
             return Ok(vec![hit]);
         }
-    }
     // Tier 2: VWorld Search API with strict 19-digit PNU verification.
     let mut hits = match search_vworld_sync(&normalized_q, true, false, key, give_up) {
         Ok(h) => h,

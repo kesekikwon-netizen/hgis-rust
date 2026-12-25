@@ -213,8 +213,7 @@ fn the_cadastral_picture_of_a_sheet_is_asked_for_at_the_resolution_of_the_paper(
             }
         }
         app.cadastral_fetch.wait_for_idle();
-        let tiles = asked.lock().unwrap().clone();
-        tiles
+        asked.lock().unwrap().clone()
     };
 
     let (mut map, rect) = map_app(centre, 2.6);

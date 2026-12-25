@@ -66,14 +66,13 @@ impl StrataAppState {
     }
 
     pub(crate) fn apply_pending_align_view(&mut self, ctx: &egui::Context) {
-        if let Some((epsg, extent)) = self.align.pending_view.take() {
-            if epsg == strata_types::crs::CrsCode::from(self.work_crs).epsg_number() {
+        if let Some((epsg, extent)) = self.align.pending_view.take()
+            && epsg == strata_types::crs::CrsCode::from(self.work_crs).epsg_number() {
                 self.home_map.set_view_extent(extent);
                 self.home_map.viewport.meters_per_pixel *= 1.25;
                 self.home_map.note_view();
                 ctx.request_repaint();
             }
-        }
     }
 
     pub(crate) fn poll_align_vector_task(&mut self, ctx: &egui::Context) {
@@ -188,21 +187,19 @@ impl StrataAppState {
             self.status_bar_hint = self.align.status_text();
             return true;
         }
-        if self.align.pending_source.is_none() && response.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(at) = ui.input(|i| i.pointer.press_origin()) {
+        if self.align.pending_source.is_none() && response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(at) = ui.input(|i| i.pointer.press_origin()) {
                 *s.drag = self.align.pairs.iter().enumerate().find(|(_, p)| w2s(rect, &self.home_map.viewport, p.map).distance(at) <= 10.0).map(|(index, _)| (false, index));
             }
-        }
         if response.drag_stopped_by(egui::PointerButton::Primary) {
-            if let (Some((false, index)), Some(at)) = (s.drag.take(), response.interact_pointer_pos()) {
-                if rect.contains(at) {
+            if let (Some((false, index)), Some(at)) = (s.drag.take(), response.interact_pointer_pos())
+                && rect.contains(at) {
                     let raw = s2w(rect, &self.home_map.viewport, at);
                     let reach = self.home_map.cad.snap_tolerance_px * self.home_map.viewport.meters_per_pixel;
                     s.snap.defer(Operation::Move(index), raw, reach, &self.align.pairs, self.align.pending_source);
                 }
-            }
-        } else if response.clicked() {
-            if let Some(at) = response.interact_pointer_pos() {
+        } else if response.clicked()
+            && let Some(at) = response.interact_pointer_pos() {
                 if self.align.pending_source.is_some() {
                     let raw = s2w(rect, &self.home_map.viewport, at);
                     let reach = self.home_map.cad.snap_tolerance_px * self.home_map.viewport.meters_per_pixel;
@@ -211,7 +208,6 @@ impl StrataAppState {
                     self.status_bar_hint = "왼쪽 도면에서 먼저 모서리를 찍으세요".to_owned();
                 }
             }
-        }
         if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             let outcome = s.snap.take_ready_action(&self.align.pairs, self.align.pending_source);
             let pending = s.snap.has_action();
@@ -261,11 +257,10 @@ impl StrataAppState {
             let b = w2s(map, &self.home_map.viewport, target);
             if source.contains(a) && map.contains(b) { link(&p, a, b, false); }
         }
-        if let (Some(point), Some(cursor)) = (self.align.pending_source, ui.target_cursor) {
-            if let Some(a) = self.align.source_screen(source, point) {
+        if let (Some(point), Some(cursor)) = (self.align.pending_source, ui.target_cursor)
+            && let Some(a) = self.align.source_screen(source, point) {
                 link(&p, a, preview.map_or(cursor, |(point, _)| w2s(map, &self.home_map.viewport, point)), true);
             }
-        }
     }
 }
 

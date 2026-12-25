@@ -68,11 +68,10 @@ impl ApplicationHandler for Host {
         if !self.check_hidden(event_loop) {
             return;
         }
-        if let Some(parent) = &self.parent {
-            if self.runner.tick(parent) {
+        if let Some(parent) = &self.parent
+            && self.runner.tick(parent) {
                 event_loop.exit();
             }
-        }
         self.check_hidden(event_loop);
     }
 

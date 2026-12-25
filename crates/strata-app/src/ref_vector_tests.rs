@@ -48,15 +48,14 @@ fn frame_with(app: &mut StrataAppState, ctx: &egui::Context, rect: Rect, input: 
     }); out.textures_delta.clear();
     let mut pictures = Vec::new();
     for clipped in &out.shapes {
-        if let Shape::Mesh(mesh) = &clipped.shape {
-            if mesh.texture_id != TextureId::default() && mesh.vertices.len() == 4 {
+        if let Shape::Mesh(mesh) = &clipped.shape
+            && mesh.texture_id != TextureId::default() && mesh.vertices.len() == 4 {
                 let xs = mesh.vertices.iter().map(|v| v.pos.x);
                 let ys = mesh.vertices.iter().map(|v| v.pos.y);
                 let min = Pos2::new(xs.clone().fold(f32::INFINITY, f32::min), ys.clone().fold(f32::INFINITY, f32::min));
                 let max = Pos2::new(xs.fold(f32::NEG_INFINITY, f32::max), ys.fold(f32::NEG_INFINITY, f32::max));
                 pictures.push((Rect::from_min_max(min, max), mesh.vertices[0].color));
             }
-        }
     }
     pictures
 }

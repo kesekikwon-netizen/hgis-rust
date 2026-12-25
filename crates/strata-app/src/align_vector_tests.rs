@@ -50,12 +50,11 @@ fn settle_vector(app: &mut StrataAppState, done: impl Fn(&StrataAppState) -> boo
 fn read_first_line_points(gpkg: &Path, table: &str) -> Vec<[f64; 2]> {
     let mut pts = Vec::new();
     read_table(gpkg, table, &[], &mut |row| {
-        if let Shapes::Lines(lines) = row.shapes {
-            if let Some(first) = lines.into_iter().next() {
+        if let Shapes::Lines(lines) = row.shapes
+            && let Some(first) = lines.into_iter().next() {
                 pts = first;
                 return false;
             }
-        }
         true
     })
     .expect("read aligned gpkg");

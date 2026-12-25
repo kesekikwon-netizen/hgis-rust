@@ -38,11 +38,10 @@ impl NgiiAutomation {
         };
         let number = self.current_number();
         let fresh = self.order_popups.get(&page).is_some_and(|(generation, sheet)| *generation == self.generation && *sheet == number);
-        if loaded.opener == self.order_page && transfer_page(&portal, &url, self.config.test_mode) && fresh {
-            if let Some(token) = host.run_script(page, "window.name === 'downForm'") {
+        if loaded.opener == self.order_page && transfer_page(&portal, &url, self.config.test_mode) && fresh
+            && let Some(token) = host.run_script(page, "window.name === 'downForm'") {
                 self.asked.insert(token, Asked::DownForm { generation: self.generation, number, page });
             }
-        }
         // The map page loading anew before the order is out starts the selection again (`:591-596`).
         if portal_map(&portal, &url) && matches!(self.stage, Stage::OpenForm | Stage::Form | Stage::Submit) {
             self.generation += 1;

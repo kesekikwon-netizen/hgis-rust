@@ -138,11 +138,10 @@ impl GeoInfoBoreholeService {
             // C++ `parseSichudanJson` 는 `WATER` 를 바깥 객체에서 한 번만 읽는다
             // (`GeoInfoBoreholeParser.cpp:82-88`). `jsonView` 안쪽 JSON 이 배열이면
             // 항목마다 실려 올 수 있으므로 첫 유효값을 채택한다.
-            if water_level_m == 0.0 {
-                if let Some(w) = item.water.as_ref().and_then(json_value_to_f64) {
+            if water_level_m == 0.0
+                && let Some(w) = item.water.as_ref().and_then(json_value_to_f64) {
                     water_level_m = w;
                 }
-            }
             let name = item.layer_name.trim();
             if name.contains("매립") || name.contains("성토") || name.contains("표토") {
                 fill_depth_m = fill_depth_m.max(item.to_depth);

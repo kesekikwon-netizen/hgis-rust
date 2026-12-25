@@ -212,11 +212,10 @@ fn unique_sibling(parent: &Path, stem: &str, req_id: u64, ext: &str) -> PathBuf 
 
 fn discard(staging: &Path) {
     let _ = std::fs::remove_dir_all(staging);
-    if let Some(parent) = staging.parent() {
-        if parent.read_dir().ok().is_some_and(|mut entries| entries.next().is_none()) {
+    if let Some(parent) = staging.parent()
+        && parent.read_dir().ok().is_some_and(|mut entries| entries.next().is_none()) {
             let _ = std::fs::remove_dir(parent);
         }
-    }
 }
 
 fn is_transient_lock(e: &std::io::Error) -> bool {

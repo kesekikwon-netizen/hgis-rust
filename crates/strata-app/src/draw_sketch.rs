@@ -52,12 +52,11 @@ impl DrawSketch {
     /// (`target/cpp-ref/src/app/KaCaptureMapTool.cpp:278-285`). Returns `true` if truncated.
     pub(crate) fn easy_press_left(&mut self, xy: [f64; 2], mupp: f64) -> bool {
         self.clear_dwell();
-        if self.easy_draw && !self.points.is_empty() {
-            if let Some(idx) = self.index_of_vertex(xy, mupp) {
+        if self.easy_draw && !self.points.is_empty()
+            && let Some(idx) = self.index_of_vertex(xy, mupp) {
                 self.points.truncate(idx + 1);
                 return true;
             }
-        }
         self.press_left(xy, mupp);
         false
     }
@@ -89,8 +88,8 @@ impl DrawSketch {
             self.points.push(pt);
             return (true, None);
         }
-        if let (Some(dp), Some(started)) = (self.dwell_point, self.dwell_started_at) {
-            if Self::near(dp, pt, mupp) {
+        if let (Some(dp), Some(started)) = (self.dwell_point, self.dwell_started_at)
+            && Self::near(dp, pt, mupp) {
                 let elapsed = now_s - started;
                 if elapsed >= EASY_DRAW_DWELL_SECS {
                     self.clear_dwell();
@@ -99,7 +98,6 @@ impl DrawSketch {
                 }
                 return (false, Some((EASY_DRAW_DWELL_SECS - elapsed).max(0.02)));
             }
-        }
         self.dwell_point = Some(pt);
         self.dwell_started_at = Some(now_s);
         (false, Some(EASY_DRAW_DWELL_SECS))

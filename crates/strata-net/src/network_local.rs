@@ -133,8 +133,8 @@ fn validate_offline_local_args(args: &[&OsStr]) -> io::Result<()> {
             i += 1;
             continue;
         }
-        if let Some(rest) = arg.strip_prefix('-') {
-            if !rest.is_empty() {
+        if let Some(rest) = arg.strip_prefix('-')
+            && !rest.is_empty() {
                 let mut consumes_next = false;
                 for (idx, ch) in rest.char_indices() {
                     if ch == 'L' {
@@ -161,7 +161,6 @@ fn validate_offline_local_args(args: &[&OsStr]) -> io::Result<()> {
                 }
                 continue;
             }
-        }
         return Err(denied("positional url refused"));
     }
     if !stdin_config_seen {

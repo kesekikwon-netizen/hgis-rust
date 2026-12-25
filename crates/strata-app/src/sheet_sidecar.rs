@@ -53,11 +53,10 @@ fn unique_tmp_path(target: &Path) -> PathBuf {
 }
 
 fn atomic_write_json(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = target.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = target.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-    }
     let tmp = unique_tmp_path(target);
     let write_res = (|| -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
@@ -75,21 +74,19 @@ fn atomic_write_json(target: &Path, bytes: &[u8]) -> Result<(), String> {
     // Windows fallback when target already exists and direct rename is rejected.
     let backup = unique_tmp_path(target);
     let had_target = target.exists();
-    if had_target {
-        if let Err(err) = std::fs::rename(target, &backup) {
+    if had_target
+        && let Err(err) = std::fs::rename(target, &backup) {
             drop(std::fs::remove_file(&tmp));
             return Err(err.to_string());
         }
-    }
     if let Err(err) = std::fs::rename(&tmp, target) {
         drop(std::fs::remove_file(&tmp));
-        if had_target {
-            if let Err(restore_err) = std::fs::rename(&backup, target) {
+        if had_target
+            && let Err(restore_err) = std::fs::rename(&backup, target) {
                 return Err(format!(
                     "도면 구성 파일 교체({err}) 및 원본 복구({restore_err})에 실패했습니다."
                 ));
             }
-        }
         return Err(err.to_string());
     }
     if had_target {
@@ -159,14 +156,13 @@ impl StrataAppState {
             ));
             return;
         }
-        if let Some(active) = parsed.active {
-            if !apply_active(&mut self.drawing, active) {
+        if let Some(active) = parsed.active
+            && !apply_active(&mut self.drawing, active) {
                 self.drawing.preserve_unreadable_sidecar = true;
                 self.show_status_message(
                     "도면 구성 파일의 활성 용지 값이 손상되어 기본 도면으로 열었습니다.",
                 );
             }
-        }
         self.drawing.stored_sheets = parsed
             .stored_sheets
             .into_iter()

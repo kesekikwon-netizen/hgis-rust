@@ -43,11 +43,10 @@ pub(crate) fn load_face_from_sources(
             }
         }
     }
-    if let Some(win) = windir {
-        if let Some(bytes) = try_read_valid_font(&win.join("Fonts").join("malgun.ttf")) {
+    if let Some(win) = windir
+        && let Some(bytes) = try_read_valid_font(&win.join("Fonts").join("malgun.ttf")) {
             return Some(("Malgun Gothic".to_owned(), bytes));
         }
-    }
     if allow_embedded && is_valid_subsettable_ttf(EMBEDDED_IBM_PLEX_KR) {
         return Some(("IBM Plex Sans KR".to_owned(), EMBEDDED_IBM_PLEX_KR.to_vec()));
     }

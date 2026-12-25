@@ -166,8 +166,8 @@ pub fn perform_canvas_hit_test_10px(
     } else {
         HGIS_SELECTION_TOLERANCE_PX
     };
-    if let Some((min_xy, max_xy, poly_fid)) = polygon_bbox_xy {
-        if click_world_xy[0] >= min_xy[0]
+    if let Some((min_xy, max_xy, poly_fid)) = polygon_bbox_xy
+        && click_world_xy[0] >= min_xy[0]
             && click_world_xy[0] <= max_xy[0]
             && click_world_xy[1] >= min_xy[1]
             && click_world_xy[1] <= max_xy[1]
@@ -178,7 +178,6 @@ pub fn perform_canvas_hit_test_10px(
                 hit_distance_pixels: 0.0,
             };
         }
-    }
     if let Some((dist_m, line_fid)) = line_distance_m {
         let dist_px = dist_m / safe_mpp;
         if dist_px <= tol_px {

@@ -57,12 +57,11 @@ pub(crate) fn is_nodata_elevation(v: f32, no_data: Option<f32>) -> bool {
     if !v.is_finite() {
         return true;
     }
-    if let Some(nd) = no_data {
-        if nd.is_finite() {
+    if let Some(nd) = no_data
+        && nd.is_finite() {
             let tol = 1e-4_f32.max(nd.abs() * 1e-6_f32);
             return (v - nd).abs() <= tol;
         }
-    }
     false
 }
 

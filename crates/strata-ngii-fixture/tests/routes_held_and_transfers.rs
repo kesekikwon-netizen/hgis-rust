@@ -29,12 +29,11 @@ fn read_until_headers_and_body_len(stream: &mut TcpStream, min_body: usize) -> (
     let mut buf = Vec::new();
     let mut scratch = [0u8; 16384];
     loop {
-        if let Some(sep) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            if buf.len() - (sep + 4) >= min_body {
+        if let Some(sep) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+            && buf.len() - (sep + 4) >= min_body {
                 let head = std::str::from_utf8(&buf[..sep]).expect("ASCII headers").to_owned();
                 return (head, buf[sep + 4..].to_vec());
             }
-        }
         assert!(Instant::now() < deadline, "timed out waiting for {min_body} body bytes");
         let n = stream.read(&mut scratch).expect("read stream");
         assert!(n > 0, "unexpected EOF after {} bytes", buf.len());

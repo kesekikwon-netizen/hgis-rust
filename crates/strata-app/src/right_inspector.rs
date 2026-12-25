@@ -55,11 +55,10 @@ impl RightInspectorState {
     /// C++ `KaAttributeInspector::saveAttributes` — 숫자형 표고/깊이 파싱 및 NaN/Infinity/범위(`[-500.0, 9000.0]`) 이탈 시 기존 유효값 복원
     #[must_use]
     pub fn validate_and_parse_elevation(raw: &str, previous_valid: f64) -> (f64, bool) {
-        if let Ok(val) = raw.trim().parse::<f64>() {
-            if val.is_finite() && (HGIS_MIN_ELEVATION_M..=HGIS_MAX_ELEVATION_M).contains(&val) {
+        if let Ok(val) = raw.trim().parse::<f64>()
+            && val.is_finite() && (HGIS_MIN_ELEVATION_M..=HGIS_MAX_ELEVATION_M).contains(&val) {
                 return (val, true);
             }
-        }
         (previous_valid, false)
     }
 

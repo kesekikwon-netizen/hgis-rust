@@ -128,11 +128,10 @@ impl StrataAppState {
     }
 
     fn run_convert_selected_layer_to_5179(&self, target: &Path) -> Result<PathBuf, String> {
-        if let Some(entry) = self.selected_entry() {
-            if self.ref_vectors.is_raw_local(&entry.layer_key) {
+        if let Some(entry) = self.selected_entry()
+            && self.ref_vectors.is_raw_local(&entry.layer_key) {
                 return Err("좌표계가 없는 레이어는 EPSG:5179로 내보낼 수 없습니다.".to_owned());
             }
-        }
         let Some(resolved) = self.resolve_convert_source() else {
             return Err(NO_SELECTED_LAYER.to_owned());
         };

@@ -73,12 +73,11 @@ pub(crate) fn render_print_actions(app: &mut StrataAppState, ui: &mut egui::Ui) 
         if let Err(why) = &request {
             response.clone().on_disabled_hover_text(why);
         }
-        if response.clicked() {
-            if let Err(why) = app.start_device_print_using(Box::new(super::print_device::dispatch)) {
+        if response.clicked()
+            && let Err(why) = app.start_device_print_using(Box::new(super::print_device::dispatch)) {
                 app.warn_field(FieldError::warn("인쇄", "인쇄하지 못했습니다", &why, ""));
                 app.show_status_message(format!("인쇄하지 못했습니다 · {why}"));
             }
-        }
         if ui.add_sized([80.0, 36.0], secondary_modal_button(egui::RichText::new("닫기"))).clicked() {
             app.close_studio_tab(MainTab::Print);
         }

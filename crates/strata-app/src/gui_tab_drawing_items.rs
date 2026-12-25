@@ -135,23 +135,21 @@ impl StrataAppState {
         let mut legend_delete_press = false;
         if let Some(leg_now) = leg_now_opt {
             let hover_pos = ui.input(|i| i.pointer.hover_pos());
-            if let Some(hp) = hover_pos.filter(|p| interact_clip.contains(*p)) {
-                if pick_legend_delete_row(hp, leg_now).is_some() {
+            if let Some(hp) = hover_pos.filter(|p| interact_clip.contains(*p))
+                && pick_legend_delete_row(hp, leg_now).is_some() {
                     interaction.hovered_legend_delete = true;
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-            }
             let press_pos = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_down()));
             if let Some(at) = press_pos.filter(|p| interact_clip.contains(*p)) {
                 legend_delete_press = pick_legend_delete_row(at, leg_now).is_some();
             }
             let clicked_pos = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
-            if let Some(at) = clicked_pos.filter(|p| interact_clip.contains(*p)) {
-                if let Some(row_id) = pick_legend_delete_row(at, leg_now) {
+            if let Some(at) = clicked_pos.filter(|p| interact_clip.contains(*p))
+                && let Some(row_id) = pick_legend_delete_row(at, leg_now) {
                     self.hide_legend_row(row_id);
                     return interaction;
                 }
-            }
         }
 
         let pressed: Option<Pos2> = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed()));

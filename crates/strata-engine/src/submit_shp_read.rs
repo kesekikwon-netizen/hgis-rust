@@ -155,11 +155,10 @@ fn normalize_single_table(key: &str, mut table: Table) -> Result<Table, String> 
     let expected_family = geom_family(flat_ty)
         .ok_or_else(|| format!("{key}: SHP로 저장할 수 없는 도형 형식({flat_ty})입니다."))?;
     for (_, geom) in &table.rows {
-        if let Some(g) = geom.as_ref().filter(|g| !g.is_empty()) {
-            if geom_family(g.geometry_type()) != Some(expected_family) {
+        if let Some(g) = geom.as_ref().filter(|g| !g.is_empty())
+            && geom_family(g.geometry_type()) != Some(expected_family) {
                 return Err(format!("{key}: 도형 형식({})이 레이어 형식과 섞여 있습니다.", g.geometry_name()));
             }
-        }
     }
     if flat_ty == OGRwkbGeometryType::wkbPoint && saw_multipoint { flat_ty = OGRwkbGeometryType::wkbMultiPoint; }
     if flat_ty == OGRwkbGeometryType::wkbMultiPoint {

@@ -132,12 +132,12 @@ impl StrataAppState {
 
         if all.len() == 1 {
             let (ref key, fid) = all[0];
-            if let Some(table) = self.survey_tables.iter().find(|t| t.table == *key) {
-                if let Some(feat) = table.layer.features.iter().find(|f| f.fid == fid) {
-                    if let Ok(parts) = wkt_to_parts(&feat.wkt_geom) {
+            if let Some(table) = self.survey_tables.iter().find(|t| t.table == *key)
+                && let Some(feat) = table.layer.features.iter().find(|f| f.fid == fid)
+                    && let Ok(parts) = wkt_to_parts(&feat.wkt_geom) {
                         let editable_type = parts.iter().any(|p| !matches!(p, WkbGeometry::Point(_)));
-                        if editable_type {
-                            if let Some((pt, v_reach)) = self.work_pt_in_table(table.srs_id, click_world, VERTEX_MENU_PX) {
+                        if editable_type
+                            && let Some((pt, v_reach)) = self.work_pt_in_table(table.srs_id, click_world, VERTEX_MENU_PX) {
                                 if let Some(vtx) = vertex_near(&parts, pt, v_reach) {
                                     has_vertex = true;
                                     let reason = if !vertex_reason.is_empty() {
@@ -152,8 +152,8 @@ impl StrataAppState {
                                         action: SelectMenuAction::DeleteVertex { index: vtx },
                                         separator_before: false,
                                     });
-                                } else if let Some((pt_s, s_reach)) = self.work_pt_in_table(table.srs_id, click_world, SEGMENT_MENU_PX) {
-                                    if let Some((_, on_line)) = segment_near(&parts, pt_s, s_reach) {
+                                } else if let Some((pt_s, s_reach)) = self.work_pt_in_table(table.srs_id, click_world, SEGMENT_MENU_PX)
+                                    && let Some((_, on_line)) = segment_near(&parts, pt_s, s_reach) {
                                         let resolved_work = if table.srs_id > 0 {
                                             let work = CrsCode::from(self.work_crs).epsg_number();
                                             u32::try_from(table.srs_id).ok().and_then(|src| {
@@ -177,10 +177,9 @@ impl StrataAppState {
                                             });
                                         }
                                     }
-                                }
                                 let polys = polygon_rings(&parts);
-                                if !polys.is_empty() {
-                                    if let Some(piece) = inner_piece_at(&polys, pt, v_reach) {
+                                if !polys.is_empty()
+                                    && let Some(piece) = inner_piece_at(&polys, pt, v_reach) {
                                         has_piece = true;
                                         items.push(SelectMenuItem {
                                             label: "안쪽 도형 지우기",
@@ -199,12 +198,8 @@ impl StrataAppState {
                                             });
                                         }
                                     }
-                                }
                             }
-                        }
                     }
-                }
-            }
         }
 
         // KaFeatureSelectTool.cpp:371-387: offer 「겹친 곳 지우기」 when no vertex or piece is hit.

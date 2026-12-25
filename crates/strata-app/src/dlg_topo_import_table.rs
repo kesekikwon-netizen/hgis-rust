@@ -81,11 +81,10 @@ pub(crate) fn render_topo_import_table(
                                         .get(ri)
                                         .copied()
                                         .unwrap_or(false);
-                                    if ui.checkbox(&mut checked, "").changed() {
-                                        if let Some(slot) = app.modals.topo_row_checks.get_mut(ri) {
+                                    if ui.checkbox(&mut checked, "").changed()
+                                        && let Some(slot) = app.modals.topo_row_checks.get_mut(ri) {
                                             *slot = checked;
                                         }
-                                    }
                                     let tag = if already {
                                         format!("{} [이미 있음]", row.label)
                                     } else if row.review_reason.is_some() {

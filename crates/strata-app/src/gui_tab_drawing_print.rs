@@ -154,11 +154,10 @@ impl StrataAppState {
         if let Some(folder) = self.survey_path.as_ref().and_then(|path| path.parent()) {
             dialog = dialog.set_directory(folder);
         }
-        if let Some(target) = dialog.save_file() {
-            if let Err(why) = self.start_tiled_sheet_pdf(target) {
+        if let Some(target) = dialog.save_file()
+            && let Err(why) = self.start_tiled_sheet_pdf(target) {
                 self.warn_field(FieldError::warn("나눈 장 PDF", "나눈 장을 PDF로 저장하지 못했습니다", &why, ""));
             }
-        }
     }
 
     pub(crate) fn start_tiled_sheet_pdf(&mut self, target: PathBuf) -> Result<(), String> {

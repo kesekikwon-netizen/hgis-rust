@@ -76,11 +76,10 @@ fn first_sheet_path(entries: &[zip_io::ZipEntry<'_>]) -> Result<Option<String>, 
     let mut pos = 0;
     while let Some((attrs, end)) = next_tag(&rels, pos, "Relationship") {
         pos = end;
-        if attr_of(attrs, "Id").as_deref() == Some(rid.as_str()) {
-            if let Some(target) = attr_of(attrs, "Target") {
+        if attr_of(attrs, "Id").as_deref() == Some(rid.as_str())
+            && let Some(target) = attr_of(attrs, "Target") {
                 return Ok(Some(normalize_target(&target)));
             }
-        }
     }
     Ok(None)
 }

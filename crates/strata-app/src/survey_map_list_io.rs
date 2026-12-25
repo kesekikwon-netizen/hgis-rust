@@ -199,9 +199,8 @@ pub(super) fn atomic_write_json(target: &Path, bytes: &[u8]) -> io::Result<()> {
     drop(file);
     if std::fs::rename(&tmp, target).is_ok() { return Ok(()); }
     let (backup, had_target) = (unique_tmp_path(target, "bak"), target.exists());
-    if had_target {
-        if let Err(err) = std::fs::rename(target, &backup) { let _ = std::fs::remove_file(&tmp); return Err(err); }
-    }
+    if had_target
+        && let Err(err) = std::fs::rename(target, &backup) { let _ = std::fs::remove_file(&tmp); return Err(err); }
     if let Err(err) = std::fs::rename(&tmp, target) {
         let _ = std::fs::remove_file(&tmp);
         if had_target { let _ = std::fs::rename(&backup, target); }

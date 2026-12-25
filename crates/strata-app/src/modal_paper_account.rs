@@ -135,12 +135,11 @@ pub(crate) fn render_account_settings(app: &mut StrataAppState, ctx: &egui::Cont
                     }
                     let save_b = primary_cta_button(egui::RichText::new("저장"))
                         .min_size(Vec2::new(78.0, 30.0));
-                    if ui.add(save_b).clicked() {
-                        if let Err(message) = app.save_accounts_and_sync() {
+                    if ui.add(save_b).clicked()
+                        && let Err(message) = app.save_accounts_and_sync() {
                             // 암호화하지 못하면 창을 닫지 않고 그 까닭을 보인다.
                             app.accounts.validation_error = Some(message);
                         }
-                    }
                 });
             });
         });

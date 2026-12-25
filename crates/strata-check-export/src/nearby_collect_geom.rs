@@ -100,15 +100,14 @@ pub(super) fn closest_relation(
                                 return Some((true, 0.0, seg[0], seg[0]));
                             }
                         }
-                        if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
-                            if first != last
+                        if let (Some(&first), Some(&last)) = (ring.first(), ring.last())
+                            && first != last
                                 && is_finite_pt(first)
                                 && is_finite_pt(last)
                                 && segment_vs_site(site_polygons, last, first, &mut update)
                             {
                                 return Some((true, 0.0, last, last));
                             }
-                        }
                     }
                 }
             }
@@ -156,11 +155,10 @@ fn for_each_polygon_edge(polygons: &[Vec<Vec<[f64; 2]>>], mut f: impl FnMut([f64
                     f(seg[0], seg[1]);
                 }
             }
-            if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
-                if first != last && is_finite_pt(first) && is_finite_pt(last) {
+            if let (Some(&first), Some(&last)) = (ring.first(), ring.last())
+                && first != last && is_finite_pt(first) && is_finite_pt(last) {
                     f(last, first);
                 }
-            }
         }
     }
 }

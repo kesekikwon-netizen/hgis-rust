@@ -276,12 +276,11 @@ pub fn auto_size_legend_mm(
     };
     let mut w_mm = (natural_rows_w + 2.0 * LEGEND_PAD_MM + 1.0).max(title_w_mm).max(min_w_mm).min(max_w_mm);
     let mut h_mm = heading_mm + 2.4 + plan.used_height_mm + dem_extra;
-    if let Some([dem_w, dem_h]) = dem_block_wh {
-        if h_mm > max_h_mm && !items.is_empty() {
+    if let Some([dem_w, dem_h]) = dem_block_wh
+        && h_mm > max_h_mm && !items.is_empty() {
             w_mm = (w_mm + dem_w + LEGEND_COL_GAP_MM).min(max_w_mm);
             let side_plan = plan_legend_layout(items, (w_mm - 2.0 * LEGEND_PAD_MM - dem_w - LEGEND_COL_GAP_MM).max(8.0), body_max_h, LEGEND_COL_GAP_MM);
             h_mm = heading_mm + 2.4 + side_plan.used_height_mm.max(dem_h);
         }
-    }
     [w_mm, h_mm.max(14.0).min(max_h_mm.max(14.0))]
 }

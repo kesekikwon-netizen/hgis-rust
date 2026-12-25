@@ -42,15 +42,14 @@ pub(crate) fn render_new_survey(app: &mut StrataAppState, ctx: &egui::Context, o
             // target/cpp-ref/src/app/KaNewSurveyDialog.cpp:166-171 — hide validation text while
             // the trimmed field is empty; keep 「다음」 disabled whenever nameProblem is non-empty.
             let name_problem = validate_survey_name_ko(&app.modals.new_survey_name);
-            if !app.modals.new_survey_name.trim().is_empty() {
-                if let Err(err_msg) = name_problem {
+            if !app.modals.new_survey_name.trim().is_empty()
+                && let Err(err_msg) = name_problem {
                     ui.label(
                         egui::RichText::new(err_msg)
                             .size(11.5)
                             .color(ui_colors::danger()),
                     );
                 }
-            }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("작업 좌표계").strong().size(13.0));

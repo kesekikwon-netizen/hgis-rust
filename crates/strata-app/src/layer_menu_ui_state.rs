@@ -111,11 +111,10 @@ pub(crate) fn with_ui_state<R>(app: &StrataAppState, f: impl FnOnce(&mut LayerMe
             st.clear_ask = None;
             st.offline_ask = None;
         }
-        if st.offline_job.as_ref().is_some_and(|j| j.survey_path != app.survey_path) {
-            if let Some(job) = st.offline_job.take() {
+        if st.offline_job.as_ref().is_some_and(|j| j.survey_path != app.survey_path)
+            && let Some(job) = st.offline_job.take() {
                 job.cancel.store(true, Ordering::Relaxed);
             }
-        }
         // NOTE (S3-EXP5179-FIX1 P0-3): never drop `st.export5179_job` on Save / Save-As / title
         // change; the worker writes an immutable snapshot to the chosen output SHP and is tracked
         // until completion or bounded shutdown in `on_exit`.

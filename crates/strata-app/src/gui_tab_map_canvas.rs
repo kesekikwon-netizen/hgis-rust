@@ -84,12 +84,11 @@ impl StrataAppState {
 
         // C++ 은 그리기 줄을 열어도 도구가 이동 그대로다 — 그릴 대상을 눌러야 그리기 도구가 켜진다.
         let effective_tool = self.active_tool;
-        if !modal_blocks && !rail_pointer {
-            if let Some(wxy) = hover_world {
+        if !modal_blocks && !rail_pointer
+            && let Some(wxy) = hover_world {
                 self.home_map.cursor_world_xy = wxy;
                 self.home_map.cursor_seen = true;
             }
-        }
         self.update_map_snap_hover(effective_tool, (!modal_blocks && !rail_pointer).then_some(hover_world).flatten());
         flags.cursor_world = hover_world.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         let paused = !self.map_rendering_enabled;
@@ -128,17 +127,16 @@ impl StrataAppState {
         // markers render at the current frame's viewport with 0-frame lag.
         if (self.home_map.viewport.center_xy, self.home_map.viewport.meters_per_pixel) != vp_before {
             let post_hover = response.hover_pos().filter(|c| rect.contains(*c)).map(|hp| s2w(rect, &self.home_map.viewport, hp));
-            if !modal_blocks && !rail_pointer {
-                if let Some(wxy) = post_hover {
+            if !modal_blocks && !rail_pointer
+                && let Some(wxy) = post_hover {
                     self.home_map.cursor_world_xy = wxy;
                     self.home_map.cursor_seen = true;
                 }
-            }
             self.update_map_snap_hover(effective_tool, (!modal_blocks && !rail_pointer).then_some(post_hover).flatten());
             flags.cursor_world = post_hover.map(|w| self.home_map.snap_hit.map_or(w, |h| h.point));
         }
-        if !capture && !modal_blocks && response.clicked() {
-            if let Some(cp) = response.interact_pointer_pos() {
+        if !capture && !modal_blocks && response.clicked()
+            && let Some(cp) = response.interact_pointer_pos() {
                 let wxy = s2w(rect, &self.home_map.viewport, cp);
                 match effective_tool {
                     // Polygon, line, and point capture are handled by handle_polygon_capture_input
@@ -191,7 +189,6 @@ impl StrataAppState {
                     _ => {}
                 }
             }
-        }
         if !capture && !modal_blocks && response.secondary_clicked() {
             // Suppress context menu while measure or capture tool is active
             // (target/cpp-ref/src/app/MainWindowContextMenus.cpp:163-166).

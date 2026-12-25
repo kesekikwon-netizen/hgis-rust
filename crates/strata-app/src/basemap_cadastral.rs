@@ -130,13 +130,12 @@ pub fn cadastral_zoom_with_hysteresis(
     if !z_exact.is_finite() {
         return None;
     }
-    if let Some(pz) = prev_z {
-        if (CADASTRAL_MIN_ZOOM..=CADASTRAL_MAX_ZOOM).contains(&pz)
+    if let Some(pz) = prev_z
+        && (CADASTRAL_MIN_ZOOM..=CADASTRAL_MAX_ZOOM).contains(&pz)
             && (z_exact - f64::from(pz)).abs() <= 0.62
         {
             return Some(pz);
         }
-    }
     Some(z_exact.round().clamp(f64::from(CADASTRAL_MIN_ZOOM), f64::from(CADASTRAL_MAX_ZOOM)) as u8)
 }
 
@@ -181,11 +180,10 @@ pub(crate) fn fetch_cadastral_tile_in(
     }
     let dest = cadastral_tile_path_in(root, z, x, y);
     if dest.is_file() {
-        if let Ok(b) = std::fs::read(&dest) {
-            if is_png(&b) {
+        if let Ok(b) = std::fs::read(&dest)
+            && is_png(&b) {
                 return Some(dest);
             }
-        }
         let _ = std::fs::remove_file(&dest);
     }
     if !strata_net::network::is_allowed() {

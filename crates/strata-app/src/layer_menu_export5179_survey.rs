@@ -64,13 +64,12 @@ fn scoped_metadata_draft(app: &StrataAppState, table_name: &str, fid: i64) -> Op
     let feat = table.layer.features.iter().find(|f| f.fid == card.fid)?;
     let mut attrs = feat.attributes.clone();
     for field in ["survey_name", "site_name", "note"] {
-        if let Some(text) = app.home_map.card_drafts.get(field) {
-            if let Ok(Some(changes)) = crate::feature_card::card_value(table, card.fid, field, text) {
+        if let Some(text) = app.home_map.card_drafts.get(field)
+            && let Ok(Some(changes)) = crate::feature_card::card_value(table, card.fid, field, text) {
                 for (col, val) in changes {
                     if let Some(v) = val { attrs.insert(col, v); } else { attrs.remove(&col); }
                 }
             }
-        }
     }
     Some(attrs)
 }
@@ -104,9 +103,9 @@ fn collect_survey_snapshot(app: &StrataAppState) -> Result<MergedSurveySnapshot,
             polygons.push((src_epsg, trimmed.to_owned()));
             let draft_attrs = scoped_metadata_draft(app, &table.table, feat.fid);
             let attrs = draft_attrs.as_ref().unwrap_or(&feat.attributes);
-            if survey_name.is_empty() { if let Some(v) = first_attr(attrs, "survey_name") { survey_name = v; } }
-            if site_name.is_empty() { if let Some(v) = first_attr(attrs, "site_name") { site_name = v; } }
-            if note.is_empty() { if let Some(v) = first_attr(attrs, "note") { note = v; } }
+            if survey_name.is_empty() && let Some(v) = first_attr(attrs, "survey_name") { survey_name = v; }
+            if site_name.is_empty() && let Some(v) = first_attr(attrs, "site_name") { site_name = v; }
+            if note.is_empty() && let Some(v) = first_attr(attrs, "note") { note = v; }
         }
     }
     if polygons.is_empty() {
@@ -118,11 +117,10 @@ fn collect_survey_snapshot(app: &StrataAppState) -> Result<MergedSurveySnapshot,
         }
     }
     if polygons.is_empty() { return Err(NO_SURVEY_AREA_MSG.to_owned()); }
-    if survey_name.is_empty() {
-        if let Some(stem) = app.survey_path.as_ref().and_then(|p| p.file_stem()) {
+    if survey_name.is_empty()
+        && let Some(stem) = app.survey_path.as_ref().and_then(|p| p.file_stem()) {
             survey_name = stem.to_string_lossy().trim().to_owned();
         }
-    }
     Ok(MergedSurveySnapshot { work_epsg, polygons, survey_name, site_name, note })
 }
 

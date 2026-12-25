@@ -89,11 +89,10 @@ pub(crate) fn render_print_preview_with_plan(
         let mut toggle_idx: Option<(usize, usize)> = None;
         if let Some(p) = plan.filter(|_| !app.printing.single_sheet) {
             let total = p.pages.len();
-            if let Some(pos) = clicked_pos {
-                if let Some(index) = hit_test_tile(&p.pages, paper, px_per_mm, pos) {
+            if let Some(pos) = clicked_pos
+                && let Some(index) = hit_test_tile(&p.pages, paper, px_per_mm, pos) {
                     toggle_idx = Some((index, total));
                 }
-            }
             let clipped = painter.with_clip_rect(paper);
             for (index, page) in p.pages.iter().enumerate() {
                 let [x, y, w, h] = page.source_mm.map(|v| v as f32 * px_per_mm);

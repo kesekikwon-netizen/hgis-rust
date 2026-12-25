@@ -139,12 +139,11 @@ fn draw_survey_item(
                 }
                 PaintPart::Line(pts) => {
                     if let Some(path) = build_line_path(pts, map, false) {
-                        if let Some((casing_col, casing_w)) = style.casing {
-                            if let Some(cp) = make_paint(casing_col, item.opacity) {
+                        if let Some((casing_col, casing_w)) = style.casing
+                            && let Some(cp) = make_paint(casing_col, item.opacity) {
                                 let st = make_stroke(casing_w * map.px_per_mm, false, LineCap::Square);
                                 pixmap.stroke_path(&path, &cp, &st, Transform::identity(), None);
                             }
-                        }
                         if let Some(sp) = make_paint(style.stroke, item.opacity) {
                             let st = make_stroke(style.stroke_width_mm * map.px_per_mm, style.dashed, LineCap::Square);
                             pixmap.stroke_path(&path, &sp, &st, Transform::identity(), None);
@@ -166,8 +165,8 @@ fn draw_survey_item(
                 }
             }
         }
-        if item.show_labels {
-            if let (Some(text), Some(anchor)) = (&feat.label, feat.anchor) {
+        if item.show_labels
+            && let (Some(text), Some(anchor)) = (&feat.label, feat.anchor) {
                 let angle = anchor.dir.map_or(0.0, |d| {
                     #[allow(clippy::cast_possible_truncation)]
                     let mut a = (-d[1]).atan2(d[0]) as f32;
@@ -187,7 +186,6 @@ fn draw_survey_item(
                     area: feat.area,
                 });
             }
-        }
     }
 }
 
@@ -206,11 +204,10 @@ pub(crate) fn render_survey_and_extra(
         for ring in rings {
             let path = if closed { build_polygon_path(std::slice::from_ref(ring), &map) } else { build_line_path(ring, &map, false) };
             let Some(path) = path else { continue };
-            if closed {
-                if let Some(fp) = make_paint(fill, 1.0) {
+            if closed
+                && let Some(fp) = make_paint(fill, 1.0) {
                     pixmap.fill_path(&path, &fp, FillRule::EvenOdd, Transform::identity(), None);
                 }
-            }
             if let Some(sp) = make_paint(stroke, 1.0) {
                 let st = make_stroke(w_mm * map.px_per_mm, false, LineCap::Round);
                 pixmap.stroke_path(&path, &sp, &st, Transform::identity(), None);

@@ -193,11 +193,10 @@ where
             return false;
         }
         let now = (self.clock)();
-        if let Some(&failed_at) = st.failed.get(&key) {
-            if now.saturating_duration_since(failed_at) < RETRY_AFTER {
+        if let Some(&failed_at) = st.failed.get(&key)
+            && now.saturating_duration_since(failed_at) < RETRY_AFTER {
                 return false;
             }
-        }
         // A plain compare-and-swap loop: `fetch_update` is deprecated from rustc 1.100 (CI runs the newest
         // stable with -D warnings) and its replacement `try_update` does not exist on rustc 1.91.
         let mut seen = self.in_flight_total.load(Ordering::Acquire);

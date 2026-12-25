@@ -124,17 +124,15 @@ pub fn decode_cad_text(raw: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'\\' {
-            if i + 8 <= bytes.len() && bytes[i + 1].eq_ignore_ascii_case(&b'M') && bytes[i + 2] == b'+' && bytes[i + 3] == b'5' && bytes[i + 4..i + 8].iter().all(u8::is_ascii_hexdigit) {
-                if let (Ok(b0), Ok(b1)) = (u8::from_str_radix(&raw[i + 4..i + 6], 16), u8::from_str_radix(&raw[i + 6..i + 8], 16)) {
+            if i + 8 <= bytes.len() && bytes[i + 1].eq_ignore_ascii_case(&b'M') && bytes[i + 2] == b'+' && bytes[i + 3] == b'5' && bytes[i + 4..i + 8].iter().all(u8::is_ascii_hexdigit)
+                && let (Ok(b0), Ok(b1)) = (u8::from_str_radix(&raw[i + 4..i + 6], 16), u8::from_str_radix(&raw[i + 6..i + 8], 16)) {
                     if let Some(ch) = cp949_pair_to_char(b0, b1) { out.push(ch); } else { out.push_str(&raw[i..i + 8]); }
                     i += 8; continue;
                 }
-            }
-            if i + 7 <= bytes.len() && bytes[i + 1].eq_ignore_ascii_case(&b'U') && bytes[i + 2] == b'+' && bytes[i + 3..i + 7].iter().all(u8::is_ascii_hexdigit) {
-                if let Some(ch) = u32::from_str_radix(&raw[i + 3..i + 7], 16).ok().and_then(char::from_u32) {
+            if i + 7 <= bytes.len() && bytes[i + 1].eq_ignore_ascii_case(&b'U') && bytes[i + 2] == b'+' && bytes[i + 3..i + 7].iter().all(u8::is_ascii_hexdigit)
+                && let Some(ch) = u32::from_str_radix(&raw[i + 3..i + 7], 16).ok().and_then(char::from_u32) {
                     out.push(ch); i += 7; continue;
                 }
-            }
             if i + 1 < bytes.len() {
                 match bytes[i + 1] {
                     b'P' => { if !out.is_empty() && !out.ends_with(' ') { out.push(' '); } i += 2; continue; }

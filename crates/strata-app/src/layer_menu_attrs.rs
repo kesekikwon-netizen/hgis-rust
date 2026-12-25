@@ -118,11 +118,10 @@ pub(crate) fn render_attr_picker(app: &mut StrataAppState, ctx: &egui::Context) 
                 RichText::new("속성 편집").strong().color(ui_colors::gold_ink()),
             )
             .fill(ui_colors::gold_solid());
-            if ui.add(edit_btn).clicked() {
-                if let Some(row) = picker.rows.get(picker.selected_idx) {
+            if ui.add(edit_btn).clicked()
+                && let Some(row) = picker.rows.get(picker.selected_idx) {
                     open_fid = Some(row.fid);
                 }
-            }
             if ui.button("취소").clicked() {
                 close = true;
             }

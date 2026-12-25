@@ -171,11 +171,10 @@ impl NgiiRun {
     /// One frame: what the browser reports goes to the stage logic, what the logic wants goes to the
     /// browser. Returns what happened in the run.
     pub fn frame<W: HasWindowHandle>(&mut self, parent: &W) -> Vec<AutoEvent> {
-        if let Some(folder) = &self.leftover {
-            if remove_session_folder(folder) {
+        if let Some(folder) = &self.leftover
+            && remove_session_folder(folder) {
                 self.leftover = None;
             }
-        }
         let Some(browser) = self.browser.as_mut() else {
             return self.core.borrow_mut().machine.take_events();
         };

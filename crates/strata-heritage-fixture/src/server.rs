@@ -78,11 +78,10 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 
 fn content_length(head: &str) -> usize {
     for line in head.lines() {
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("content-length") {
                 return value.trim().parse().unwrap_or(0);
             }
-        }
     }
     0
 }

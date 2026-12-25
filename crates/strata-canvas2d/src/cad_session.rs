@@ -149,15 +149,14 @@ impl CadSessionController {
         scene.snap_marker_world = snap_hit;
         match tool {
             MapToolKind::DrawPolygon | MapToolKind::DrawLine => {
-                if self.snap_enabled && self.snap_trace_enabled {
-                    if let Some(&last_pt) = scene.active_rubberband.last() {
+                if self.snap_enabled && self.snap_trace_enabled
+                    && let Some(&last_pt) = scene.active_rubberband.last() {
                         let mut all_rings: Vec<Vec<[f64; 2]>> =
                             scene.polygons.iter().map(|p| p.world_pts.clone()).collect();
                         all_rings.extend_from_slice(extra_rings);
                         let mids = trace_between(last_pt, snapped, &all_rings, mupp, 20);
                         scene.active_rubberband.extend(mids);
                     }
-                }
                 scene.active_rubberband.push(snapped);
             }
             MapToolKind::PlacePoint => {

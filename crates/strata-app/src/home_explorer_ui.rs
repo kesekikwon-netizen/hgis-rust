@@ -34,11 +34,10 @@ impl StrataAppState {
     pub(crate) fn render_home_explorer(&mut self, ui: &mut egui::Ui) {
         let compact_height = ui.available_height() < 390.0;
         let short_height = ui.available_height() < 300.0;
-        if let Some(file) = self.settings_ini.as_ref().and_then(|p| p.parent()).map(|p| p.join("strata-explorer.json")) {
-            if self.snap.is_none() {
+        if let Some(file) = self.settings_ini.as_ref().and_then(|p| p.parent()).map(|p| p.join("strata-explorer.json"))
+            && self.snap.is_none() {
                 self.explorer.configure(file);
             }
-        }
         self.explorer.poll();
         if self.explorer.busy() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
@@ -61,11 +60,10 @@ impl StrataAppState {
                     if command(ui, "폴더 직접 찾기").clicked() {
                         self.explorer.pick_folders();
                     }
-                    if let Some(recent) = self.continue_survey().cloned() {
-                        if command(ui, "이어서 열기").on_hover_text(&recent.path).clicked() {
+                    if let Some(recent) = self.continue_survey().cloned()
+                        && command(ui, "이어서 열기").on_hover_text(&recent.path).clicked() {
                             self.request_open_recent(recent.path);
                         }
-                    }
                 });
                 ui.separator();
             }
@@ -129,15 +127,14 @@ impl StrataAppState {
                     _ => None,
                 };
                 let pinned = current.as_ref().is_some_and(|p| self.explorer.pins.contains(p));
-                if ui.add_enabled(current.is_some(), Button::new(if pinned { "고정 해제" } else { "폴더 고정" }).min_size(Vec2::new(96.0, 32.0))).clicked() {
-                    if let Some(path) = current {
+                if ui.add_enabled(current.is_some(), Button::new(if pinned { "고정 해제" } else { "폴더 고정" }).min_size(Vec2::new(96.0, 32.0))).clicked()
+                    && let Some(path) = current {
                         if pinned {
                             self.explorer.unpin(&path);
                         } else {
                             self.explorer.pin(path);
                         }
                     }
-                }
             });
             egui::Panel::bottom("home_explorer_footer").exact_size(36.0).show(ui, |ui| {
                 ui.horizontal(|ui| {

@@ -80,11 +80,10 @@ fn extension_looks_like_scan(path: &Path) -> bool {
 /// Dedicated `<= 32x32` nearest-neighbour file classification matching C++ `GeorefService::looksLikePaperScan`
 /// (`GeorefService.cpp:530-560`), run off the UI thread (or in offscreen export).
 pub(crate) fn file_looks_like_paper_scan(path: &Path, full_size: [usize; 2]) -> bool {
-    if full_size[0] >= 2 && full_size[1] >= 2 {
-        if let Ok(sample) = PictureInfo::read_sample_nearest(path, [32, 32]) {
+    if full_size[0] >= 2 && full_size[1] >= 2
+        && let Ok(sample) = PictureInfo::read_sample_nearest(path, [32, 32]) {
             return classify_paper_scan(&sample, path);
         }
-    }
     extension_looks_like_scan(path)
 }
 

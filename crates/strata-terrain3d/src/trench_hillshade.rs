@@ -15,11 +15,10 @@ pub fn decode_terrain_rgb_pixel(r: u8, g: u8, b: u8) -> f32 {
 #[must_use]
 pub fn hillshade_output_path(dem_path: &str) -> String {
     let trimmed = dem_path.trim();
-    if let Some((stem, _ext)) = trimmed.rsplit_once('.') {
-        if !stem.is_empty() {
+    if let Some((stem, _ext)) = trimmed.rsplit_once('.')
+        && !stem.is_empty() {
             return format!("{stem}_hillshade.tif");
         }
-    }
     format!("{trimmed}_hillshade.tif")
 }
 

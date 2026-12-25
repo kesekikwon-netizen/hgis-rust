@@ -140,11 +140,10 @@ fn addr_matches_expected_locality(addr: &str, expected_area: &[String]) -> bool 
         return true;
     }
     let tokens: Vec<&str> = a.split_whitespace().collect();
-    if let (Some(first), Some(want_sido)) = (tokens.first(), expected_area.first()) {
-        if !KoreaRegionCatalog::sido_equivalent(first, want_sido) {
+    if let (Some(first), Some(want_sido)) = (tokens.first(), expected_area.first())
+        && !KoreaRegionCatalog::sido_equivalent(first, want_sido) {
             return false;
         }
-    }
     let Some(want_loc) = expected_area.last() else {
         return true;
     };

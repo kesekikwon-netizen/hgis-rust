@@ -54,11 +54,10 @@ fn parse_crs_epsg(root: &serde_json::Map<String, Value>) -> Result<u32, Refused>
     if let Some(code) = name.strip_prefix("EPSG:").or_else(|| name.strip_prefix("epsg:")) {
         return code.trim().parse::<u32>().map_err(|_| Refused::Unreadable);
     }
-    if let Some(rest) = name.rsplit(':').next() {
-        if name.to_ascii_uppercase().contains(":EPSG:") {
+    if let Some(rest) = name.rsplit(':').next()
+        && name.to_ascii_uppercase().contains(":EPSG:") {
             return rest.trim().parse::<u32>().map_err(|_| Refused::Unreadable);
         }
-    }
     Err(Refused::Unreadable)
 }
 

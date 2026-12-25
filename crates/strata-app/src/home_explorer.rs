@@ -162,15 +162,14 @@ impl ExplorerState {
                 Err(why) => self.notice = Some(why),
             }
         }
-        if self.write_pending && self.preferences.0.is_none() {
-            if let Some(file) = self.preference_file.clone() {
+        if self.write_pending && self.preferences.0.is_none()
+            && let Some(file) = self.preference_file.clone() {
                 let pins = self.pins.clone();
                 let (send, receive) = channel();
                 std::thread::spawn(move || drop(send.send(io::save_pins(&file, &pins).map(|()| Preferences::Saved).map_err(|e| e.to_string()))));
                 self.preferences.0 = Some(receive);
                 self.write_pending = false;
             }
-        }
     }
     pub fn busy(&self) -> bool {
         self.listing.0.is_some() || self.picker.0.is_some() || self.preferences.0.is_some() || (self.write_pending && self.preference_file.is_some())

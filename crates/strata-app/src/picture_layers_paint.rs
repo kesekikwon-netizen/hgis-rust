@@ -7,6 +7,8 @@ use strata_engine::Transformer;
 
 use super::mesh::{paint_picture_composite, paint_picture_mesh_uv, windows_intersect};
 
+type PictureLayerTile<'a> = (Wanted, &'a TextureHandle);
+
 #[cfg(test)]
 pub(super) fn paint_picture_mesh(
     layer: &PictureLayer,
@@ -184,7 +186,7 @@ impl PictureLayer {
     }
     /// Returns composite `(shown, overview)` when `shown` partially covers `vis` at higher density
     /// with matching brightness so panning 1 px past the crop pad never flashes the whole viewport blurry.
-    fn composite_pair(&self, slot: usize, visible: Option<[usize; 4]>) -> Option<((Wanted, &TextureHandle), (Wanted, &TextureHandle), [usize; 4])> {
+    fn composite_pair(&self, slot: usize, visible: Option<[usize; 4]>) -> Option<(PictureLayerTile<'_>, PictureLayerTile<'_>, [usize; 4])> {
         let vis = visible?;
         let s = &self.cache.slots[slot];
         let (sw, st, sb) = s.shown.as_ref()?;
@@ -228,17 +230,16 @@ impl StrataAppState {
         for (key, opacity) in rows {
             let Some(layer) = self.pictures.layers.iter_mut().find(|l| l.key == key) else { continue };
             if layer.align_pending { continue; }
-            if let Some(why) = layer.take_arrived(slot, ctx) {
-                if first_error.is_none() { first_error = Some(why); }
-            }
+            if let Some(why) = layer.take_arrived(slot, ctx)
+                && first_error.is_none() { first_error = Some(why); }
             let bounds = layer.source_pixel_bounds(view, work_epsg);
             let visible = bounds.and_then(|b| layer.bounds_to_window(b, 0.0));
             let ready_for_brightness = immediate || layer.poll_brightness_at(now, ctx);
             if layer.is_failed_for_current(slot) {
                 layer.clear_pending_detail(slot);
-            } else if ready_for_brightness {
-                if let (Some(b), Some(vis)) = (bounds, visible) {
-                    if let Some(want) = layer.wanted_from_bounds(b, eff_mpp, work_epsg, max_side) {
+            } else if ready_for_brightness
+                && let (Some(b), Some(vis)) = (bounds, visible)
+                    && let Some(want) = layer.wanted_from_bounds(b, eff_mpp, work_epsg, max_side) {
                         if layer.serves(slot, vis, &want) {
                             layer.clear_pending_detail(slot);
                         } else if layer.has_current_reading(slot) {
@@ -263,8 +264,6 @@ impl StrataAppState {
                             }
                         }
                     }
-                }
-            }
             if let Some((shown, overview, vis)) = layer.composite_pair(slot, visible) {
                 paint_picture_composite(layer, shown, overview, vis, &clipped, rect, &viewport, (work_epsg, opacity));
             } else if let Some((shown, texture)) = layer.display_texture(slot, visible) {

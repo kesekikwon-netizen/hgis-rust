@@ -224,9 +224,8 @@ fn rollback_sidecars<R: FnMut(&Path, &Path) -> std::io::Result<()>>(
 ) -> Result<(), (Vec<String>, bool)> {
     let (mut errs, mut restore_failed) = (Vec::new(), false);
     for dst in placed.iter().rev() {
-        if let Err(e) = std::fs::remove_file(dst) {
-            if e.kind() != std::io::ErrorKind::NotFound { errs.push(format!("임시 파일 {} 제거 실패: {e}", dst.display())); }
-        }
+        if let Err(e) = std::fs::remove_file(dst)
+            && e.kind() != std::io::ErrorKind::NotFound { errs.push(format!("임시 파일 {} 제거 실패: {e}", dst.display())); }
     }
     for (bak, orig) in backed_up.iter().rev() {
         if let Err(e) = restore(bak, orig) {

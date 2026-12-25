@@ -111,11 +111,10 @@ impl PrintTabState {
         self.catalog = CatalogState::Ready(printers);
         if first && !self.ini_sheet_set && self.selected_printer().is_some_and(|p| paper_for(p, SheetPaperSize::A3).is_some()) {
             self.paper = SheetPaperSize::A3;
-            if !self.single_sheet_user_chosen {
-                if let Some(drawing_mm) = self.single_sheet_default_drawing_mm {
+            if !self.single_sheet_user_chosen
+                && let Some(drawing_mm) = self.single_sheet_default_drawing_mm {
                     self.single_sheet = self.default_single_sheet_for(drawing_mm);
                 }
-            }
         }
     }
 

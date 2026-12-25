@@ -40,11 +40,10 @@ impl StrataAppState {
                 i.key_pressed(egui::Key::Escape),
             )
         });
-        if focused && !escape {
-            if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
+        if focused && !escape
+            && let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
                 self.home_map.select_box = Some(SelectBox { from: at, to: at, moved: false });
             }
-        }
         let Some(mut drawn) = self.home_map.select_box.take() else { return false };
         // PERF-15(1): cancel in-flight selection box drag on focus loss (Alt+Tab) or Escape without selecting.
         if !focused || escape {

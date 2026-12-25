@@ -81,8 +81,8 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                 let pattern = if s.mode == crate::feature_style::StyleMode::Preset { f.classification.pattern } else { crate::feature_style::Pattern::None };
                 let need_fill = s.fill[3] > 0;
                 let need_hatch = pattern != crate::feature_style::Pattern::None && hatch_opacity > 0.0;
-                if need_fill || need_hatch {
-                    if let Some(tri) = f.part_tris.get(idx).and_then(Option::as_ref) {
+                if (need_fill || need_hatch)
+                    && let Some(tri) = f.part_tris.get(idx).and_then(Option::as_ref) {
                         let verts = project_triangulation(rect, vp, tri);
                         if need_fill {
                             p.add(fill_shape_from_projected(&verts, &tri.indices, rgba(s.fill)));
@@ -91,14 +91,12 @@ fn paint_feature(p: &egui::Painter, rect: Rect, vp: &ViewportTransform, s: &Doma
                             super::survey_pattern::hatch_projected(p, rect, vp, &verts, &tri.indices, pattern, zoom, hatch_opacity);
                         }
                     }
-                }
                 let stroke = Stroke::new(mm_to_points(s.stroke_width_mm), rgba(s.stroke));
                 for r in rings {
                     let mut pts: Vec<Pos2> = r.iter().map(to).collect();
                     if s.dashed {
-                        if pts.len() > 1 && pts.first() != pts.last() {
-                            if let Some(&first) = pts.first() { pts.push(first); }
-                        }
+                        if pts.len() > 1 && pts.first() != pts.last()
+                            && let Some(&first) = pts.first() { pts.push(first); }
                         p.extend(Shape::dashed_line(&pts, stroke, stroke.width * 4.0, stroke.width * 2.0));
                     } else { p.add(super::beveled_stroke::beveled_closed_line(&pts, stroke)); }
                 }

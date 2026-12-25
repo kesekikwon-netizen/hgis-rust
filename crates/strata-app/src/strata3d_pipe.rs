@@ -112,11 +112,10 @@ fn cleanup_child_if_stalled(
     err: &TransportError,
     cancel: &AtomicBool,
 ) {
-    if matches!(err, TransportError::Timeout(_)) || cancel.load(Ordering::Acquire) {
-        if let Some(proc_handle) = child.as_mut() {
+    if (matches!(err, TransportError::Timeout(_)) || cancel.load(Ordering::Acquire))
+        && let Some(proc_handle) = child.as_mut() {
             proc_handle.kill_and_wait();
         }
-    }
 }
 
 /// Runs `hello` → `openSurvey` → `evaluate` with C++ default timeouts (`Strata3dLink.cpp:122-142`).

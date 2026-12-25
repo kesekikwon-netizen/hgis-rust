@@ -238,8 +238,8 @@ fn build_drape_texture(req: &SceneBuildRequest, vals: &[f32], gw: usize, gh: usi
         let view = RasterView { left: wr[0], top: wr[3], metres_per_pixel: ew / f64::from(dw), width: dw, height: dh, pixels_per_mm: 96.0 / 25.4 };
         for rv in &snap.ref_vectors {
             if cancel.load(Ordering::Acquire) { return Err(CANCELED_MSG.to_owned()); }
-            if let Ok(drawn) = load_ref_layer(&rv.spec) {
-                if let Some(r) = render_ref_layer(&drawn, &rv.spec.look, view) {
+            if let Ok(drawn) = load_ref_layer(&rv.spec)
+                && let Some(r) = render_ref_layer(&drawn, &rv.spec.look, view) {
                     let op = rv.opacity.clamp(0.0, 1.0);
                     for (d, src) in pixmap.data_mut().chunks_exact_mut(4).zip(r.rgba.chunks_exact(4)) {
                         let a = (f32::from(src[3]) / 255.0) * op;
@@ -251,7 +251,6 @@ fn build_drape_texture(req: &SceneBuildRequest, vals: &[f32], gw: usize, gh: usi
                         }
                     }
                 }
-            }
         }
         if !snap.survey.is_empty() || !snap.extra.survey_rings.is_empty() || !snap.extra.trenches.is_empty()
             || !snap.extra.cadastral.is_empty() || !snap.extra.heritage.is_empty()

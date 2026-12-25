@@ -46,11 +46,10 @@ fn with_run(parts: &[WkbGeometry], run: usize, change: impl FnOnce(&mut Vec<[f64
             WkbGeometry::Polygon(rings) => rings.iter_mut().collect(),
         };
         for line in lines {
-            if at == run {
-                if let Some(change) = change.take() {
+            if at == run
+                && let Some(change) = change.take() {
                     change(line);
                 }
-            }
             at += 1;
         }
     }

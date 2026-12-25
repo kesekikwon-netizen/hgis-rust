@@ -20,11 +20,10 @@ fn paint(app: &mut StrataAppState) -> Vec<egui::epaint::ClippedShape> {
 fn path_strokes(shapes: &[egui::epaint::ClippedShape]) -> Vec<Color32> {
     let mut out = Vec::new();
     for shape in shapes {
-        if let Shape::Path(path) = &shape.shape {
-            if let ColorMode::Solid(color) = path.stroke.color {
+        if let Shape::Path(path) = &shape.shape
+            && let ColorMode::Solid(color) = path.stroke.color {
                 out.push(color);
             }
-        }
     }
     out
 }

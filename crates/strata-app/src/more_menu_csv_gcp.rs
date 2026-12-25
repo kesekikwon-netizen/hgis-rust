@@ -285,11 +285,10 @@ pub(crate) fn render_dialog(app: &mut StrataAppState, ctx: &egui::Context) {
         });
     if let Some(outcome) = choice {
         ui_state::set_csv_gcp(None);
-        if let Some(swap_xy) = outcome {
-            if let Err(err) = import_control_points(app, &preview.points, swap_xy) {
+        if let Some(swap_xy) = outcome
+            && let Err(err) = import_control_points(app, &preview.points, swap_xy) {
                 app.show_status_message(format!("기준점 CSV를 불러오지 못했습니다: {err}"));
             }
-        }
     }
 }
 

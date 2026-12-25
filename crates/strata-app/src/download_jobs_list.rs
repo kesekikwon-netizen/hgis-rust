@@ -91,11 +91,10 @@ impl DownloadJobList {
     }
 
     fn update_clock(&self, now: f64) {
-        if now.is_finite() {
-            if let Some(Ok(mut c)) = self.ui_clock.as_ref().map(|m| m.lock()) {
+        if now.is_finite()
+            && let Some(Ok(mut c)) = self.ui_clock.as_ref().map(|m| m.lock()) {
                 *c = now;
             }
-        }
     }
 
     #[must_use]

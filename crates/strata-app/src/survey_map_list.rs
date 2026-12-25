@@ -89,9 +89,8 @@ impl StrataAppState {
         let Some(survey) = self.survey_path.clone() else { return };
         let Some(folder) = crate::survey_folder::survey_folder(Some(&survey)) else { return };
         let Some(list) = io::read_list(&list_path(&survey)) else { return };
-        if let Some(saved_sha) = list.workspace_base_sha256.as_deref() {
-            if !io::is_valid_sha256_hex(saved_sha) || io::workspace_base_sha256(&survey).as_deref() != Some(saved_sha) { return; }
-        }
+        if let Some(saved_sha) = list.workspace_base_sha256.as_deref()
+            && (!io::is_valid_sha256_hex(saved_sha) || io::workspace_base_sha256(&survey).as_deref() != Some(saved_sha)) { return; }
         let before: Vec<String> = self.left_layers.entries.iter().map(|e| e.layer_key.clone()).collect();
         let back: Vec<&KeptRow> = list.rows.iter().filter(|row| self.restore_row(row, &survey, &folder)).collect();
         let listed = |key: &String| before.contains(key) || back.iter().any(|row| &row.key == key);

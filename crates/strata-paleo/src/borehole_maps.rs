@@ -139,8 +139,8 @@ fn write_enabled_maps(
     let tf = bundle.grid;
 
     // C++ `:251-263` ② 충적층 두께 + 등층후선
-    if opts.alluvial_isopach_map {
-        if let Some(grid) = write_idw_layer(
+    if opts.alluvial_isopach_map
+        && let Some(grid) = write_idw_layer(
             bundle,
             &tf,
             &acc.points,
@@ -164,7 +164,6 @@ fn write_enabled_maps(
                 ramp: None,
             });
         }
-    }
 
     // C++ `:264-270` ③ 성토·매립층 두께
     if opts.fill_thickness_map {

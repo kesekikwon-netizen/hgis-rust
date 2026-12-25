@@ -56,15 +56,14 @@ impl StrataAppState {
                         self.set_app_theme(picked_theme);
                         crate::gui_theme_fonts::apply_theme_tokens(ctx, &self.theme);
                         self.theme_dirty = false;
-                        if self.snap.is_none() {
-                            if let Some(rust_ini) = self
+                        if self.snap.is_none()
+                            && let Some(rust_ini) = self
                                 .settings_ini
                                 .as_deref()
                                 .and_then(crate::user_settings::rust_settings_ini_from_shared)
                             {
                                 crate::rust_settings::save_app_theme(&rust_ini, picked_theme);
                             }
-                        }
                     }
                 }
                 ui.separator();
@@ -72,8 +71,8 @@ impl StrataAppState {
                     let changed = ui
                         .radio_value(&mut self.display_options.sound_level, sl, sl.label_ko())
                         .changed();
-                    if changed && self.snap.is_none() {
-                        if let Some(rust_ini) = self
+                    if changed && self.snap.is_none()
+                        && let Some(rust_ini) = self
                             .settings_ini
                             .as_deref()
                             .and_then(crate::user_settings::rust_settings_ini_from_shared)
@@ -83,7 +82,6 @@ impl StrataAppState {
                                 self.display_options.sound_level,
                             );
                         }
-                    }
                 }
                 ui.min_rect().expand2(egui::vec2(12.0, 10.0))
             });

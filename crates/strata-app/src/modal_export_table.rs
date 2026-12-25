@@ -77,8 +77,8 @@ pub(crate) fn paint_export_submit_table(
                                 }
                                 // KaSubmitDialog.cpp:180-200 — 실패 항목의 바로가기 버튼
                                 {
-                                    if let Some(lbl) = tool_label {
-                                        if ui.small_button(lbl).clicked() {
+                                    if let Some(lbl) = tool_label
+                                        && ui.small_button(lbl).clicked() {
                                             let mut next_modal = None;
                                             match r.action.as_str() {
                                                 "open_layout" => {
@@ -123,7 +123,6 @@ pub(crate) fn paint_export_submit_table(
                                             ));
                                             app.modals.active = next_modal;
                                         }
-                                    }
                                 }
                                 let (badge, col) = if r.passed {
                                     (format!("[통과·{}]", r.severity), ui_colors::ok())

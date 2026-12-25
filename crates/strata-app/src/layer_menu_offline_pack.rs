@@ -210,8 +210,8 @@ where
                 if cancel.load(Ordering::Relaxed) {
                     return Err("배경지도 내려받기를 취소했습니다. 기존 파일은 유지됩니다.".to_owned());
                 }
-                if let Some(bytes) = fetcher(z, x, y) {
-                    if !bytes.is_empty() {
+                if let Some(bytes) = fetcher(z, x, y)
+                    && !bytes.is_empty() {
                         // MBTiles 1.3 stores TMS row order (origin at south-west).
                         let tms_y = max_row.saturating_sub(y);
                         tx.execute(
@@ -221,7 +221,6 @@ where
                         .map_err(|_| "타일을 MBTiles에 저장하지 못했습니다.".to_owned())?;
                         written += 1;
                     }
-                }
             }
         }
     }

@@ -32,11 +32,10 @@ impl Transformer {
         for j in 0..ny {
             for i in 0..nx {
                 // A point PROJ cannot carry (outside what the projection covers) is left out, as QGIS leaves it out.
-                if let Ok(p) = self.transform([at(rect[0], rect[2], i, nx), at(rect[1], rect[3], j, ny)]) {
-                    if p[0].is_finite() && p[1].is_finite() {
+                if let Ok(p) = self.transform([at(rect[0], rect[2], i, nx), at(rect[1], rect[3], j, ny)])
+                    && p[0].is_finite() && p[1].is_finite() {
                         out = [out[0].min(p[0]), out[1].min(p[1]), out[2].max(p[0]), out[3].max(p[1])];
                     }
-                }
             }
         }
         if out[0] > out[2] {

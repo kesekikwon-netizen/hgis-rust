@@ -232,12 +232,10 @@ pub(super) fn remove_table_from_staged(conn: &mut Connection, table: &str) -> Re
         let mut stmt = tx
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?1 ESCAPE '\\'")
             .map_err(|e| format!("{table}: R-tree 조회 실패: {e}"))?;
-        let names = stmt
-            .query_map([&rtree_pattern], |r| r.get::<_, String>(0))
+        stmt.query_map([&rtree_pattern], |r| r.get::<_, String>(0))
             .map_err(|e| format!("{table}: R-tree 순회 실패: {e}"))?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("{table}: R-tree 이름 오류: {e}"))?;
-        names
+            .map_err(|e| format!("{table}: R-tree 이름 오류: {e}"))?
     };
     for rt in rtree_names {
         tx.execute(&format!("DROP TABLE IF EXISTS {}", quote_ident(&rt)), [])

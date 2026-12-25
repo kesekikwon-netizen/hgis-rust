@@ -66,15 +66,14 @@ impl StrataAppState {
         if self.align.vector.as_ref().is_some_and(|s| s.snap.has_action() || s.drag.is_some()) {
             return (String::new(), "도면을 정리하는 중…".to_owned());
         }
-        if let Some(s) = &mut self.align.vector {
-            if let Some(task) = s.task.0.as_mut() {
+        if let Some(s) = &mut self.align.vector
+            && let Some(task) = s.task.0.as_mut() {
                 if let VectorPurpose::Apply { save } = &mut task.purpose {
                     *save = true;
                     s.pending_save_dir = chosen_dir;
                 }
                 return (String::new(), "도면을 정리하는 중…".to_owned());
             }
-        }
         if self.align.pairs.len() < 2 && !self.align.applied {
             return ("맞추기 — 점을 2곳 이상 찍은 뒤 저장하세요.".to_owned(), "점을 2곳 이상 찍은 뒤 저장하세요.".to_owned());
         }

@@ -268,11 +268,10 @@ pub(crate) fn render_map_rgb888(snap: &MapRenderSnapshot, cancel: &AtomicBool) -
         if cancel.load(Ordering::Acquire) {
             return Err("GeoTIFF 내보내기를 취소했습니다.".to_owned());
         }
-        if let Ok(drawn) = crate::ref_vector::elevation::load(&rv.spec) {
-            if let Some(raster) = crate::ref_vector::elevation::render(&drawn, &rv.spec.look, view) {
+        if let Ok(drawn) = crate::ref_vector::elevation::load(&rv.spec)
+            && let Some(raster) = crate::ref_vector::elevation::render(&drawn, &rv.spec.look, view) {
                 blend_premul_over(pixmap.data_mut(), &raster.rgba, rv.opacity);
             }
-        }
     }
     let mut labels: Vec<OffscreenLabel> = Vec::new();
     render_survey_and_extra(&mut pixmap, snap.extent, snap.dpi, &snap.survey, &snap.extra, cancel, &mut labels)?;

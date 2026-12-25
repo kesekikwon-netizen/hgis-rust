@@ -120,12 +120,11 @@ fn towgs84_params(srs: &gdal::spatial_ref::SpatialRef) -> Option<[f64; 7]> {
     let mut vals = [0.0_f64; 7];
     let mut found = false;
     for (i, slot) in vals.iter_mut().enumerate() {
-        if let Ok(Some(raw)) = srs.get_attr_value("TOWGS84", i) {
-            if let Ok(parsed) = raw.parse::<f64>() {
+        if let Ok(Some(raw)) = srs.get_attr_value("TOWGS84", i)
+            && let Ok(parsed) = raw.parse::<f64>() {
                 *slot = parsed;
                 found = true;
             }
-        }
     }
     found.then_some(vals)
 }
@@ -225,15 +224,14 @@ pub(crate) fn spatial_ref_epsg(srs: &gdal::spatial_ref::SpatialRef) -> Option<u3
     let mut probes = vec![cloned];
     if let Ok(wkt) = srs.to_wkt() {
         let trimmed = wkt.trim();
-        if !trimmed.is_empty() {
-            if let Ok(mut esri) = SpatialRef::from_esri(trimmed) {
+        if !trimmed.is_empty()
+            && let Ok(mut esri) = SpatialRef::from_esri(trimmed) {
                 let _ = esri.auto_identify_epsg();
                 if let Some(code) = read(&esri) {
                     return Some(code);
                 }
                 probes.push(esri);
             }
-        }
     }
     for probe in &probes {
         let probe_name = probe.name();
@@ -258,16 +256,14 @@ pub fn wkt_to_epsg(wkt: &str) -> Option<u32> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(srs) = SpatialRef::from_wkt(trimmed) {
-        if let Some(code) = spatial_ref_epsg(&srs) {
+    if let Ok(srs) = SpatialRef::from_wkt(trimmed)
+        && let Some(code) = spatial_ref_epsg(&srs) {
             return Some(code);
         }
-    }
-    if let Ok(srs) = SpatialRef::from_esri(trimmed) {
-        if let Some(code) = spatial_ref_epsg(&srs) {
+    if let Ok(srs) = SpatialRef::from_esri(trimmed)
+        && let Some(code) = spatial_ref_epsg(&srs) {
             return Some(code);
         }
-    }
     None
 }
 

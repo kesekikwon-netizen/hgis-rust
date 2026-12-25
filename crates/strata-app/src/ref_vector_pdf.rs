@@ -129,8 +129,8 @@ impl RefVectorLayers {
                     }
                 }
             }
-            if label_visible(&layer.key) {
-                if let (Some(ll), Some((_, items))) = (&layer.spec.label, &layer.point_labels) {
+            if label_visible(&layer.key)
+                && let (Some(ll), Some((_, items))) = (&layer.spec.label, &layer.point_labels) {
                     let halo_rgb = (ll.halo_mm > 0.0 && ll.halo[3] > 0).then_some([ll.halo[0], ll.halo[1], ll.halo[2]]);
                     for (xy, text) in items {
                         if !text.trim().is_empty() {
@@ -144,7 +144,6 @@ impl RefVectorLayers {
                         }
                     }
                 }
-            }
         }
         (rings, labels)
     }

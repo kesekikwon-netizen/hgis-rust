@@ -61,11 +61,10 @@ fn validate_spec(out_path: &Path, spec: &MapGeoTiffSpec, rgb888: &[u8]) -> Resul
         return Err(EngineError("현재 지도의 픽셀 좌표 변환이 유효하지 않습니다.".to_owned()));
     }
     let parent = out_path.parent().filter(|p| !p.as_os_str().is_empty());
-    if let Some(dir) = parent {
-        if !dir.is_dir() {
+    if let Some(dir) = parent
+        && !dir.is_dir() {
             return Err(EngineError("GeoTIFF를 저장할 폴더를 확인해 주세요.".to_owned()));
         }
-    }
     let srs = SpatialRef::from_epsg(spec.epsg)
         .map_err(|_| EngineError("현재 지도의 좌표계 또는 표시 범위를 확인해 주세요.".to_owned()))?;
     Ok(srs)

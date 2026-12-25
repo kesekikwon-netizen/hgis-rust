@@ -44,17 +44,15 @@ impl KaCommandStack {
             return;
         }
         self.redo_stack.clear();
-        if cmd.command_id == HGIS_CMD_VERTEX_DRAG_ID {
-            if let Some(last) = self.undo_stack.back_mut() {
-                if last.command_id == HGIS_CMD_VERTEX_DRAG_ID
+        if cmd.command_id == HGIS_CMD_VERTEX_DRAG_ID
+            && let Some(last) = self.undo_stack.back_mut()
+                && last.command_id == HGIS_CMD_VERTEX_DRAG_ID
                     && last.feature_id == cmd.feature_id
                     && last.vertex_index == cmd.vertex_index
                 {
                     last.target_xy = cmd.target_xy;
                     return;
                 }
-            }
-        }
         if self.undo_stack.len() >= HGIS_UNDO_MAX_DEPTH {
             self.undo_stack.pop_front();
         }

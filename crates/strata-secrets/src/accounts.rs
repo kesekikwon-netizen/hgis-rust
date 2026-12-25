@@ -123,11 +123,10 @@ impl AccountSettings {
 
     pub fn read_from_dir(config_dir: &Path, kind: AccountKind) -> Credentials {
         let primary = config_dir.join(kind.file_name());
-        if let Ok(c) = Self::read_ini(&primary, kind) {
-            if !c.username.is_empty() || !c.password.is_empty() {
+        if let Ok(c) = Self::read_ini(&primary, kind)
+            && (!c.username.is_empty() || !c.password.is_empty()) {
                 return c;
             }
-        }
         let alt = config_dir.join(kind.alt_file_name());
         Self::read_ini(&alt, kind).unwrap_or_default()
     }

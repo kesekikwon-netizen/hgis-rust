@@ -246,11 +246,10 @@ pub(crate) fn kept_map(survey_folder: &Path, kind: &RefMapKind, scope: &[Polygon
         let same_radius = note["radius_m"].as_f64().is_some_and(|r| (r - kind.radius_m).abs() < 1e-6);
         let whole = note["complete"].as_bool() == Some(true);
         let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-        if let (true, true, true, Some(written)) = (same_radius, whole, same_scope(&note["scope"], scope), written) {
-            if newest.as_ref().is_none_or(|(known, _)| written > *known) && strata_engine::table_facts(&file, kind.table).is_ok() {
+        if let (true, true, true, Some(written)) = (same_radius, whole, same_scope(&note["scope"], scope), written)
+            && newest.as_ref().is_none_or(|(known, _)| written > *known) && strata_engine::table_facts(&file, kind.table).is_ok() {
                 newest = Some((written, file));
             }
-        }
     }
     newest.map(|(_, file)| file)
 }
@@ -261,15 +260,14 @@ impl crate::app_state::StrataAppState {
     /// otherwise proceeds to the real fetch / AccountSettings redirect path.
     pub(crate) fn request_reference_map_download(&mut self, kind: &'static RefMapKind) {
         self.active_tab = crate::app_state::MainTab::Map;
-        if let Some(entry) = self.left_layers.entries.iter_mut().find(|e| e.layer_key == kind.key) {
-            if self.ref_vectors.spec_of(kind.key).is_some_and(|s| s.file.is_file()) {
+        if let Some(entry) = self.left_layers.entries.iter_mut().find(|e| e.layer_key == kind.key)
+            && self.ref_vectors.spec_of(kind.key).is_some_and(|s| s.file.is_file()) {
                 entry.visible = true;
                 let name = entry.label_ko.clone();
                 self.home_map.real_survey.layer_visible.insert(name, true);
                 self.show_status_message(kind.kept);
                 return;
             }
-        }
         self.start_reference_map_fetch(kind);
     }
 }

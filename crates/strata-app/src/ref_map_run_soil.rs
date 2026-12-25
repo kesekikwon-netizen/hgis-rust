@@ -107,11 +107,10 @@ pub(super) fn kept_soil_map(
             _ => true,
         };
         let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-        if let (true, true, true, true, Some(written)) = (same_radius, whole, source_ok, same_scope(&note["scope"], scope), written) {
-            if newest.as_ref().is_none_or(|(known, _)| written > *known) && strata_engine::table_facts(&file, kind.table).is_ok() {
+        if let (true, true, true, true, Some(written)) = (same_radius, whole, source_ok, same_scope(&note["scope"], scope), written)
+            && newest.as_ref().is_none_or(|(known, _)| written > *known) && strata_engine::table_facts(&file, kind.table).is_ok() {
                 newest = Some((written, file));
             }
-        }
     }
     newest.map(|(_, file)| file)
 }
@@ -141,13 +140,11 @@ fn kept_legacy_derived(
             && note["legacy_mtime_secs"].as_u64() == Some(mtime_secs)
             && note["legacy_size"].as_u64() == Some(size);
         let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-        if let (true, true, true, true, Some(written)) = (is_legacy, same_radius, same_origin, same_scope(&note["scope"], scope), written) {
-            if newest.as_ref().is_none_or(|(known, _, _)| written > *known) {
-                if let Ok(facts) = strata_engine::table_facts(&file, SOIL.table) {
+        if let (true, true, true, true, Some(written)) = (is_legacy, same_radius, same_origin, same_scope(&note["scope"], scope), written)
+            && newest.as_ref().is_none_or(|(known, _, _)| written > *known)
+                && let Ok(facts) = strata_engine::table_facts(&file, SOIL.table) {
                     newest = Some((written, file, facts.rows));
                 }
-            }
-        }
     }
     newest.map(|(_, file, rows)| (file, rows))
 }
@@ -177,8 +174,8 @@ fn try_legacy_fallback(
     let shape = scope.polygons().ok();
     for legacy_file in find_legacy_cpp_gpkgs(survey_folder) {
         let (origin, mtime_secs, size) = legacy_fingerprint(survey_folder, &legacy_file);
-        if let Some(ref rings) = shape {
-            if let Some((reused, rows)) = kept_legacy_derived(survey_folder, rings, &origin, mtime_secs, size) {
+        if let Some(ref rings) = shape
+            && let Some((reused, rows)) = kept_legacy_derived(survey_folder, rings, &origin, mtime_secs, size) {
                 let folder = reused.parent().unwrap_or(survey_folder).to_path_buf();
                 return Ok(Some(DoneOutcome {
                     prepared: Prepared { folder, gpkg: reused, rows, warnings: Vec::new() },
@@ -187,7 +184,6 @@ fn try_legacy_fallback(
                     reused_existing: true,
                 }));
             }
-        }
         if let Some(prepared) = prepare_from_legacy_gpkg(scope, requested, &legacy_file, stop)? {
             return Ok(Some(DoneOutcome {
                 prepared,
@@ -211,8 +207,8 @@ pub(super) fn run_soil_worker(
     stop: &dyn Fn() -> bool,
 ) -> Result<DoneOutcome, Stopped> {
     // Tier 1: user-configured shared soil landform library folder (works offline and online).
-    if let Some(lib) = library_dir {
-        if let Some(prepared) = prepare_from_library(scope, requested, Some(survey_folder), lib, stop)? {
+    if let Some(lib) = library_dir
+        && let Some(prepared) = prepare_from_library(scope, requested, Some(survey_folder), lib, stop)? {
             return Ok(DoneOutcome {
                 prepared,
                 done_status: Some(SOIL_LIB_DONE.to_owned()),
@@ -220,7 +216,6 @@ pub(super) fn run_soil_worker(
                 reused_existing: false,
             });
         }
-    }
     // Tier 2: online NAAS (흙토람) WFS exact C++ route when online.
     let mut naas_service_error: Option<String> = None;
     if is_online {

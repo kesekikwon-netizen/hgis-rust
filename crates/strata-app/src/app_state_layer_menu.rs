@@ -272,11 +272,10 @@ impl StrataAppState {
 
     /// 그 자리 고치기를 마친다 — QGIS 트리처럼 상태 글 없이, 비면 그대로.
     pub(crate) fn finish_inline_rename(&mut self, keep: bool) {
-        if let Some((key, text, _)) = self.home_map.inline_rename.take() {
-            if keep {
+        if let Some((key, text, _)) = self.home_map.inline_rename.take()
+            && keep {
                 self.rename_layer_to(&key, text.trim());
             }
-        }
     }
 }
 

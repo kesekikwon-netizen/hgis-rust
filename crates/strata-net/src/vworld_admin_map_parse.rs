@@ -86,11 +86,10 @@ fn full_matches_sido(full: &str, want_sido: &str) -> bool {
     if full.is_empty() {
         return true;
     }
-    if let Some(first) = full.split_whitespace().next() {
-        if KoreaRegionCatalog::sido_equivalent(first, want_sido) {
+    if let Some(first) = full.split_whitespace().next()
+        && KoreaRegionCatalog::sido_equivalent(first, want_sido) {
             return true;
         }
-    }
     region_of_address(full).is_some_and(|r| KoreaRegionCatalog::sido_equivalent(&r.sido, want_sido))
 }
 
@@ -141,12 +140,10 @@ pub fn parse_admin_boundary_features_with_emd(
                 let full = prop_str(props, &["full_nm"]);
                 let sig = prop_str(props, &["sig_kor_nm"]);
                 let code = prop_str(props, &["sig_cd"]);
-                if let Some(p) = pfx.filter(|p| *p != "12") {
-                    if !code.is_empty() && !code.starts_with(p) { continue; }
-                }
-                if let Some(ref want_sido) = canon_filter_sido {
-                    if !full_matches_sido(&full, want_sido) { continue; }
-                }
+                if let Some(p) = pfx.filter(|p| *p != "12")
+                    && !code.is_empty() && !code.starts_with(p) { continue; }
+                if let Some(ref want_sido) = canon_filter_sido
+                    && !full_matches_sido(&full, want_sido) { continue; }
                 let display = sigungu_display_name(&sig, &full);
                 if display.is_empty() { continue; }
                 let full_out = if full.is_empty() { display.clone() } else { full };
@@ -156,20 +153,17 @@ pub fn parse_admin_boundary_features_with_emd(
                 let full = prop_str(props, &["full_nm"]);
                 let emd = prop_str(props, &["emd_kor_nm"]);
                 let code = prop_str(props, &["emd_cd"]);
-                if let Some(p) = pfx {
-                    if !code.is_empty() && !code.starts_with(p) { continue; }
-                }
-                if let Some(ref want_sido) = canon_filter_sido {
-                    if !full_matches_sido(&full, want_sido) { continue; }
-                }
+                if let Some(p) = pfx
+                    && !code.is_empty() && !code.starts_with(p) { continue; }
+                if let Some(ref want_sido) = canon_filter_sido
+                    && !full_matches_sido(&full, want_sido) { continue; }
                 let is_sejong = canon_filter_sido.as_deref() == Some("세종특별자치시") || trim_filter_city == Some("세종시");
                 if is_sejong {
                     if !full.is_empty() && !full.contains("세종") { continue; }
-                } else if let Some(want_city) = trim_filter_city {
-                    if !full.is_empty() && !want_city.split_whitespace().all(|tok| full_has_exact_token(&full, tok)) {
+                } else if let Some(want_city) = trim_filter_city
+                    && !full.is_empty() && !want_city.split_whitespace().all(|tok| full_has_exact_token(&full, tok)) {
                         continue;
                     }
-                }
                 let display = if !emd.is_empty() { emd } else { full.split_whitespace().last().unwrap_or("").to_owned() };
                 if display.is_empty() { continue; }
                 let full_out = if full.is_empty() { display.clone() } else { full };
@@ -179,23 +173,18 @@ pub fn parse_admin_boundary_features_with_emd(
                 let full = prop_str(props, &["full_nm"]);
                 let li = prop_str(props, &["li_kor_nm"]);
                 let code = prop_str(props, &["li_cd"]);
-                if let Some(p) = pfx {
-                    if !code.is_empty() && !code.starts_with(p) { continue; }
-                }
-                if let Some(ref want_sido) = canon_filter_sido {
-                    if !full_matches_sido(&full, want_sido) { continue; }
-                }
-                if let Some(want_emd) = trim_filter_emd {
-                    if !full_has_exact_token(&full, want_emd) { continue; }
-                }
+                if let Some(p) = pfx
+                    && !code.is_empty() && !code.starts_with(p) { continue; }
+                if let Some(ref want_sido) = canon_filter_sido
+                    && !full_matches_sido(&full, want_sido) { continue; }
+                if let Some(want_emd) = trim_filter_emd
+                    && !full_has_exact_token(&full, want_emd) { continue; }
                 let is_sejong = canon_filter_sido.as_deref() == Some("세종특별자치시") || trim_filter_city == Some("세종시");
-                if !is_sejong {
-                    if let Some(want_city) = trim_filter_city {
-                        if !full.is_empty() && !want_city.split_whitespace().all(|tok| full_has_exact_token(&full, tok)) {
+                if !is_sejong
+                    && let Some(want_city) = trim_filter_city
+                        && !full.is_empty() && !want_city.split_whitespace().all(|tok| full_has_exact_token(&full, tok)) {
                             continue;
                         }
-                    }
-                }
                 let display = if !li.is_empty() { li } else { full.split_whitespace().last().unwrap_or("").to_owned() };
                 if display.is_empty() { continue; }
                 let full_out = if full.is_empty() { display.clone() } else { full };

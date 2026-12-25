@@ -81,8 +81,8 @@ impl StrataAppState {
                     let up_b = egui::Button::new(RichText::new("상위").size(11.5))
                         .corner_radius(ui_colors::RADIUS_MARK)
                         .min_size(Vec2::new(42.0, 22.0));
-                    if ui.add(up_b).on_hover_text(FILE_BTN_UP_TIP).clicked() {
-                        if let Some(parent) = self
+                    if ui.add(up_b).on_hover_text(FILE_BTN_UP_TIP).clicked()
+                        && let Some(parent) = self
                             .home_map
                             .real_survey
                             .file_browser_dir
@@ -92,7 +92,6 @@ impl StrataAppState {
                             self.home_map.real_survey.file_browser_dir = parent;
                             self.home_map.real_survey.refresh_file_browser();
                         }
-                    }
                 });
             });
             let cur_dir = self.home_map.real_survey.file_browser_dir.display().to_string();

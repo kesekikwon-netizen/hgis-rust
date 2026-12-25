@@ -187,11 +187,10 @@ fn build(scope: &Scope, layer: &str, range: &Range, to_lonlat: &Transformer, gpk
         let (symbol, era_text) = (text(SYMBOL_COLUMN), text(ERA_TEXT_COLUMN));
         if !symbol.is_empty() {
             let area = polygons_area(&polygons).unwrap_or(0.0);
-            if area > colour_points.get(&symbol).map_or(-1.0, |known| known.0) {
-                if let Ok(Some(point)) = point_on_surface(&polygons) {
+            if area > colour_points.get(&symbol).map_or(-1.0, |known| known.0)
+                && let Ok(Some(point)) = point_on_surface(&polygons) {
                     colour_points.insert(symbol.clone(), (area, point));
                 }
-            }
         }
         let cells = columns.iter().map(|(name, kind)| cell(properties.and_then(|p| p.get(name)), *kind)).collect();
         units.push(Unit { polygons, cells, symbol, era_text });

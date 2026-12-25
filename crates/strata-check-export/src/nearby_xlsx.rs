@@ -77,11 +77,10 @@ pub fn export_nearby_heritage_xlsx(path: &Path, items: &[NearbyHeritageItem]) ->
             "엑셀 저장 경로가 비어 있습니다.".to_owned(),
         ));
     }
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     let tmp = unique_temp_path(path);
     let write_res = write_ooxml_zip(&tmp, items);
     if let Err(err) = write_res {
@@ -142,15 +141,14 @@ fn replace_atomically(tmp: &Path, target: &Path) -> StrataResult<()> {
     // Windows fallback when target already exists and direct rename is rejected: backup -> move -> remove backup.
     let backup = unique_temp_path(target);
     let had_target = target.exists();
-    if had_target {
-        if let Err(err) = std::fs::rename(target, &backup) {
+    if had_target
+        && let Err(err) = std::fs::rename(target, &backup) {
             cleanup_file(tmp);
             return Err(StrataError::Export(format!(
                 "엑셀 파일을 저장하지 못했습니다: {} ({err})",
                 target.display()
             )));
         }
-    }
     if let Err(err) = std::fs::rename(tmp, target) {
         cleanup_file(tmp);
         if had_target && std::fs::rename(&backup, target).is_err() {

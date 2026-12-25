@@ -131,11 +131,10 @@ impl StrataAppState {
                 self.align.pending_source = None;
                 self.align.applied = false;
                 self.align.transform = None;
-                if self.printing.job.0.is_none() && self.drawing.pdf.0.is_none() {
-                    if let Some(out) = old_result {
+                if self.printing.job.0.is_none() && self.drawing.pdf.0.is_none()
+                    && let Some(out) = old_result {
                         std::thread::spawn(move || drop(out.restore()));
                     }
-                }
                 self.show_status_message("도면을 맞추기 전 자리로 되돌렸습니다");
             }
             Ok(Outcome::Applied(out, fit)) => {

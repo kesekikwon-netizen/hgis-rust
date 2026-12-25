@@ -204,13 +204,11 @@ impl QueuedHost {
             scope,
             ..
         }) = &self.pending
-        {
-            if valid && !self.pages.iter().any(|live| live.id == *page) {
+            && valid && !self.pages.iter().any(|live| live.id == *page) {
                 let (token, empty) = (ticket.token, scope.empty());
                 self.pending = None;
                 return machine.script_answered(token, empty);
             }
-        }
         let (pending, page) = self.take_ready(valid)?;
         let Some(page) = page else {
             return machine.script_answered(pending.ticket.token, pending.scope.empty());

@@ -69,13 +69,12 @@ fn contains_mif5(bytes: &[u8]) -> bool {
 fn expand_mif5_cp949(raw: &str) -> String {
     let (bytes, mut out, mut i) = (raw.as_bytes(), String::with_capacity(raw.len()), 0);
     while i < bytes.len() {
-        if i + 8 <= bytes.len() && bytes[i] == b'\\' && bytes[i + 1].eq_ignore_ascii_case(&b'M') && bytes[i + 2] == b'+' && bytes[i + 3] == b'5' && bytes[i + 4..i + 8].iter().all(u8::is_ascii_hexdigit) {
-            if let (Ok(b0), Ok(b1)) = (u8::from_str_radix(&raw[i + 4..i + 6], 16), u8::from_str_radix(&raw[i + 6..i + 8], 16)) {
+        if i + 8 <= bytes.len() && bytes[i] == b'\\' && bytes[i + 1].eq_ignore_ascii_case(&b'M') && bytes[i + 2] == b'+' && bytes[i + 3] == b'5' && bytes[i + 4..i + 8].iter().all(u8::is_ascii_hexdigit)
+            && let (Ok(b0), Ok(b1)) = (u8::from_str_radix(&raw[i + 4..i + 6], 16), u8::from_str_radix(&raw[i + 6..i + 8], 16)) {
                 let dec = decode_korean_text(&[b0, b1]);
                 out.push_str(if !dec.is_empty() && !dec.contains('\u{FFFD}') { &dec } else { &raw[i..i + 8] });
                 i += 8; continue;
             }
-        }
         if let Some(ch) = raw[i..].chars().next() { out.push(ch); i += ch.len_utf8(); } else { break; }
     }
     out
@@ -119,11 +118,9 @@ fn resolve_crs_and_scale(path: &Path, features: &mut DxfFeatures, choice: &DxfCr
         DxfCrsChoice::NoCoordinates => Ok(None),
         DxfCrsChoice::Epsg(code) => {
             if Transformer::new(*code, work_epsg).is_err() { return Err(Refused::NotYet(format!("지원하지 않는 좌표계입니다: EPSG:{code}"))); }
-            if unit_scaled {
-                if let Some(b) = features_robust_bbox(features) {
-                    if !bbox_valid_in_korea(*code, b) && bbox_valid_in_korea(*code, scale_bbox(b, inv)) { features.scale_coords(inv); }
-                }
-            }
+            if unit_scaled
+                && let Some(b) = features_robust_bbox(features)
+                    && !bbox_valid_in_korea(*code, b) && bbox_valid_in_korea(*code, scale_bbox(b, inv)) { features.scale_coords(inv); }
             Ok(Some(*code))
         }
         DxfCrsChoice::Auto => {
@@ -285,9 +282,8 @@ impl StrataAppState {
             self.ref_vectors.set_raw_local(&key, chosen_epsg.is_none());
             if first_title.is_empty() { first_title = title; }
         }
-        if chosen_epsg.is_some() {
-            if let Some(b) = zoom_box.filter(|b| self.sits_on_work_map(*b)) { self.home_map.set_view_extent(b); }
-        }
+        if chosen_epsg.is_some()
+            && let Some(b) = zoom_box.filter(|b| self.sits_on_work_map(*b)) { self.home_map.set_view_extent(b); }
         let used = match chosen_epsg { Some(code) => { let id = format!("EPSG:{code}"); format!("{}({id})", crs_label(&id)) } None => "좌표 없음".to_owned() };
         Ok(Added { title: first_title, words: format!("도면 「{stem}」 올림 · 도형 {total}개 · {used}") })
     }

@@ -41,13 +41,11 @@ fn push_run(
             segs.push(Seg { a: w[0], b: w[1], source_id, seg_idx: i, closed, seg_count });
         }
     }
-    if implicit_close {
-        if let (Some(&last), Some(&first)) = (pts.last(), pts.first()) {
-            if box_overlaps(seg_bbox(last, first), bbox) {
+    if implicit_close
+        && let (Some(&last), Some(&first)) = (pts.last(), pts.first())
+            && box_overlaps(seg_bbox(last, first), bbox) {
                 segs.push(Seg { a: last, b: first, source_id, seg_idx: seg_count - 1, closed, seg_count });
             }
-        }
-    }
     true
 }
 
@@ -172,8 +170,8 @@ impl StrataAppState {
                         }
                     }
                 }
-            } else if has_ref {
-                if let crate::ref_vector::snap::GeometrySnapshot::Ready(epsg, data) =
+            } else if has_ref
+                && let crate::ref_vector::snap::GeometrySnapshot::Ready(epsg, data) =
                     self.ref_vectors.geometry_snapshot(&row.layer_key)
                 {
                     if epsg == 0 || work == 0 {
@@ -198,7 +196,6 @@ impl StrataAppState {
                         }
                     }
                 }
-            }
         }
         let rs = &self.home_map.real_survey;
         if (!current_only || current_key.as_deref() == Some(crate::ref_vector::cadastral::CADASTRAL_KEY))

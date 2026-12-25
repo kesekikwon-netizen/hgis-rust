@@ -261,11 +261,10 @@ impl StrataAppState {
             self.sheet_numbers.last = None;
             return Arc::from([]);
         };
-        if let Some((known, badges)) = &self.sheet_numbers.last {
-            if *known == asked {
+        if let Some((known, badges)) = &self.sheet_numbers.last
+            && *known == asked {
                 return Arc::clone(badges);
             }
-        }
         self.sheet_numbers.read.retain(|(file, ..)| asked.rows.iter().any(|(_, used)| used == file));
         let (newly_read, badges) = async_worker::compute_badges(&asked, &self.sheet_numbers.read);
         for (file, epsg, sites) in newly_read {
@@ -282,11 +281,10 @@ impl StrataAppState {
     #[allow(dead_code)]
     pub(crate) fn sheet_heritage_badges_placed(&mut self, sheet_box: [f64; 4], paper: SheetPaper) -> Arc<[Badge]> {
         let numbered = self.sheet_heritage_badges(sheet_box);
-        if let Some((known, on, placed)) = &self.sheet_numbers.placed {
-            if (Arc::ptr_eq(known, &numbered) || *known == numbered) && *on == paper {
+        if let Some((known, on, placed)) = &self.sheet_numbers.placed
+            && (Arc::ptr_eq(known, &numbered) || *known == numbered) && *on == paper {
                 return Arc::clone(placed);
             }
-        }
         let mut placed_vec = numbered.to_vec();
         place_badges(&mut placed_vec, &paper);
         let placed: Arc<[Badge]> = Arc::from(placed_vec);

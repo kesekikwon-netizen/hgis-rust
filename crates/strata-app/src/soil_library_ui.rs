@@ -37,15 +37,14 @@ impl StrataAppState {
             }
         }
         self.ref_maps.soil_library_dir = dir.clone();
-        if self.snap.is_none() {
-            if let Some(rust_ini) = self
+        if self.snap.is_none()
+            && let Some(rust_ini) = self
                 .settings_ini
                 .as_deref()
                 .and_then(crate::user_settings::rust_settings_ini_from_shared)
             {
                 crate::rust_settings::save_soil_library_dir(&rust_ini, dir.as_deref());
             }
-        }
         match dir {
             Some(path) => {
                 self.show_status_message(format!(

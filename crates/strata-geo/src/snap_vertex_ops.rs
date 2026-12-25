@@ -33,11 +33,10 @@ pub fn delete_polygon_vertex_checked(ring: &mut Vec<[f64; 2]>, vertex_index: usi
     let is_closed = ring.first() == ring.last();
     if is_closed && (vertex_index == 0 || vertex_index + 1 == ring.len()) {
         ring.remove(0);
-        if let Some(&new_first) = ring.first() {
-            if let Some(last_mut) = ring.last_mut() {
+        if let Some(&new_first) = ring.first()
+            && let Some(last_mut) = ring.last_mut() {
                 *last_mut = new_first;
             }
-        }
     } else {
         ring.remove(vertex_index);
     }

@@ -18,11 +18,10 @@ fn open(ring: &[[f64; 2]]) -> Vec<[f64; 2]> {
 
 fn closed(contour: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let mut points = contour.to_vec();
-    if let Some(first) = points.first().copied() {
-        if points.last() != Some(&first) {
+    if let Some(first) = points.first().copied()
+        && points.last() != Some(&first) {
             points.push(first);
         }
-    }
     points
 }
 

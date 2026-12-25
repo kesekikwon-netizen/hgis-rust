@@ -144,15 +144,14 @@ pub fn select_spatially_balanced_candidates(
         }
         let mut added_any = false;
         for key in &bucket_order {
-            if let Some(list) = buckets.get(key) {
-                if let Some(item) = list.get(pass) {
+            if let Some(list) = buckets.get(key)
+                && let Some(item) = list.get(pass) {
                     result.push(item.clone());
                     added_any = true;
                     if result.len() >= max_count {
                         break;
                     }
                 }
-            }
         }
         if !added_any {
             break;

@@ -176,8 +176,8 @@ pub fn infer_survey_point_schema(
     sample_rows: &[&[&str]],
 ) -> SurveyPointColumnOrder {
     for row in sample_rows.iter().take(10) {
-        if row.len() >= 4 {
-            if let (Ok(v1), Ok(v2)) = (row[1].trim().parse::<f64>(), row[2].trim().parse::<f64>()) {
+        if row.len() >= 4
+            && let (Ok(v1), Ok(v2)) = (row[1].trim().parse::<f64>(), row[2].trim().parse::<f64>()) {
                 let v1_east = (140_000.0..=380_000.0).contains(&v1);
                 let v2_north = (350_000.0..=750_000.0).contains(&v2);
                 if v1_east && v2_north {
@@ -189,14 +189,11 @@ pub fn infer_survey_point_schema(
                     return SurveyPointColumnOrder::NameYXZDesc;
                 }
             }
-        }
-        if row.len() >= 5 {
-            if let (Ok(v2), Ok(v3)) = (row[2].trim().parse::<f64>(), row[3].trim().parse::<f64>()) {
-                if (140_000.0..=380_000.0).contains(&v2) && (350_000.0..=750_000.0).contains(&v3) {
+        if row.len() >= 5
+            && let (Ok(v2), Ok(v3)) = (row[2].trim().parse::<f64>(), row[3].trim().parse::<f64>())
+                && (140_000.0..=380_000.0).contains(&v2) && (350_000.0..=750_000.0).contains(&v3) {
                     return SurveyPointColumnOrder::IdCodeXYZ;
                 }
-            }
-        }
     }
     SurveyPointColumnOrder::Unknown
 }

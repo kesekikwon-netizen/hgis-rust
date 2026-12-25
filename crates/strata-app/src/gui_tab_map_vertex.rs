@@ -34,14 +34,12 @@ impl StrataAppState {
             (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.focused, i.key_pressed(egui::Key::Escape))
         });
         let on_map = |at: Pos2| s2w(rect, &self.home_map.viewport, at);
-        if focused && !escape {
-            if let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at) {
-                if let Some(index) = self.vertex_at(on_map(at), GRAB_PX) {
+        if focused && !escape
+            && let (true, true, Some(at)) = (pressed, response.is_pointer_button_down_on(), at)
+                && let Some(index) = self.vertex_at(on_map(at), GRAB_PX) {
                     self.home_map.held_vertex = Some(HeldVertex { index, pressed_at: [at.x, at.y], to: None });
                     self.home_map.active_vertex = Some(index);
                 }
-            }
-        }
         let Some(mut held) = self.home_map.held_vertex.take() else { return false };
         // PERF-15(1): cancel in-flight vertex drag on focus loss (Alt+Tab) or Escape without committing.
         if !focused || escape {

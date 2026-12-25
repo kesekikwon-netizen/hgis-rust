@@ -28,11 +28,9 @@ impl StrataAppState {
                 .download
                 .as_ref()
                 .is_none_or(|d| d.phase == Phase::Settled)
-            {
-                if let Some(run) = browser.as_mut() {
+                && let Some(run) = browser.as_mut() {
                     run.cancel();
                 }
-            }
             self.heritage.browser_run = browser;
         }
     }

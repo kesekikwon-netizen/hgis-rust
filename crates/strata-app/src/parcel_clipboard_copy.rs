@@ -172,8 +172,8 @@ impl StrataAppState {
                         if let Some(b) = rings_bbox(&rings) {
                             ref_boxes.push((b, rings));
                         }
-                    } else if let Some(idx) = fid.checked_sub(1).and_then(|v| usize::try_from(v).ok()) {
-                        if let Some(p) = self.home_map.real_survey.cadastral_parcels.get(idx) {
+                    } else if let Some(idx) = fid.checked_sub(1).and_then(|v| usize::try_from(v).ok())
+                        && let Some(p) = self.home_map.real_survey.cadastral_parcels.get(idx) {
                             let mut attributes = BTreeMap::new();
                             if !p.jibun.is_empty() {
                                 attributes.insert("JIBUN".to_owned(), p.jibun.clone());
@@ -187,7 +187,6 @@ impl StrataAppState {
                                 labels: true,
                             });
                         }
-                    }
                 }
             } else if let Some(t) = self.survey_tables.iter().find(|t| t.table == key) {
                 let Ok(Some(crs_epsg)) = u32::try_from(t.srs_id).map(|s| (s > 0).then_some(s)) else { continue };
@@ -214,8 +213,8 @@ impl StrataAppState {
                 });
             }
         }
-        if !ref_boxes.is_empty() {
-            if let Some(spec) = self.ref_vectors.spec_of(CADASTRAL_KEY) {
+        if !ref_boxes.is_empty()
+            && let Some(spec) = self.ref_vectors.spec_of(CADASTRAL_KEY) {
                 let boxes: Vec<[f64; 4]> = ref_boxes.iter().map(|(b, _)| *b).collect();
                 let (from_file, matched) = lookup_gpkg_parcels(spec, &boxes, work);
                 copied.extend(from_file);
@@ -233,7 +232,6 @@ impl StrataAppState {
                     }
                 }
             }
-        }
         if copied.is_empty() {
             self.show_status_message("지적 필지를 도형선택으로 고른 뒤 Ctrl+C 하세요.");
             return 0;

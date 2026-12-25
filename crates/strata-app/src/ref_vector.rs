@@ -279,11 +279,10 @@ impl RefVectorLayers {
         if made { self.pictures_made += 1; }
         if painted_any {
             if matches!(layer.spec.look, Look::Points { .. }) {
-                if let (Some(look), Some((_, items))) = (&layer.spec.label, &layer.point_labels) {
-                    if !(slot_kind == RefSlot::Drawing && key.starts_with(crate::heritage_run::KEY_PREFIX)) {
+                if let (Some(look), Some((_, items))) = (&layer.spec.label, &layer.point_labels)
+                    && !(slot_kind == RefSlot::Drawing && key.starts_with(crate::heritage_run::KEY_PREFIX)) {
                         pdf::paint_point_labels(ctx, p, rect, vp, look, items, (opacity, paper_zoom));
                     }
-                }
             } else {
                 painted.labelled = layer.spec.label.as_ref().map(|look| labels::source(key, &layer.spec, look));
             }

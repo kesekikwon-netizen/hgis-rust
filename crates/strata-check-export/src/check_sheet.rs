@@ -204,13 +204,12 @@ impl ChecklistEngine {
                 }
             })
             .collect();
-        if let Some(outside_pt) = protruding_xy {
-            if let Some(ext_f) = findings.iter_mut().find(|f| f.rule_id == "EXTENT_MATCH") {
+        if let Some(outside_pt) = protruding_xy
+            && let Some(ext_f) = findings.iter_mut().find(|f| f.rule_id == "EXTENT_MATCH") {
                 ext_f.passed = false;
                 ext_f.severity = ChecklistSeverity::Error;
                 ext_f.target_world_xy = Some(outside_pt);
             }
-        }
         Ok(findings)
     }
 }

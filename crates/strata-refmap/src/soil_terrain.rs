@@ -76,15 +76,14 @@ pub fn normalize_terrain_code(raw: &str) -> Option<&'static str> {
             return Some(t.code);
         }
     }
-    if let Ok(v) = trimmed.parse::<f64>() {
-        if v.is_finite() && (1.0..=99.0).contains(&v) && (v - v.round()).abs() < 1e-6 {
+    if let Ok(v) = trimmed.parse::<f64>()
+        && v.is_finite() && (1.0..=99.0).contains(&v) && (v - v.round()).abs() < 1e-6 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let n = v.round() as u32;
             if let Some(t) = class(&format!("{n:02}")) {
                 return Some(t.code);
             }
         }
-    }
     let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
     match compact.as_str() {
         "산악지" => Some("01"),

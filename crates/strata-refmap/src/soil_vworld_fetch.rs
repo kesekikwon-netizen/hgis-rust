@@ -139,11 +139,10 @@ pub(super) fn fetch_piece(
         let Some(epsg) = collection_epsg(fc_obj) else {
             return fail(Outcome::Fatal, NOT_CARRIED);
         };
-        if let Some(prev) = piece_epsg.or_else(|| shared_epsg.get()) {
-            if prev != epsg {
+        if let Some(prev) = piece_epsg.or_else(|| shared_epsg.get())
+            && prev != epsg {
                 return fail(Outcome::Fatal, NOT_CARRIED);
             }
-        }
         piece_epsg = Some(epsg);
         shared_epsg.set(Some(epsg));
         if page == 1 {

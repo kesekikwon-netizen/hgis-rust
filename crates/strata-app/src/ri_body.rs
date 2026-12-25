@@ -109,19 +109,16 @@ impl StrataAppState {
         self.render_ri_body_cards(ui, is_attr, card_view);
 
         // Right-clicking anywhere inside the inspector opens the full context menu for the selected layer.
-        if let Some(entry) = selected_layer {
-            if !self.modal_window_open()
+        if let Some(entry) = selected_layer
+            && !self.modal_window_open()
                 && !egui::Popup::is_any_open(ui.ctx())
                 && ui.rect_contains_pointer(panel_rect)
                 && ui.input(|i| i.pointer.secondary_clicked())
-            {
-                if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+                && let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                     self.layer_context_menu_open = true;
                     self.layer_context_menu_pos = [pos.x, pos.y];
                     self.layer_context_menu_key = Some(entry.layer_key);
                     self.home_map.layer_menu_group = None;
                 }
-            }
-        }
     }
 }

@@ -104,13 +104,12 @@ impl IniFile {
                 continue;
             }
             found.section_last = Some(line);
-            if let Some(eq) = content.find('=') {
-                if content[..eq].trim().eq_ignore_ascii_case(key) {
+            if let Some(eq) = content.find('=')
+                && content[..eq].trim().eq_ignore_ascii_case(key) {
                     let value_start = line.end - (content.len() - eq - 1);
                     found.value = Some((value_start, line.end));
                     found.line = Some((line.start, line.next));
                 }
-            }
         }
         found
     }

@@ -16,12 +16,11 @@ impl StrataAppState {
         ui.label("허용치");
         let spin = ui.add_sized([94.0, CONTROL_HEIGHT], tool_button("")).on_hover_text("자석이 붙는 화면 거리");
         let tolerance = &mut self.home_map.cad.snap_tolerance_px;
-        if spin.clicked() {
-            if let Some(pos) = spin.interact_pointer_pos() {
+        if spin.clicked()
+            && let Some(pos) = spin.interact_pointer_pos() {
                 *tolerance = (*tolerance + if pos.y < spin.rect.center().y { 1.0 } else { -1.0 }).clamp(4.0, 64.0);
                 changed = true;
             }
-        }
         if spin.hovered() {
             let scroll: f32 = ui.input(|i| {
                 i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, .. } => Some(delta.y), _ => None }).sum()

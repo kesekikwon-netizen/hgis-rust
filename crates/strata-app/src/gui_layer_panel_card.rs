@@ -58,8 +58,8 @@ impl StrataAppState {
         }
         let mut on = card.toggle_checked;
         let cb = egui::Checkbox::new(&mut on, RichText::new(&card.toggle_label).size(11.0));
-        if ui.add_enabled(card.toggle_enabled, cb).changed() {
-            if let Some(key) = card.key.as_deref() {
+        if ui.add_enabled(card.toggle_enabled, cb).changed()
+            && let Some(key) = card.key.as_deref() {
                 if card.is_sheet_numbers {
                     self.toggle_sheet_numbers(&card.name);
                     self.is_dirty = true;
@@ -67,7 +67,6 @@ impl StrataAppState {
                     self.layer_label_set_visible(key, &card.name, on);
                 }
             }
-        }
         if !card.reason.is_empty() {
             ui.add(egui::Label::new(RichText::new(&card.reason).size(10.5).color(weak_color)).wrap());
         }

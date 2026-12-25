@@ -16,11 +16,10 @@ pub fn punch_interior_hole_polygon(target: &Polygon<f64>, hole_ring: &[[f64; 2]]
         return target.clone();
     }
     let mut coords: Vec<Coord<f64>> = hole_ring.iter().map(|&[x, y]| Coord { x, y }).collect();
-    if coords.first() != coords.last() {
-        if let Some(&first) = coords.first() {
+    if coords.first() != coords.last()
+        && let Some(&first) = coords.first() {
             coords.push(first);
         }
-    }
     let mut interiors = target.interiors().to_vec();
     interiors.push(LineString::new(coords));
     Polygon::new(target.exterior().clone(), interiors)

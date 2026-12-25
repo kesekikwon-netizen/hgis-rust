@@ -74,12 +74,11 @@ pub fn build_harris_matrix(
             ),
             StratigraphicRelation::Contemporary => (None, None),
         };
-        if let (Some(u), Some(v)) = (u_opt, v_opt) {
-            if !adj[u].contains(&v) {
+        if let (Some(u), Some(v)) = (u_opt, v_opt)
+            && !adj[u].contains(&v) {
                 adj[u].push(v);
                 in_deg[v] += 1;
             }
-        }
     }
 
     let mut queue: std::collections::VecDeque<usize> = (0..n).filter(|&i| in_deg[i] == 0).collect();

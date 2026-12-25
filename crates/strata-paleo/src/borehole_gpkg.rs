@@ -32,11 +32,10 @@ pub fn write_isopach_contours_gpkg(
     srs_id: i32,
     segments: &[IsopachSegment],
 ) -> StrataResult<()> {
-    if let Some(parent) = out_path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     // C++ `QFile::remove(gpkgPath)` (`:90`) — 기존 파일을 지우고 새로 만든다.
     if out_path.exists() {
         std::fs::remove_file(out_path)?;

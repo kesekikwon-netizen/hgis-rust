@@ -28,7 +28,7 @@ pub(crate) struct RenderKey(pub(crate) u64, pub(crate) [u32; 4], pub(crate) [u32
 enum JobKind { Build, Render(RenderKey), Export }
 
 enum JobResult {
-    Built { scene: LoadedDemScene, rgba: Vec<u8>, size: [u32; 2], key: RenderKey },
+    Built { scene: Arc<LoadedDemScene>, rgba: Vec<u8>, size: [u32; 2], key: RenderKey },
     BuildErr(String),
     Rendered { rgba: Vec<u8>, size: [u32; 2], key: RenderKey },
     Exported { is_sheet: bool, res: Result<PathBuf, String> },
@@ -133,7 +133,7 @@ impl Terrain3dSessionState {
         let size = self.last_view_size;
         let key = Self::key_for(self.scene_gen.wrapping_add(1), cam, size[0], size[1]);
         self.spawn_job(ctx, JobKind::Build, survey, crs, move |cancel| match build_scene_sync(&req, cancel) {
-            Ok(scene) => JobResult::Built { rgba: render_real_terrain3d(&scene.surface_input(), &cam, size[0], size[1]), scene, size, key },
+            Ok(scene) => JobResult::Built { rgba: render_real_terrain3d(&scene.surface_input(), &cam, size[0], size[1]), scene: Arc::new(scene), size, key },
             Err(err) => JobResult::BuildErr(err),
         });
     }
@@ -237,7 +237,7 @@ impl StrataAppState {
                     format!("DEM {}×{} · 높이 {:.1}–{:.1} m · 끌어서 돌리기", scene.grid_w, scene.grid_h, scene.z_min, scene.z_max)
                 };
                 let t3d = &mut self.home_map.terrain3d;
-                (t3d.scene_gen, t3d.scene, t3d.scene_survey, t3d.scene_crs, t3d.status) = (key.0, Some(Arc::new(scene)), survey, crs, msg);
+                (t3d.scene_gen, t3d.scene, t3d.scene_survey, t3d.scene_crs, t3d.status) = (key.0, Some(scene), survey, crs, msg);
                 t3d.upload_texture(ctx, &rgba, size[0], size[1], key);
             }
             JobResult::BuildErr(err) => { self.home_map.terrain3d.status = err; }

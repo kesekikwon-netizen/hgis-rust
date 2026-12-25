@@ -100,11 +100,10 @@ impl StrataAppState {
 
     // O(1) each frame; a click without a change adds no command (target/cpp-ref/src/app/KaDrawingStudio.cpp:3386-3390).
     pub(crate) fn finish_sheet_item_drag(&mut self) {
-        if let Some(before) = self.drawing.undo.drag.take() {
-            if self.sheet_item_move(before.item) != before {
+        if let Some(before) = self.drawing.undo.drag.take()
+            && self.sheet_item_move(before.item) != before {
                 self.drawing.undo.commands.push(SheetCommand::Move(before));
             }
-        }
     }
 
     pub(crate) fn undo_sheet_action(&mut self) {

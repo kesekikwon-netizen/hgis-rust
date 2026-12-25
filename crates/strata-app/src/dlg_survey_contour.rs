@@ -52,12 +52,11 @@ pub(crate) fn render_survey_contour(
                     path_changed = true;
                 }
                 // KaSurveyContourDialog.cpp:142-145 — 「측량 좌표」, filter dxf/xlsx/xls/csv.
-                if ui.add_sized([74.0, 26.0], egui::Button::new("찾기…")).clicked() {
-                    if let Some(picked) = pick_contour_file() {
+                if ui.add_sized([74.0, 26.0], egui::Button::new("찾기…")).clicked()
+                    && let Some(picked) = pick_contour_file() {
                         app.modals.contour_file_path = picked.display().to_string();
                         path_changed = true;
                     }
-                }
             });
             if path_changed {
                 app.modals.contour_empty_rejected = false;

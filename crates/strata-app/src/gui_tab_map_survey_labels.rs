@@ -66,11 +66,10 @@ pub(crate) fn place_labels(reqs: &[LabelReq]) -> Vec<Option<usize>> {
                 }
                 for gy in y0..=y1 {
                     for gx in x0..=x1 {
-                        if let Some(bucket) = grid.get(&(gx, gy)) {
-                            if bucket.iter().any(|&idx| placed[idx].intersects(*c)) {
+                        if let Some(bucket) = grid.get(&(gx, gy))
+                            && bucket.iter().any(|&idx| placed[idx].intersects(*c)) {
                                 return false;
                             }
-                        }
                     }
                 }
                 true

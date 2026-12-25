@@ -203,14 +203,13 @@ impl SheetNumbers {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if self.pending_badges.is_none() {
-            if let Some(queued) = self.queued_badges.take() {
+        if self.pending_badges.is_none()
+            && let Some(queued) = self.queued_badges.take() {
                 let already_done = self.last.as_ref().is_some_and(|(known, _)| *known == queued.asked);
                 if !already_done {
                     self.spawn_badges(queued.asked, queued.wake);
                 }
             }
-        }
         if let Some(pending) = &self.pending_placed {
             match pending.rx.try_recv() {
                 Ok((numbered, paper, placed)) => {
@@ -221,8 +220,8 @@ impl SheetNumbers {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if self.pending_placed.is_none() {
-            if let Some(queued) = self.queued_placed.take() {
+        if self.pending_placed.is_none()
+            && let Some(queued) = self.queued_placed.take() {
                 let already_done = self
                     .placed
                     .as_ref()
@@ -231,7 +230,6 @@ impl SheetNumbers {
                     self.spawn_placed(queued.numbered, queued.paper, queued.wake);
                 }
             }
-        }
     }
 }
 
@@ -257,8 +255,8 @@ impl StrataAppState {
             self.sheet_numbers.clear_all();
             return Arc::from([]);
         };
-        if let Some((known, badges)) = &self.sheet_numbers.last {
-            if *known == asked {
+        if let Some((known, badges)) = &self.sheet_numbers.last
+            && *known == asked {
                 if self.sheet_numbers.pending_badges.as_ref().is_some_and(|p| p.asked != asked) {
                     self.sheet_numbers.queued_badges = Some(QueuedBadges { asked, wake: ctx.clone() });
                 } else {
@@ -266,7 +264,6 @@ impl StrataAppState {
                 }
                 return Arc::clone(badges);
             }
-        }
         if let Some(pending) = &self.sheet_numbers.pending_badges {
             if pending.asked == asked {
                 self.sheet_numbers.queued_badges = None;

@@ -39,11 +39,10 @@ fn button_center(app: &mut StrataAppState, ctx: &egui::Context, target_label: &s
         }); out.textures_delta.clear();
         if let Some(update) = out.platform_output.accesskit_update {
             for (_, node) in update.nodes {
-                if node.label() == Some(target_label) {
-                    if let Some(b) = node.bounds() {
+                if node.label() == Some(target_label)
+                    && let Some(b) = node.bounds() {
                         found = Some(Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32));
                     }
-                }
             }
         }
     }

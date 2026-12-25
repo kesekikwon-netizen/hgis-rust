@@ -31,8 +31,7 @@ pub(crate) fn db(e: rusqlite::Error) -> StrataError {
 pub(crate) fn rows(path: &Path, sql: &str) -> StrataResult<Vec<String>> {
     let c = Connection::open(path).map_err(db)?;
     let mut stmt = c.prepare(sql).map_err(db)?;
-    let out = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(db)?.collect::<Result<Vec<_>, _>>().map_err(db);
-    out
+    stmt.query_map([], |r| r.get::<_, String>(0)).map_err(db)?.collect::<Result<Vec<_>, _>>().map_err(db)
 }
 
 pub(crate) fn table<'a>(tables: &'a mut [SurveyFileTable], name: &str) -> &'a mut SurveyFileTable {

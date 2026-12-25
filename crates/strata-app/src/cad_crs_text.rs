@@ -159,6 +159,8 @@ pub(crate) fn bbox_valid_in_korea(epsg: u32, bbox: [f64; 4]) -> bool {
     })
 }
 
+type CrsRankKey = (u8, u8, usize, usize, u8, usize);
+
 /// Deterministically ranks all candidate CRSs by:
 /// stated text -> PROJ Korea bbox validity -> recent -> `work_epsg` -> default candidate order.
 #[must_use]
@@ -168,7 +170,7 @@ pub(crate) fn rank_crs_candidates(
     recent: &[String],
     work_epsg: u32,
 ) -> Vec<RankedCrs> {
-    let mut scored: Vec<((u8, u8, usize, usize, u8, usize), RankedCrs)> = super::CANDIDATE_AUTH_IDS
+    let mut scored: Vec<(CrsRankKey, RankedCrs)> = super::CANDIDATE_AUTH_IDS
         .iter()
         .enumerate()
         .filter_map(|(default_idx, &auth_id)| {

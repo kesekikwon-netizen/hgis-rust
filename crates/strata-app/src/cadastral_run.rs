@@ -153,12 +153,11 @@ impl StrataAppState {
             Err(reason) => return self.show_status_message(reason),
         };
         let (work_epsg, directory) = (CrsCode::from(self.work_crs).epsg_number(), folder.join("지적도"));
-        if !self.left_layers.entries.iter().any(|e| e.layer_key == CADASTRAL_KEY) {
-            if let Some((file, style)) = kept_table(&directory, &areas, work_epsg, RADIUS_M) {
+        if !self.left_layers.entries.iter().any(|e| e.layer_key == CADASTRAL_KEY)
+            && let Some((file, style)) = kept_table(&directory, &areas, work_epsg, RADIUS_M) {
                 self.show_cadastral_layer(file, Some(style));
                 return self.show_status_message(KEPT);
             }
-        }
         let key = (self.cadastral.vworld_key)();
         if key.trim().is_empty() {
             self.accounts.pending_portal_retry = Some(PendingPortalRetry::Cadastral);

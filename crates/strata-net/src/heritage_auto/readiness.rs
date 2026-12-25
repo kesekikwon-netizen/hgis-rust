@@ -51,12 +51,11 @@ impl HeritageAutomation {
     }
 
     pub(super) fn on_baseline(&mut self, value: &str) -> Option<HeritageEvent> {
-        if let Ok(info) = serde_json::from_str::<ResultInfo>(value) {
-            if info.total > 0 {
+        if let Ok(info) = serde_json::from_str::<ResultInfo>(value)
+            && info.total > 0 {
                 self.baseline = Some(Baseline(info.total));
                 self.go(HeritageStage::Region);
             }
-        }
         None
     }
 

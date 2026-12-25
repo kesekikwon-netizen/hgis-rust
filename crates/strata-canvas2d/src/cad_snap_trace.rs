@@ -88,11 +88,10 @@ impl BoundaryGraph {
                 best_n = Some(i);
             }
         }
-        if let Some(n_idx) = best_n {
-            if best_nd <= v_tol {
+        if let Some(n_idx) = best_n
+            && best_nd <= v_tol {
                 return Some(n_idx);
             }
-        }
         for (i, &(u, v)) in self.segs.iter().enumerate() {
             let proj = project_on_segment(target, self.nodes[u], self.nodes[v]);
             let d = dist(proj, target);

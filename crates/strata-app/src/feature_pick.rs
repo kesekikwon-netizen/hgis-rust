@@ -100,11 +100,10 @@ impl StrataAppState {
                     let Some(slice) = data.coords.get(rs..re) else { continue };
                     rings.push(slice.iter().map(|p| [data.origin[0] + f64::from(p[0]), data.origin[1] + f64::from(p[1])]).collect());
                 }
-                if !rings.is_empty() {
-                    if let Ok(fid) = i64::try_from(idx + 1) {
+                if !rings.is_empty()
+                    && let Ok(fid) = i64::try_from(idx + 1) {
                         features.push((fid, polygon_wkt(&rings)));
                     }
-                }
             }
             return (!features.is_empty()).then_some((
                 PickLayer { key: CADASTRAL_KEY.to_owned(), survey: false, polygons: true, features },
@@ -118,11 +117,10 @@ impl StrataAppState {
             for p in &parcel.ring {
                 b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
             }
-            if xy[0] >= b[0] - tol && xy[0] <= b[2] + tol && xy[1] >= b[1] - tol && xy[1] <= b[3] + tol {
-                if let Ok(fid) = i64::try_from(idx + 1) {
+            if xy[0] >= b[0] - tol && xy[0] <= b[2] + tol && xy[1] >= b[1] - tol && xy[1] <= b[3] + tol
+                && let Ok(fid) = i64::try_from(idx + 1) {
                     features.push((fid, polygon_wkt(std::slice::from_ref(&parcel.ring))));
                 }
-            }
         }
         (!features.is_empty()).then_some((
             PickLayer { key: CADASTRAL_KEY.to_owned(), survey: false, polygons: true, features },
@@ -174,11 +172,9 @@ impl StrataAppState {
         if !checked_cadastral
             && self.home_map.real_survey.is_layer_visible("지적도 · 조사 주변 5km")
             && !self.home_map.real_survey.cadastral_parcels.is_empty()
-        {
-            if let Some(item) = self.pick_cadastral_ref_layer(xy, tol, work) {
+            && let Some(item) = self.pick_cadastral_ref_layer(xy, tol, work) {
                 layers.push(item);
             }
-        }
         ranked_hits(layers.iter().map(|(l, p, t)| (l, *p, *t)))
     }
 

@@ -29,11 +29,10 @@ pub fn extract_dxf_elevation_points(path: &Path) -> StrataResult<Vec<[f64; 3]>> 
             "10" => cur_x = val.parse::<f64>().ok(),
             "20" => cur_y = val.parse::<f64>().ok(),
             "30" | "38" => {
-                if let (Some(x), Some(y), Ok(z)) = (cur_x, cur_y, val.parse::<f64>()) {
-                    if z > -500.0 && z < 9000.0 {
+                if let (Some(x), Some(y), Ok(z)) = (cur_x, cur_y, val.parse::<f64>())
+                    && z > -500.0 && z < 9000.0 {
                         pts.push([x, y, z]);
                     }
-                }
             }
             _ => {}
         }
@@ -75,8 +74,8 @@ pub fn parse_dxf_block_inserts(dxf_bytes: &[u8], block_name_filter: &str) -> Vec
 
     let mut flush_insert =
         |name: &mut String, x: &mut Option<f64>, y: &mut Option<f64>, rot: &mut f64| {
-            if let (Some(px), Some(py)) = (*x, *y) {
-                if !name.is_empty() && (filter_trim.is_empty() || name == filter_trim) {
+            if let (Some(px), Some(py)) = (*x, *y)
+                && !name.is_empty() && (filter_trim.is_empty() || name == filter_trim) {
                     blocks.push(CadInsertBlock {
                         block_name: name.clone(),
                         x: px,
@@ -84,7 +83,6 @@ pub fn parse_dxf_block_inserts(dxf_bytes: &[u8], block_name_filter: &str) -> Vec
                         rotation_deg: *rot,
                     });
                 }
-            }
             name.clear();
             *x = None;
             *y = None;
@@ -151,11 +149,10 @@ pub fn extract_dxf_spot_elevations_with_text_fallback(dxf_bytes: &[u8]) -> Vec<[
         } else if kind.eq_ignore_ascii_case("TEXT") || kind.eq_ignore_ascii_case("MTEXT") {
             if let Some(tz) = txt_z {
                 txts.push((px, py, tz));
-            } else if let Some(pz) = z {
-                if pz.abs() > 1e-9 {
+            } else if let Some(pz) = z
+                && pz.abs() > 1e-9 {
                     txts.push((px, py, pz));
                 }
-            }
         }
     };
 

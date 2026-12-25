@@ -194,11 +194,10 @@ impl StrataAppState {
 
     /// `rememberSurvey` — 목록 맨 앞에 넣고 홈 목록을 다시 읽는다.
     pub(crate) fn remember_survey(&mut self, path: &Path, name: &str) {
-        if let Some(ini) = self.settings_ini.as_deref() {
-            if let Err(e) = recent_surveys::remember(ini, path, name) {
+        if let Some(ini) = self.settings_ini.as_deref()
+            && let Err(e) = recent_surveys::remember(ini, path, name) {
                 eprintln!("[recent] 최근 조사를 기록하지 못했습니다: {e}");
             }
-        }
         self.reload_recent_surveys();
     }
 
@@ -208,11 +207,10 @@ impl StrataAppState {
         if dir.is_empty() || !Path::new(&dir).is_dir() {
             return;
         }
-        if let Some(ini) = self.settings_ini.as_deref() {
-            if let Err(e) = recent_surveys::set_last_dir(ini, &dir) {
+        if let Some(ini) = self.settings_ini.as_deref()
+            && let Err(e) = recent_surveys::set_last_dir(ini, &dir) {
                 eprintln!("[recent] 마지막 조사 폴더를 기록하지 못했습니다: {e}");
             }
-        }
         self.update_topographic_directory(path);
     }
 
@@ -229,11 +227,10 @@ impl StrataAppState {
 
     /// 「목록에서 제거」.
     pub(crate) fn forget_recent_survey(&mut self, path: &str) {
-        if let Some(ini) = self.settings_ini.as_deref() {
-            if let Err(e) = recent_surveys::forget(ini, path) {
+        if let Some(ini) = self.settings_ini.as_deref()
+            && let Err(e) = recent_surveys::forget(ini, path) {
                 eprintln!("[recent] 최근 조사에서 빼지 못했습니다: {e}");
             }
-        }
         self.reload_recent_surveys();
     }
 

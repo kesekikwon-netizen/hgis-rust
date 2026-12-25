@@ -11,14 +11,13 @@ impl StrataAppState {
     /// 도형을 넣은 바로 뒤.
     pub(crate) fn after_capture(&mut self, key: &str, fid: i64, notice: Option<String>) {
         let offer = self.survey_tables.iter().find(|t| t.table == key).is_some_and(can_offer);
-        if offer && !self.ribbon.continuous_draw {
-            if let Some(mut form) = self.survey_tables.iter().find(|t| t.table == key).and_then(|t| FeatureForm::new(t, fid)) {
+        if offer && !self.ribbon.continuous_draw
+            && let Some(mut form) = self.survey_tables.iter().find(|t| t.table == key).and_then(|t| FeatureForm::new(t, fid)) {
                 form.repair_notice = notice;
                 self.home_map.feature_form = Some(form);
                 self.show_status_message("도형은 넣었습니다. 이름·번호를 적거나 Esc로 건너뛰세요.");
                 return;
             }
-        }
         // MainWindowEditing.cpp:873 — 속성 카드에 그린 도형을(고르지 않은 채).
         self.set_card_target(key, fid, false);
         let text = self.captured_status(key, offer && self.ribbon.continuous_draw, notice.as_deref());

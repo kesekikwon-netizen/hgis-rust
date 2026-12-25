@@ -161,12 +161,11 @@ fn prepare_single_soil_file(
             layers.sort_by_key(|l| (l.name != TABLE, l.name.clone()));
             let mut picked = None;
             for lyr in &layers {
-                if let Ok(facts) = table_facts(path, &lyr.name) {
-                    if let Some(col) = pick_landform_column(&facts.columns) {
+                if let Ok(facts) = table_facts(path, &lyr.name)
+                    && let Some(col) = pick_landform_column(&facts.columns) {
                         picked = Some((lyr, facts, col));
                         break;
                     }
-                }
             }
             let (chosen, facts, terrain_col) = picked.ok_or_else(|| NO_LANDFORM_COL.to_owned())?;
             let src_epsg = facts.epsg.ok_or_else(|| "토양도 파일의 좌표계 정보가 없어 불러올 수 없습니다.".to_owned())?;

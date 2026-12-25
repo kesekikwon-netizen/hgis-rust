@@ -115,14 +115,13 @@ impl StrataAppState {
             if is_buffer {
                 self.home_map.real_survey.layer_visible.insert(label_ko, visible);
             }
-            if let Some((meters, ring)) = r.buffer_ring {
-                if !self.home_map.real_survey.distance_rings.contains_key(&meters) {
+            if let Some((meters, ring)) = r.buffer_ring
+                && !self.home_map.real_survey.distance_rings.contains_key(&meters) {
                     let one = std::collections::BTreeMap::from([(meters, ring)]);
                     if let Ok(reprojected) = self.buffers_in_work_crs(one) {
                         self.home_map.real_survey.distance_rings.extend(reprojected);
                     }
                 }
-            }
             if let Some((i, t)) = r.table {
                 let at = i.min(self.survey_tables.len());
                 self.survey_tables.insert(at, t);
